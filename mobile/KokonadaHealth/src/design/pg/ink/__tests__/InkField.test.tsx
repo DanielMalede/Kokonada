@@ -15,11 +15,12 @@ function fakeSkia() {
   let size: [number, number] = [0, 0];
   const skia = {
     RuntimeEffect: { Make: () => null },
-    Surface: { MakeOffscreen: (w: number, h: number) => { size = [w, h]; return { getCanvas: () => ({ drawPaint: () => undefined }), flush: () => undefined, makeImageSnapshot: () => 'IMAGE' }; } },
-    Paint: () => ({ setDither: () => undefined, setShader: () => undefined, setBlendMode: () => undefined, setImageFilter: (f: unknown) => { filters.push(f); } }),
+    // The global Reanimated mock runs a derived value once, on the JS thread: that is the still picture, on a raster surface.
+    Surface: { MakeOffscreen: () => null, Make: (w: number, h: number) => { size = [w, h]; return { getCanvas: () => ({ drawPaint: () => undefined }), flush: () => undefined, dispose: () => undefined, makeImageSnapshot: () => 'IMAGE' }; } },
+    Paint: () => ({ setDither: () => undefined, setShader: () => undefined, setBlendMode: () => undefined, setImageFilter: (f: unknown) => { filters.push(f); }, dispose: () => undefined }),
     ImageFilter: { MakeBlur: (x: number, y: number) => { blurs.push([x, y]); return 'BLUR'; } },
   };
-  const effect = { makeShader: (uniforms: number[]) => { made.push({ uniforms, size }); return 'SHADER'; } };
+  const effect = { makeShader: (uniforms: number[]) => { made.push({ uniforms, size }); return { dispose: () => undefined }; } };
   return { skia, effect, made, blurs, filters };
 }
 

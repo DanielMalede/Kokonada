@@ -4,30 +4,32 @@
 // Layout from he-dark/age.json: the pebble at its scene (195, 250, r 84); the title (voice.m, centred) at y 372 with a 14 px
 // line under it; two glass picks at y 540 (64 high, 12 apart, 30 from each edge); the consent line at y 624 and the privacy
 // link under it; the primary at bottom 60, 262 wide.
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
 import { Glyph, PrimaryButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
 import { Chip } from '../../../design/pg/components/Selection';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
+import { useBackToClose } from '../../../design/pg/surface/modalLayer';
 import type { StrKey } from '../../../i18n/v3/t';
 import { useEndNote } from '../../P12/v3/entryState';
 import { CheckLine, EntryFrame, GlassNote, GlassSelect, PROTO, SmallLink, useProtoY } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
+import { YEAR_COLS, YEAR_START, nearestYearIndex, yearScrollOffset } from './ageYears';
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const EDGE = 30 - PROTO.padX;
 const CTA_INSET = 64 - PROTO.padX;
 
 /** Chips laid in rows of `cols`, each row an equal split: the prototype's repeat(3|4, 1fr) grid with an 8 gap. */
-function ChipGrid({ cols, children }: { cols: number; children: React.ReactElement[] }) {
+function ChipGrid({ cols, children, onRowLayout }: { cols: number; children: React.ReactElement[]; onRowLayout?: (h: number) => void }) {
   const rows: React.ReactElement[][] = [];
   for (let i = 0; i < children.length; i += cols) rows.push(children.slice(i, i + cols));
   return (
     <View testID={`chip-grid-${cols}`} style={{ gap: space.s8 }}>
       {rows.map((row, i) => (
-        <View key={i} style={{ flexDirection: 'row', gap: space.s8 }}>
+        <View key={i} style={{ flexDirection: 'row', gap: space.s8 }} onLayout={i === 0 && onRowLayout ? (e) => onRowLayout(e.nativeEvent.layout.height) : undefined}>
           {row.map((chip) => <View key={chip.key} style={{ flex: 1 }}>{chip}</View>)}
           {Array.from({ length: cols - row.length }, (_, k) => <View key={`pad${k}`} style={{ flex: 1 }} />)}
         </View>
@@ -49,6 +51,9 @@ export function AgeScreen() {
   const [picker, setPicker] = useState<'m' | 'y' | null>(null);
   const [invalid, setInvalid] = useState(false);
 
+  // L986: Android's back on the year steps back to the month; on the month the sheet's own listener closes it.
+  useBackToClose(picker === 'y', () => setPicker('m'));
+
   const band = month && year ? a.ageBand(month, year) : null;
   const minor = band === 'minor';
   const bounds = a.ageBounds();
@@ -61,7 +66,16 @@ export function AgeScreen() {
     const r = a.checkAge(month, year, consented);
     setInvalid(r === 'invalid');
   };
-  const choose = (k: 'm' | 'y', v: number) => { if (k === 'm') setMonth(v); else setYear(v); setPicker(null); setInvalid(false); };
+  // The month leads straight to the year (:964); the year ends the choice.
+  const choose = (k: 'm' | 'y', v: number) => { setInvalid(false); if (k === 'm') { setMonth(v); setPicker('y'); } else { setYear(v); setPicker(null); } };
+  // The year list opens centred on the chosen year, or on 2000 (:1394).
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [rowH, setRowH] = useState(0);
+  const [viewH, setViewH] = useState(0);
+  const centre = nearestYearIndex(years, year ?? YEAR_START);
+  useEffect(() => {
+    if (picker === 'y' && rowH > 0 && viewH > 0) scroller.current?.scrollTo({ y: yearScrollOffset(centre, rowH, space.s8, viewH), animated: false });
+  }, [picker, rowH, viewH, centre]);
 
   // The title block ends at 372 + 37 (title) + 8 + 21 (line) = 438; the picks start at 540.
   const picksGap = y(M.agePicksY, { shift: false }) - y(M.ageTitleEndY, { shift: false });
@@ -103,8 +117,8 @@ export function AgeScreen() {
               {MONTHS.map((m) => <Chip key={m} testID={`age-m-${m}`} label={tr(`month.${m}` as StrKey)} selected={month === m} onPress={() => choose('m', m)} />)}
             </ChipGrid>
           ) : (
-            <ScrollView style={{ maxHeight: 340 }} nestedScrollEnabled>
-              <ChipGrid cols={4}>
+            <ScrollView ref={scroller} testID="age-year-list" style={{ maxHeight: 340 }} nestedScrollEnabled onLayout={(e) => setViewH(e.nativeEvent.layout.height)}>
+              <ChipGrid cols={YEAR_COLS} onRowLayout={setRowH}>
                 {years.map((yr) => <Chip key={yr} testID={`age-y-${yr}`} label={String(yr)} selected={year === yr} onPress={() => choose('y', yr)} />)}
               </ChipGrid>
             </ScrollView>

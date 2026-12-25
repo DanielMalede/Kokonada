@@ -7,11 +7,12 @@ import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ErasureDialog, BackBar } from '../../../app/ui/primitives';
+import { ErasureDialog, BackBar, Skeleton } from '../../../app/ui/primitives';
 import { PGText } from '../../../design/pg/components/PGText';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { radius, space, spacing } from '../../../app/theme/pebble';
 import { GlassCta, Group, PageScroll, Pill, Row } from './kit';
+import { SKELETON_ROW, SKELETON_ROWS } from './metrics';
 import { isLearnedKey } from '../../../i18n/v3/strings.learned';
 
 /** A note on a glass tile (`.gs.tile`): 14/1.5 at text.2. */
@@ -26,7 +27,7 @@ function Tile({ text, live, testID, line = 1.5 }: { text: string; live?: boolean
 export function LearnedScreen() {
   const tr = useT();
   const a = useActions();
-  const { learned, online, serverDown, minor } = useApp(useShallow((s) => ({ learned: s.learned, online: s.online, serverDown: s.serverDown, minor: s.minor })));
+  const { learned, online, serverDown } = useApp(useShallow((s) => ({ learned: s.learned, online: s.online, serverDown: s.serverDown })));
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const reachable = online && !serverDown;
@@ -47,8 +48,20 @@ export function LearnedScreen() {
         <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr('learned.title')}</PGText>
         <PGText step="label" tone={2} style={{ textAlign: 'left', lineHeight: 14 * 1.55, marginTop: -space.s4 - space.s2 }}>{tr('learned.intro')}</PGText>
         {!reachable ? <Tile text={tr('learned.offline')} live /> : null}
+        {/* Loading: the tiles with the light passing over them; a failed load says so and offers the retry; both only while there is nothing held to show. */}
+        {(learned.state === 'idle' || learned.state === 'loading') && !learned.facets.length ? (
+          <View testID="learned-loading" style={{ gap: space.s8 }}>
+            {Array.from({ length: SKELETON_ROWS }, (_, i) => <Skeleton key={i} testID="learned-skeleton" heightDp={SKELETON_ROW} radius={radius.tile} />)}
+          </View>
+        ) : null}
+        {learned.state === 'error' ? (
+          <View testID="learned-error" style={{ gap: space.s8 }}>
+            <Tile text={tr('learned.error')} live />
+            <GlassCta small testID="learned-retry" label={tr('common.tryAgain')} onPress={() => { void a.loadLearned(); }} />
+          </View>
+        ) : null}
         {learned.state === 'empty' ? <Tile text={tr('learned.empty')} line={1.55} /> : null}
-        {learned.state === 'list' ? (
+        {learned.facets.length > 0 && learned.state !== 'empty' ? (
           <Group testID="learned-rows">
             {learned.facets.map((f) => (
               <Row key={f.facetKey} title={isLearnedKey(f.copyKey) ? tr(f.copyKey) : tr('learned.row.unknown')}
@@ -58,7 +71,7 @@ export function LearnedScreen() {
           </Group>
         ) : null}
         <PGText step="caption" tone={3} style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>
-          {tr(minor ? 'learned.keepMinor' : 'learned.keep')} {tr('learned.rowsNote')}
+          {tr('learned.keep')} {tr('learned.rowsNote')}
         </PGText>
         {learned.state === 'list' ? <GlassCta testID="learned-reset" label={tr('learned.resetAll')} disabled={!reachable} onPress={() => setConfirm(true)} /> : null}
       </PageScroll>
@@ -69,7 +82,7 @@ export function LearnedScreen() {
           cannotRestore={tr('lrnreset.body')}
           confirm={tr('lrnreset.go')}
           cancel={tr('common.cancel')}
-          busy={busy}
+          busy={busy} onBusy={() => a.showToast('saving.wait')}
           onConfirm={() => { void reset(); }}
           onCancel={() => setConfirm(false)}
         />

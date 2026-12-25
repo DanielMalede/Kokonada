@@ -28,6 +28,8 @@ function scene(theme: Theme, over: { t?: number; place?: Place; mk?: number; gen
     opacity: makeShared(1),
     genesis: makeShared(over.genesis ?? NO_GENESIS),
     blooms: makeShared(over.blooms ?? []),
+    ink: makeShared(0),
+    speed: makeShared(0),
   } as unknown as InkLive;
 }
 

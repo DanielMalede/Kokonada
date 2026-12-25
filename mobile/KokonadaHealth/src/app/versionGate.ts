@@ -38,7 +38,7 @@ export function readMinimum(body: unknown): Minimum | null {
 
 /** Only a higher minBuild needs an update. A build of our own that is not a whole number above zero blocks nobody. */
 export function needOf(min: Minimum, own: { build: number; name: string }): UpdateNeed | null {
-  if (!isBuild(own.build) || min.minBuild < own.build) return null;
+  if (!isBuild(own.build) || min.minBuild <= own.build) return null;
   return min.minVersionName ? { need: min.minVersionName, have: own.name } : { need: String(min.minBuild), have: String(own.build) };
 }
 

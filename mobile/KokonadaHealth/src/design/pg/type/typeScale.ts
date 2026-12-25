@@ -76,6 +76,24 @@ export function fontStyleFor(step: Step, weight?: number): FontStyleFor {
   return { family: def.family, weight: w, style: fontFace(def.family, w) };
 }
 
+const NAMED_WEIGHT: Readonly<Record<string, number>> = { normal: 400, bold: 700 };
+/** The weight a caller's style asks for (`fontWeight: '500'`), as a number; undefined when it asks for none. */
+export function weightAsked(fontWeight: string | number | undefined): number | undefined {
+  if (fontWeight === undefined) return undefined;
+  const w = NAMED_WEIGHT[fontWeight] ?? Number(fontWeight);
+  return Number.isFinite(w) ? w : undefined;
+}
+
+/**
+ * The weight a step draws for one a style asks for: that weight where the app holds a file of it, else the nearest it holds (700 is
+ * the 600 file, and the voice has one weight). A style's weight comes from anywhere, so it never throws; a `weight` prop does.
+ */
+export function nearestWeight(step: Step, asked: number): number {
+  const def = PEBBLE.typography.scale[step];
+  const held = def.family === PEBBLE.typography.families.ui ? UI_WEIGHTS : (def.weights as readonly number[]);
+  return held.reduce((best, w) => (Math.abs(w - asked) < Math.abs(best - asked) ? w : best));
+}
+
 /** Pairs of items stack below 375dp width or above 150% font scale. */
 export function shouldStack(widthDp: number, fontScale: number): boolean {
   const { stackPairsBelowWidthDp, stackPairsAboveFontScale } = PEBBLE.typography.rules.reflow;

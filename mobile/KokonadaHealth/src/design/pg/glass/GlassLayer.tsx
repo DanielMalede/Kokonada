@@ -44,7 +44,8 @@ function apart(tiles: readonly GlassRect[]) {
     const same = entering.find((e) => e.enter.id === enter.id);
     if (same) same.tiles.push(tile); else entering.push({ enter, tiles: [tile] });
   }
-  return { standing, entering };
+  // Parts that share an entrance move together, or, the pulsing cards (Moments.tsx), a step apart: the one filter behind them follows the middle one.
+  return { standing, entering: entering.map((e) => ({ enter: e.tiles[Math.floor((e.tiles.length - 1) / 2)].enter ?? e.enter, tiles: e.tiles })) };
 }
 
 function Standing({ tiles, theme, blur }: Props) {

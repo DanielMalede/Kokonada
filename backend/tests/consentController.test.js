@@ -56,14 +56,19 @@ beforeEach(() => {
   consentService.getConsentStatus.mockResolvedValue({ granted: true, currentVersion: 1, staleVersion: false });
 });
 
+// SEC-BP-2: the door records a grant only from a client built against this version, naming its categories; the live
+// phone's body (mobile consentApi.ts grantConsent). The refusals are pinned on real Mongo in sec.grantDoor.integration.
+const { CURRENT_CONSENT_VERSION: VERSION, CONSENT_DATA_CATEGORIES } = jest.requireActual('../app/services/privacy/consentState');
+const PHONE = { purpose: PURPOSE, dataCategories: [...CONSENT_DATA_CATEGORIES], clientVersion: VERSION };
+
 describe('POST /api/consent (grant)', () => {
   it('authed → 201, records the grant, and returns the fresh status', async () => {
     const res = await request(app)
       .post('/api/consent')
       .set(...bearer())
-      .send({ purpose: PURPOSE, dataCategories: ['heart_rate', 'hrv'] });
+      .send(PHONE);
     expect(res.status).toBe(201);
-    expect(consentService.recordConsent).toHaveBeenCalledWith('u1', { purpose: PURPOSE, dataCategories: ['heart_rate', 'hrv'] });
+    expect(consentService.recordConsent).toHaveBeenCalledWith('u1', PHONE);
     // H-23: the grant answers with the new grant's id.
     expect(res.body).toEqual({ granted: true, currentVersion: 1, staleVersion: false, grantId: 'c1' });
   });
@@ -80,9 +85,16 @@ describe('POST /api/consent (grant)', () => {
     expect(consentService.recordConsent).not.toHaveBeenCalled();
   });
 
-  it('passes clientVersion through to the service when the client sends one', async () => {
-    await request(app).post('/api/consent').set(...bearer()).send({ purpose: PURPOSE, clientVersion: 1 });
-    expect(consentService.recordConsent).toHaveBeenCalledWith('u1', expect.objectContaining({ clientVersion: 1 }));
+  it('passes clientVersion through to the service', async () => {
+    await request(app).post('/api/consent').set(...bearer()).send(PHONE);
+    expect(consentService.recordConsent).toHaveBeenCalledWith('u1', expect.objectContaining({ clientVersion: VERSION }));
+  });
+
+  it('a grant without clientVersion → 409 stale_client before the service is asked (SEC-BP-2)', async () => {
+    const res = await request(app).post('/api/consent').set(...bearer()).send({ purpose: PURPOSE });
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: 'stale_client', currentVersion: VERSION });
+    expect(consentService.recordConsent).not.toHaveBeenCalled();
   });
 
   // resilience-audit finding: a stale/mismatched client contract version must be rejected at the
@@ -92,7 +104,7 @@ describe('POST /api/consent (grant)', () => {
     const res = await request(app)
       .post('/api/consent')
       .set(...bearer())
-      .send({ purpose: PURPOSE, clientVersion: 1 });
+      .send(PHONE);
     expect(res.status).toBe(409);
     expect(res.body).toEqual({ error: 'stale_client', currentVersion: 2 });
     expect(consentService.getConsentStatus).not.toHaveBeenCalled();

@@ -5,7 +5,7 @@ import type { ScreenId } from '../../design/pg/surface/screens';
 
 export const SurfaceScreenContext = createContext<ScreenId | null>(null);
 
-const TABBED: ReadonlySet<ScreenId> = new Set<ScreenId>(['session', 'playing', 'archive', 'body']);
+const TABBED: ReadonlySet<ScreenId> = new Set<ScreenId>(['session', 'playing', 'archive', 'body', 'receipt']);
 /** The tab bar floats over this screen. */
 export function useOverTabBar(): boolean {
   const screen = useContext(SurfaceScreenContext);

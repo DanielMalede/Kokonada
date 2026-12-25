@@ -6,7 +6,8 @@ import { Animated, BackHandler, Dimensions, ScrollView, Text } from 'react-nativ
 import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { byTestId, findPressables, flat, mount, textOf } from '../../__tests__/__fixtures__/render';
+import { byTestId, findPressables, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
+import { useBackToClose } from '../../surface/modalLayer';
 import { ERASURE_COPY, ERASURE_KINDS, ErasureDialog, erasureRows, type ErasureKind } from '../ErasureDialog';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
@@ -26,8 +27,8 @@ const visualOf = (root: ReturnType<typeof mount>['root'], id: string) => {
 
 describe('T-05 the seven dialogs', () => {
   it('are the seven the contract lists, in its words', () => {
-    expect(ERASURE_KINDS).toEqual(PEBBLE.components.erasureDialog.appliesTo);
-    expect(ERASURE_KINDS).toHaveLength(7);
+    // Written out here (docs/contracts/tokens/pebble-glass.tokens.json, T-05): the component's list is the token file's own.
+    expect(ERASURE_KINDS).toEqual(['delete account', 'withdraw consent', 'delete moment', 'reset learning', 'disconnect Google', 'sign out with pending items', 'Spotify reconnect']);
   });
 
   describe.each(ERASURE_KINDS.flatMap((k) => THEMES.map((t) => [k, t] as const)))('%s, %s', (kind, theme) => {
@@ -187,6 +188,31 @@ describe('B6 / B8 the dialog and the back button, and the navigation bar', () =>
     render('delete moment', {}, { onCancel, status: 'busy' });
     expect(added[0]()).toBe(true);
     expect(onCancel).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+  it('and the app is told, each time, so it can say why (:986); idle, it is not', () => {
+    const { added, spy } = capture();
+    const [onCancel, onBusy] = [jest.fn(), jest.fn()];
+    render('delete moment', {}, { onCancel, onBusy, status: 'busy' });
+    added[0]();
+    added[0]();
+    expect([onBusy.mock.calls.length, onCancel.mock.calls.length]).toEqual([2, 0]);
+    render('delete moment', {}, { onCancel, onBusy });
+    added[added.length - 1]();
+    expect([onBusy.mock.calls.length, onCancel.mock.calls.length]).toEqual([2, 1]);
+    spy.mockRestore();
+  });
+  it('of two open layers the one that opened last answers, also after the first is drawn again', () => {
+    const { added, spy } = capture();
+    const heard: string[] = [];
+    const Layer = ({ id }: { id: string }) => { useBackToClose(true, () => { heard.push(id); }); return null; };
+    const m = mount(<><Layer key="under" id="under" />{null}</>);
+    rerender(m, <><Layer key="under" id="under" /><Layer key="over" id="over" /></>);
+    rerender(m, <><Layer key="under" id="under again" /><Layer key="over" id="over" /></>);
+    expect(added).toHaveLength(2);
+    added[1]();
+    added[0]();
+    expect(heard).toEqual(['over', 'under again']);
     spy.mockRestore();
   });
   it('the buttons keep clear of the navigation bar', () => {

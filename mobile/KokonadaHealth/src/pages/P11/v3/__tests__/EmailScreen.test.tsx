@@ -43,6 +43,25 @@ describe('P11 email', () => {
     expect(h.s().session).toBeNull();
   });
 
+  it('the content is held 450 ms and fades in over 350 (prototype .efade>*, :102)', async () => {
+    const h = await accountMount({ emailAccounts: true });
+    h.s().openEmail({ mode: 'signup' });
+    const r = await h.mount(<EmailScreen />);
+    const late = r.root.findAll((n) => n.props.delayMs === 450 && n.props.durationMs === 350);
+    expect(late.length).toBeGreaterThan(0);
+  });
+
+  it('the fields tell the password manager what they are', async () => {
+    const h = await accountMount({ emailAccounts: true });
+    h.s().openEmail({ mode: 'signup' });
+    const r = await h.mount(<EmailScreen />);
+    const props = (id: string) => r.root.findAll((n) => n.props.testID === id && typeof n.type === 'string')[0].props;
+    expect(props('email-field')).toMatchObject({ autoComplete: 'email', textContentType: 'emailAddress' });
+    expect(props('pw-field')).toMatchObject({ autoComplete: 'new-password', textContentType: 'newPassword' });
+    await press(r.root, he('e.toLogin'));
+    expect(props('pw-field')).toMatchObject({ autoComplete: 'current-password', textContentType: 'password' });
+  });
+
   it('a short password is refused on the form before any call', async () => {
     const h = await accountMount({ emailAccounts: true });
     h.s().openEmail({ mode: 'signup' });
@@ -77,6 +96,27 @@ describe('P11 email', () => {
       await typeInto(r.root, tr('e.password'), 'short');
       await press(r.root, tr('e.signup.go'));
       await flushAll();
+      expect(focused(r.root)).toEqual(['pw-field']);
+    });
+
+    it('both wrong at once: both hints are shown (prototype :743-:747), the cursor goes to the first', async () => {
+      const h = await accountMount({ emailAccounts: true });
+      h.s().openEmail({ mode: 'signup' });
+      const r = await h.mount(<EmailScreen />);
+      await typeInto(r.root, he('e.email'), 'not a mail');
+      await typeInto(r.root, he('e.password'), 'short');
+      focused(r.root);
+      await press(r.root, he('e.signup.go'));
+      await flushAll();
+      expect(texts(r.root)).toContain(he('e.err.mail'));
+      expect(texts(r.root)).toContain(he('e.err.short'));
+      expect(focused(r.root)).toEqual(['email-field']);
+      expect(h.account.calls).not.toContain('signup');
+      await typeInto(r.root, he('e.email'), MAIL);
+      await press(r.root, he('e.signup.go'));
+      await flushAll();
+      expect(texts(r.root)).not.toContain(he('e.err.mail'));
+      expect(texts(r.root)).toContain(he('e.err.short'));
       expect(focused(r.root)).toEqual(['pw-field']);
     });
 

@@ -28,9 +28,13 @@ const NAMES = [
 // exports and calls alike.
 const ALLOWED = {
   'services/spotify.js': {
-    getRecommendations: 3, searchTracksByGenres: 2, searchVibePlaylists: 3,
-    getVibePlaylistTracks: 3, fetchVibeDiscovery: 2, toDiscoveryQuery: 2,
+    // "כמה גיוון" (docs/contracts P-36): fetchVibeDiscoveryPlanned makes one more of each of the same requests (a playlist
+    // search, a playlist read, the genre top-up through getRecommendations); no function and no endpoint is new.
+    getRecommendations: 4, searchTracksByGenres: 2, searchVibePlaylists: 4,
+    getVibePlaylistTracks: 4, fetchVibeDiscovery: 2, toDiscoveryQuery: 2,
   },
+  // The variety plan shapes the query it is handed (fewer or more of the query's own seed genres); it builds it with the same allow-list.
+  'services/discovery/varietyPlan.js':    { toDiscoveryQuery: 2 },
   'services/discovery/discoveryQuery.js': { toDiscoveryQuery: 3, bioDiscoveryQuery: 2 },
   // DEC-208 (2026-12-17): adjustBiometricPlaylist, the engine's bioDiscoveryQuery caller, is deleted.
   'services/geminiEngine.js':             { toDiscoveryQuery: 2 },
@@ -124,7 +128,12 @@ function handlerSpotifyClosure(src) {
 // BE-661: the ONE call text the handler's send is pinned to. The real-file check and every mutation check
 // below read this constant, so a mutation can only count when it really moves the call off it.
 // RA-206 (BE-750): `probe` is the stall clock's two local stamping functions; it is the adapter's, never a request field.
-const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe })';
+// "כמה גיוון": the other key is the plan's closed step name (very_close .. very_varied), set only for a set; it picks WHICH of the
+// query's own requests are made and how the answers are ordered, and is never a request field.
+const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}) })';
+// RA-206 / RA-301: the probe object the send builds: its own keys and its text, which may name no person's data
+const probeBlock = (sendSrc) => /const probe = run \? \{[\s\S]*?\n  \} : null;/.exec(sendSrc ?? '')?.[0] ?? '';
+const probeKeys = (sendSrc) => [...probeBlock(sendSrc).matchAll(/^ {4}(\w+):/gm)].map((m) => m[1]);
 const sendCalls = (handlerSrc) => calls(handlerFn(handlerSrc, 'send'), 'spotify.fetchVibeDiscovery');
 // BE-231 RA-1: the handler's discovery ports and the one function that sends, by declaration.
 const HANDLER_FN = {
@@ -199,10 +208,14 @@ describe('no numeric audio target is sent, and the query is the only input', () 
 
   // SEC-DR-3 and SEC-DR-6 (BE-661): the local `skip`, the serve window and the abort signal are never a
   // request: no axios call of any discovery function in spotify.js (its URL, params or config) names them.
-  const NEVER_SENT = /\b(?:skip|exclude\w*|signal|probe)\b/;
+  // SEC-BP-14 (BE-784): the variety step is the local shaping of a pool; like the skip, it is never a request field.
+const NEVER_SENT = /\b(?:skip|exclude\w*|signal|probe|variety)\b/;
   const VIBE_FNS = [
     'async function searchVibePlaylists(', 'async function getVibePlaylistTracks(', 'async function getRecommendations(',
     'async function searchTracksByGenres(', 'async function fetchVibeDiscovery(', 'async function getArtistsGenres(',
+    // SEC-BP-14 (BE-784): the variety lane's planned pass makes its requests through the functions above today; a request added
+    // to it later is scanned too.
+    'async function fetchVibeDiscoveryPlanned(',
   ];
   const axiosCalls = (src, decl) => calls(body(src, decl) ?? '', 'axios.get').join('\n');
   it('the local skip, the serve window, the abort signal and the stall probe are in no axios request of the discovery functions in spotify.js', () => {
@@ -224,6 +237,9 @@ describe('no numeric audio target is sent, and the query is the only input', () 
       ['async function searchVibePlaylists(', "params:  { q, type: 'playlist',", "params:  { exclude: 1, q, type: 'playlist',"],
       ['async function searchTracksByGenres(', "params:  offset ? { q, type: 'track', limit: pageLimit, offset } :", "params:  offset ? { q, type: 'track', limit: pageLimit, offset, skip } :"],
       ['async function getRecommendations(', "timeout: 8_000,\n        })\n      ), 0);", "timeout: 8_000, signal,\n        })\n      ), 0);"],
+      // SEC-BP-14 (BE-784): a request added to the planned pass is scanned, and `variety` is a field that may never be sent
+      ['async function fetchVibeDiscoveryPlanned(', 'async function fetchVibeDiscoveryPlanned(', "async function fetchVibeDiscoveryPlanned(token, query, plan) {\n  await axios.get(`${BASE_API}/search`, { params: { q: query.seed_genres.join(' '), variety: plan.step } });\n}\nasync function fetchVibeDiscoveryPlanned__real("],
+      ['async function getVibePlaylistTracks(', "params:  { limit: per },", "params:  { limit: per, variety: 'close' },"],
       // RA-206 (BE-750): the stall probe in the request itself (its params, headers or config) is caught, in each request function
       ['async function getVibePlaylistTracks(', "params:  { limit: per },", "params:  { limit: per, probe },"],
       ['async function searchVibePlaylists(', "params:  { q, type: 'playlist',", "params:  { probe, q, type: 'playlist',"],
@@ -245,7 +261,8 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     // the serve window reaches Spotify's adapter only as that predicate: its name is not inside the call (SEC-DR-2)
     expect(calls(send, 'spotify.fetchVibeDiscovery')[0]).not.toMatch(/\bexclude/);
     // RA-206: the probe the call carries is built here from two local stamps and holds nothing else (no id, no value, no text)
-    expect(send).toContain('const probe = run ? { start: () => stamp(Date.now()), end: () => stamp(null) } : null;');
+    expect(probeKeys(send)).toEqual(['start', 'end']);
+    expect(probeBlock(send)).not.toMatch(/userId|accessToken|query|params|exclude|\braw\b|token/);
   });
 
   it('the emotion port takes (params, query), fails closed without a query, then sends it and refreshes the cache', () => {
@@ -253,7 +270,9 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     expect(port).not.toBeNull();
     expect(port).toMatch(/return async \(params, query, refresh\) =>/);
     expect(port).toMatch(/if \(!query\) return \[\];/);
-    expect(calls(port, 'fetchSpotifyDiscovery')).toEqual(['fetchSpotifyDiscovery(accessToken, musicProfile, query, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal)']);
+    expect(calls(port, 'fetchSpotifyDiscovery')).toEqual(['fetchSpotifyDiscovery(accessToken, musicProfile, sent, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal, variety)']);
+    // what it sends is the query shaped by the person's own step, built from the query's lists and the plan's own styles, nothing else
+    expect(port).toMatch(/const sent = shapeQuery\(query, \{ variety, params, styles, excludeStyles, styleWords: STYLE_GENRES \}\);/);
     expect(port.indexOf('if (!query) return [];')).toBeLessThan(port.indexOf('fetchSpotifyDiscovery('));
     expect(calls(port, 'writeDiscoveryCandidates')).toEqual(['writeDiscoveryCandidates(userId, onTaste)']);
   });
@@ -315,8 +334,11 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     const losesSkip = replaceOnce(handler, SEND_CALL, 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, signal })');
     expect(sendCalls(losesSkip)).not.toEqual([SEND_CALL]);
     // RA-206: a probe that carries anything beyond the two stamps is caught
-    const probeLeaks = replaceOnce(handler, 'end: () => stamp(null) } : null;', 'end: () => stamp(null), userId } : null;');
-    expect(handlerFn(probeLeaks, 'send')).not.toContain('const probe = run ? { start: () => stamp(Date.now()), end: () => stamp(null) } : null;');
+    expect(probeKeys(handlerFn(handler, 'send'))).toEqual(['start', 'end']); // control: the real file
+    const probeLeaks = replaceOnce(handler, '    start: () => stamp(Date.now()),', '    start: () => stamp(Date.now()),\n    userId: String(userId),');
+    expect(probeKeys(handlerFn(probeLeaks, 'send'))).not.toEqual(['start', 'end']);
+    const probeQuery = replaceOnce(handler, 'run.spotifyTimedOut = ', 'run.spotifyTimedOut = query && ');
+    expect(probeBlock(handlerFn(probeQuery, 'send'))).toMatch(/userId|accessToken|query|params|exclude|\braw\b|token/);
     // a mutation that changes nothing must NOT count as one: the check is only as good as this difference
     expect(sendCalls(replaceOnce(handler, SEND_CALL, SEND_CALL))).toEqual([SEND_CALL]);
     const noGuard = replaceOnce(handler, 'if (!query) return [];', '');

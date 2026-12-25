@@ -26,18 +26,21 @@ const coach = (root: any) => root.findAllByType(CoachMark);
 const connected = (h: any) => ({ device: { ...h.s().device, spotify: 'connected' } });
 
 describe('the first run\'s coach', () => {
-  it('step 1 before a tap: what a tap does, a skip, the arrow down, at the prototype\'s place', async () => {
+  it('step 1 before a tap: what a tap does, a skip, under the plate with the arrow up (COACHPOS :1412)', async () => {
     const { r } = await mountWith({ firstRun: true, coachDone: false, coachAck: 0, taps: [] });
     const c = coach(r.root);
     expect(c).toHaveLength(1);
-    expect(c[0].props).toMatchObject({ title: 'נגיעה בלוח מסמנת את ההרגשה עכשיו.', body: 'למעלה יותר אנרגיה, ימינה נעים יותר.', step: 1, steps: 3, stepsLabel: 'שלב 1 מתוך 3', arrow: 'down' });
+    expect(c[0].props).toMatchObject({ title: 'נגיעה בלוח מסמנת את ההרגשה עכשיו.', body: 'למעלה יותר אנרגיה, ימינה נעים יותר.', step: 1, steps: 3, stepsLabel: 'שלב 1 מתוך 3', arrow: 'up' });
     expect(c[0].props.actions.map((x: any) => x.label)).toEqual(['דילוג']);
-    expect(StyleSheet.flatten(c[0].props.style)).toMatchObject({ position: 'absolute', top: 128, start: 26, end: 26 });
+    // UI-1000 (LOOK-1 finding 1): this pinned top 128, the prototype's markup default before COACHPOS moves the card; at 128 it
+    // lay over the AI notice, the title and "pick from a list". The plate's bottom is 400 + 118; the card is 10 under it.
+    expect(StyleSheet.flatten(host(r.root, 'coach-place')[0].props.style)).toMatchObject({ position: 'absolute', top: 528, start: 26, end: 26 });
+    expect(StyleSheet.flatten(host(r.root, 'ctx-row')[0].props.style).top).toBe(528 + 96 + 8);
   });
   it('step 2 after a tap: "הבנתי" moves on and "דילוג" ends it, both the store\'s', async () => {
     const { h, r } = await mountWith({ firstRun: true, coachDone: false, coachAck: 0, taps: [TAP] });
     const c = coach(r.root)[0].props;
-    expect(c).toMatchObject({ title: 'אפשר לסמן עוד שתי נקודות.', step: 2, arrow: 'down' });
+    expect(c).toMatchObject({ title: 'אפשר לסמן עוד שתי נקודות.', step: 2, arrow: 'up' });
     expect(c.body ?? '').toBe('');
     expect(c.actions.map((x: any) => x.label)).toEqual(['דילוג', 'הבנתי']);
     expect(c.actions[1].strong).toBe(true);
@@ -80,8 +83,11 @@ describe('"להמשיך את …" the last set', () => {
     expect(host(r.root, 'session-last')).toHaveLength(1);
     expect(texts(host(r.root, 'session-last')[0])).toMatch(/^להמשיך את ".+"$/);
     const button = r.root.findAll((n: any) => n.props.testID === 'session-last' && typeof n.props.onPress === 'function');
+    // The server is still building: it holds its answer, so the screen is the one the press opened.
+    h.srv.holdAck.set('set_start', new Promise<void>(() => undefined));
     await act(async () => { button[0].props.onPress(); });
     expect(h.s().screen).toBe('genesis');
+    expect(h.srv.log.filter((l) => l.event === 'set_start').map((l) => l.payload.from)).toEqual([{ kind: 'repeat', momentId: 'm1' }]);
   });
   it('none on the first run, after a tap, or with no set', async () => {
     const none = (root: any) => root.findAll((n: any) => n.props.testID === 'session-last');

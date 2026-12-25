@@ -74,7 +74,7 @@ export function fakeBackground(broken = new Broken()) {
 }
 
 export function fakeOutbox(broken = new Broken()) {
-  const s = { apiBase: null as string | null, items: [] as any[], tokens: new Map<string, string>(), expiries: new Map<string, string>(), signedIn: null as string | null, unreadable: [] as string[] };
+  const s = { apiBase: null as string | null, items: [] as any[], tokens: new Map<string, string>(), expiries: new Map<string, string>(), signedIn: null as string | null, unreadable: [] as string[], confirmed: [] as string[] };
   const mod = {
     configure: jest.fn((apiBase: string) => { s.apiBase = apiBase; return broken.guard(null); }),
     enqueue: jest.fn((item: any) => {
@@ -82,7 +82,8 @@ export function fakeOutbox(broken = new Broken()) {
       if (item.kind === 'account_delete' && (!s.tokens.has(item.accountId) || s.signedIn !== item.accountId)) {
         return broken.guard({ queued: false, reason: 'not_allowed' });
       }
-      s.items.push({ ...item, state: 'queued' });
+      // OutboxStore.add: an item with the same id already queued is kept as it is.
+      if (!s.items.some((i) => i.id === item.id)) s.items.push({ ...item, state: 'queued' });
       return broken.guard({ queued: true });
     }),
     setEraseToken: jest.fn((accountId: string, token: string, expiresAt: string) => { s.tokens.set(accountId, token); s.expiries.set(accountId, expiresAt); return broken.guard(null); }),
@@ -96,6 +97,13 @@ export function fakeOutbox(broken = new Broken()) {
       return broken.guard(true);
     }),
     list: jest.fn((accountId: string | null) => broken.guard(accountId == null ? [] : s.items.filter((i) => i.accountId === accountId))),
+    // OutboxStore.cancel: an account deletion that waits and never left the phone, by its own account and id.
+    cancel: jest.fn((accountId: string, id: string) => {
+      const at = s.items.findIndex((i) => i.id === id && i.accountId === accountId && i.kind === 'account_delete' && !i.tried && i.state !== 'sending');
+      if (at >= 0) s.items.splice(at, 1);
+      return broken.guard(at >= 0);
+    }),
+    deletionConfirmed: jest.fn((accountId: string, id: string) => broken.guard(s.confirmed.includes(`${accountId} ${id}`))),
     // RA-17: the reports kept while no React instance could hear the event; each is handed over once.
     takeUnreadable: jest.fn(() => { const out = s.unreadable; s.unreadable = []; return broken.guard(out); }),
   };
@@ -134,7 +142,7 @@ export function fakeStrap(broken = new Broken()) {
       return broken.guard(a);
     }),
     associations: jest.fn(() => broken.guard([...s.list])),
-    disassociate: jest.fn((id: number) => { s.list = s.list.filter((a) => a.associationId !== id); return broken.guard(null); }),
+    disassociate: jest.fn((id: number) => { s.list = s.list.filter((a) => a.associationId !== id); return broken.guard(true); }),
   };
   return { mod, s, broken };
 }

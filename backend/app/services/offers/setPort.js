@@ -35,4 +35,13 @@ async function eraseHrShifts({ userId, grantId = null }) {
   return engine.eraseHrShifts(args);
 }
 
-module.exports = { bind, eraseHrShifts };
+// RA-305: an accepted heart-rate change, handed to the set engine directly (not on setBus, whose emit answers nothing), so
+// the offer engine learns whether the set holds it: { ok: true, ... } or { ok: false, code }. Throws when it could not
+// be tried, and the change stays owed.
+async function applyHrShift(shift) {
+  const engine = loadOptional(() => require('../set/setEngine'), ENGINE_SPECIFIER);
+  if (!engine) throw new Error('the set engine is not on this build');
+  return engine.applyHrShift(shift);
+}
+
+module.exports = { bind, eraseHrShifts, applyHrShift };

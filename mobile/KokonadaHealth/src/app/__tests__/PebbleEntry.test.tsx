@@ -29,6 +29,7 @@ jest.mock('../../net/apiClient', () => {
   const fetchImpl = async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
     const route = `${init.method} ${url.replace('http://test', '')}`;
     if (route === 'GET /api/integrations/status') { mockState.srv.log.push({ event: route }); return { status: 200, ok: true, json: async () => ({ spotifyConnected: mockState.spotify }) }; }
+    if (route === 'POST /api/auth/nonce') { mockState.srv.log.push({ event: route }); return { status: 200, ok: true, json: async () => ({ nonce: 'n-1', expiresAt: 'x' }) }; }
     const body = init.body === undefined ? undefined : JSON.parse(init.body);
     const r = await mockState.srv.http.request(init.method, url.replace('http://test', ''), body, init.headers);
     const status = r.status ?? (r.ok ? 200 : 500);
@@ -102,9 +103,16 @@ describe('PebbleEntry', () => {
     expect(mockState.health).toEqual(['stop', 'start', 'stop']);
   });
 
-  it('a session that was here at the start asks for the erase token its phone lacks (H-45); a sign-in made here does not ask', async () => {
+  it('a session that was here at the start asks for the erase token its phone lacks, signed for this account (H-45); a sign-in made here does not ask, nor does a phone that cannot sign', async () => {
     const { mod } = fakeOutbox();
+    const signed: string[] = [];
+    let signs = true;
+    const sign = async (purpose: string, account: string, nonce: string) => {
+      signed.push(`${purpose} ${account} ${nonce}`);
+      return signs ? { installationId: 'i-1', publicKey: 'k', model: 'Pixel 8', sig: 's' } : null;
+    };
     (NativeModules as Record<string, unknown>).KokonadaOutbox = mod;
+    (NativeModules as Record<string, unknown>).KokonadaInstallation = { sign, installationId: async () => 'i-1' };
     (Platform as { OS: string }).OS = 'android';
     const settle = () => act(async () => { await new Promise((res) => setTimeout(res, 0)); });
     try {
@@ -116,9 +124,17 @@ describe('PebbleEntry', () => {
       const again = await render(<PebbleEntry />);
       await settle();
       expect(asked().filter((e: string) => e === 'POST /api/auth/erase-token')).toHaveLength(1);
+      expect(signed).toEqual([`erase_token user:${mockUid} n-1`]);
       await act(async () => { again.unmount(); });
+      signs = false;
+      const third = await render(<PebbleEntry />);
+      await settle();
+      expect(signed).toHaveLength(2);
+      expect(asked().filter((e: string) => e === 'POST /api/auth/erase-token')).toHaveLength(1);
+      await act(async () => { third.unmount(); });
     } finally {
       delete (NativeModules as Record<string, unknown>).KokonadaOutbox;
+      delete (NativeModules as Record<string, unknown>).KokonadaInstallation;
       (Platform as { OS: string }).OS = 'ios';
     }
   });

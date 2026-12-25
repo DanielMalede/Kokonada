@@ -37,11 +37,11 @@ const V2_SOCKET: Record<string, string[]> = {
   live_mode: ['enabled'],
 };
 const V3_SOCKET: Record<string, string[]> = {
-  set_start: ['contextKey', 'from', 'lang', 'reqId', 'taps', 'v'],
+  set_start: ['contextKey', 'from', 'lang', 'reqId', 'taps', 'tz', 'v'],
   set_playing: ['setId', 'startedAt', 'v'],
   set_boundary: ['cause', 'setId', 'toIndex', 'v'],
   steer_set: ['dir', 'msToTrackEnd', 'reqId', 'setId', 'v'],
-  set_end: ['reason', 'setId', 'v'],
+  set_end: ['at', 'reason', 'setId', 'v'],
   set_playback: ['at', 'setId', 'state', 'v'],
   offer_shown: ['offerId', 'setId', 'surface', 'v'],
   offer_answer: ['accept', 'idemKey', 'offerId', 'setId', 'surface', 'v'],
@@ -51,7 +51,7 @@ const HTTP: Record<string, string[]> = {
   'PUT /api/plan/next': ['oneShot', 'persistent'],
   'GET /api/sets/:id': [],
   'GET /api/features': [],
-  'POST /api/moments': ['clientAt', 'clientId', 'contextKey', 'taps'],
+  'POST /api/moments': ['clientAt', 'clientId', 'contextKey', 'taps', 'tz'],
   'GET /api/moments': [],
   'GET /api/moments/:id': [],
   'PUT /api/moments/:id/answers': ['fit', 'howNow', 'mode', 'reasons'],

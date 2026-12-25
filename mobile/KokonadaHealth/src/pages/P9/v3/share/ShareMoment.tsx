@@ -37,13 +37,15 @@ export type ShareMomentSheetProps = {
   onBack: () => void;
   onClose: () => void;
   onOpenSettings: () => void;
+  /** The picture was saved: the app says it in its toast (L807), not in a line at the end of the sheet. */
+  onSaved?: () => void;
   io?: ShareIo;
 };
 
 /** null: being drawn. `png: null`: the drawing failed. `of` is the card it was drawn from. */
 type Picture = { of: ShareCard; png: string | null } | null;
 
-export function ShareMomentSheet({ moment, lang, onBack, onClose, onOpenSettings, io = PHONE }: ShareMomentSheetProps) {
+export function ShareMomentSheet({ moment, lang, onBack, onClose, onOpenSettings, onSaved, io = PHONE }: ShareMomentSheetProps) {
   const env = usePG();
   const tr = (key: StrKey, vars?: Record<string, string | number>) => t(key, lang, vars);
   const [word, setWord] = useState(false);
@@ -94,7 +96,7 @@ export function ShareMomentSheet({ moment, lang, onBack, onClose, onOpenSettings
     working.current = false;
     setBusy(null);
     if (r === 'denied') { setDenied(true); return; }
-    if (r === 'ok') { setDenied(false); setNote(how === 'save' ? 'share.saved' : null); return; }
+    if (r === 'ok') { setDenied(false); if (how === 'save') onSaved?.(); return; }
     setNote(r === 'unsupported' ? 'share.noSave' : how === 'save' ? 'share.saveFailed' : 'share.shareFailed');
   };
   const said = note ? <Txt v="label" live testID="share-note">{tr(note)}</Txt> : null;
@@ -106,9 +108,10 @@ export function ShareMomentSheet({ moment, lang, onBack, onClose, onOpenSettings
         <Txt v="voiceS">{tr('photodeny.title')}</Txt>
         <Txt v="body" tone={2}>{tr('photodeny.body')}</Txt>
         {said}
-        <PrimaryButton label={tr('photodeny.share')} disabled={ready === null || busy !== null} onPress={() => { void send('share'); }} />
+        {/* L675: all three are the same weight; "back" is the link */}
+        <GlassButton size="cta" label={tr('photodeny.share')} disabled={ready === null || busy !== null} onPress={() => { void send('share'); }} />
         <GlassButton size="cta" label={tr('photodeny.settings')} onPress={onOpenSettings} />
-        <QuietButton label={tr('photodeny.back')} onPress={back} />
+        <QuietButton underline label={tr('photodeny.back')} onPress={back} />
       </Dialog>
     );
   }
@@ -122,9 +125,13 @@ export function ShareMomentSheet({ moment, lang, onBack, onClose, onOpenSettings
       onClose={onClose}
       testID="share-sheet"
       actions={(
-        <View style={env.stackPairs ? styles.stack : styles.pair}>
-          {io.canSave() ? <View style={half}><GlassButton size="cta" testID="share-save" label={tr(busy === 'save' ? 'share.saving' : 'share.save')} disabled={off} onPress={() => { void send('save'); }} /></View> : null}
-          <View style={half}><PrimaryButton label={tr('share.go')} disabled={off} onPress={() => { void send('share'); }} /></View>
+        // A failure is said just above the buttons, on the bar that stays on screen (LOOK-3 17).
+        <View style={styles.bar}>
+          {said}
+          <View style={env.stackPairs ? styles.stack : styles.pair}>
+            {io.canSave() ? <View style={half}><GlassButton size="cta" testID="share-save" label={tr(busy === 'save' ? 'share.saving' : 'share.save')} disabled={off} onPress={() => { void send('save'); }} /></View> : null}
+            <View style={half}><PrimaryButton label={tr('share.go')} disabled={off} onPress={() => { void send('share'); }} /></View>
+          </View>
         </View>
       )}
     >
@@ -146,7 +153,6 @@ export function ShareMomentSheet({ moment, lang, onBack, onClose, onOpenSettings
       <ToggleRow card testID="share-word" title={tr('share.word')} sub={tr('share.word.sub', { word: anchorWord })} value={word} disabled={busy !== null} onChange={(on) => { setNote(null); setWord(on); }} />
       <ToggleRow card testID="share-date" title={tr('share.date')} sub={tr('share.date.sub')} value={date} disabled={busy !== null} onChange={(on) => { setNote(null); setDate(on); }} />
       <Txt v="caption" tone={2}>{tr('share.privacy')}</Txt>
-      {said}
     </Sheet>
   );
 }
@@ -163,6 +169,7 @@ export function ShareMoment({ momentId, io }: { momentId: string; io?: ShareIo }
       onBack={() => a.openSheet({ kind: 'moment', momentId })}
       onClose={() => a.closeSheet()}
       onOpenSettings={() => { void a.openPhoneSettings(); }}
+      onSaved={() => a.showToast('share.saved')}
       io={io}
     />
   );
@@ -177,6 +184,7 @@ const styles = StyleSheet.create({
     boxShadow: '0 18px 50px rgba(0,0,0,0.4)',
   },
   picture: { width: '100%', height: '100%' },
+  bar: { gap: space.s12 - space.s2 },
   pair: { flexDirection: 'row', gap: space.s12 - space.s2 },
   stack: { gap: space.s12 - space.s2 },
   half: { flex: 1 },

@@ -181,8 +181,11 @@ export class FakeAccount implements AccountPort {
     return OK(this.current);
   }
   revoked: Array<'user' | 'not_me'> = [];
+  /** The refusal the server answers H-42 with: 'CONFLICT' for a session bound to no phone. */
+  revokeRefusal: string | null = null;
   async revokeOthers(reason: 'user' | 'not_me'): Promise<PortResult<AccountSession>> {
     const off = this.net<AccountSession>('revokeOthers'); if (off) return off;
+    if (this.revokeRefusal) return FAIL(this.revokeRefusal);
     this.revoked.push(reason);
     return OK(this.current!);
   }
@@ -230,6 +233,14 @@ export class FakeAccount implements AccountPort {
     this.heldDeleted += 1;
     return OK({});
   }
+  /** What Google's window answers when it is asked who this is. */
+  googleConfirm: 'ok' | 'CANCELLED' | 'WRONG_ACCOUNT' = 'ok';
+  async confirmIdentity(proof: Proof): Promise<PortResult<Record<string, never>>> {
+    const off = this.net<Record<string, never>>('confirmIdentity'); if (off) return off;
+    if (proof.google) return this.googleConfirm === 'ok' ? OK({}) : FAIL(this.googleConfirm);
+    if (this.current?.kind !== 'email' || proof.password === undefined) return FAIL('NOT_BUILT');
+    return this.checkPassword(proof) ?? OK({});
+  }
   async exportData(proof: Proof): Promise<PortResult<{ handle: string; sizeLabel: string }>> {
     const off = this.net<{ handle: string; sizeLabel: string }>('exportData'); if (off) return off;
     if (this.needsStepUp(proof)) return FAIL('STEPUP_REQUIRED');
@@ -249,7 +260,9 @@ export class FakeDevice implements DevicePort {
   exportShared: string[] = [];
 
   async openMail(to: string, subject: string, body: string) { if (!this.mail) return false; this.mails.push({ to, subject, body }); return true; }
-  async copy(text: string) { this.copied.push(text); return true; }
+  /** Who told the person: true, nobody yet; 'shown', the phone itself; false, nothing was copied. */
+  copyAnswer: boolean | 'shown' = true;
+  async copy(text: string) { this.copied.push(text); return this.copyAnswer; }
   async openSettings() { this.settingsOpened += 1; }
   /** The picture a share leaves on the phone for the receiving app. */
   leftFile = false;
@@ -257,11 +270,17 @@ export class FakeDevice implements DevicePort {
   /** What the file written on the phone would hold of the person's own words (read here, as the writer does). */
   exportWords: Array<{ momentId: string; text: string }> = [];
   exportSpace = true;
+  /** What the phone answers instead of taking the file. */
+  exportAnswer: DeviceResult | null = null;
   private keep(onPhone: OnPhoneExport) { this.exportWords = onPhone.map((r) => ({ momentId: r.momentId, text: r.words.read() })); }
   async saveExport(handle: string, onPhone: OnPhoneExport): Promise<DeviceResult> {
+    if (this.exportAnswer) return this.exportAnswer;
     if (!this.exportSpace) return 'no_space';
     this.exportSaved.push(handle); this.keep(onPhone); return 'ok';
   }
-  async shareExport(handle: string, onPhone: OnPhoneExport): Promise<DeviceResult> { this.exportShared.push(handle); this.keep(onPhone); return 'ok'; }
+  async shareExport(handle: string, onPhone: OnPhoneExport): Promise<DeviceResult> {
+    if (this.exportAnswer) return this.exportAnswer;
+    this.exportShared.push(handle); this.keep(onPhone); return 'ok';
+  }
   supportDetails() { return 'Kokonada 1.0 · Pixel 8 · Android 15'; }
 }

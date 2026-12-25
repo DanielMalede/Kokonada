@@ -66,7 +66,7 @@ export function createV3Health(d: V3HealthDeps): V3Health {
   };
   const read = async () => {
     const mine = era;
-    if (d.lane.verdict().state !== 'open') return;
+    if (!front || d.lane.verdict().state !== 'open') return;
     const r = await d.latestHc().catch(() => null);
     if (mine === era && d.lane.verdict().state === 'open') hold(r);
   };

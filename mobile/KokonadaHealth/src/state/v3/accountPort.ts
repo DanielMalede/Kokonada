@@ -10,12 +10,14 @@
 // only (http.md § Conventions). `NETWORK` is a call that could not reach the server.
 import type { AuthRevokedReason, Lang } from '../../net/wire';
 import type { OnPhoneExport } from '../../storage/wordsStore';
+import type { LegalVersions } from './legalVersions';
 
 export type AccountKind = 'google' | 'email';
 
 /** `newPhoneUntil`: the instant the 24 h window after a new installation ends (spec r12), or null. `name`: what the
- *  server calls the person (GET /me); absent or null while it is not known. */
-export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null };
+ *  server calls the person (GET /me); absent or null while it is not known. `legal`: the versions of the terms and the policy
+ *  it names; absent while it names none. */
+export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null; legal?: LegalVersions };
 
 export type PortFail = { ok: false; code: string; retryAfterSec?: number; triesLeft?: number };
 export type PortResult<T> = { ok: true; data: T } | PortFail;
@@ -66,6 +68,11 @@ export interface AccountPort {
   stepUpVerify(action: StepUpAction, code: string): Promise<PortResult<{ stepUpToken: string }>>; // H-44
   deleteAccount(proof: Proof): Promise<PortResult<{ receipt: string }>>; // H-47
   deletionStatus(receipt: string): Promise<PortResult<{ state: 'pending' | 'done' }>>; // H-48
+  /**
+   * SP-10: the person proves who they are and nothing is asked for: the export that waits on this phone is about to leave it.
+   * Only for a phone with no screen lock (a password, or Google's window). An empty proof is never ok.
+   */
+  confirmIdentity?(proof: Proof): Promise<PortResult<Record<string, never>>>;
   exportData(proof: Proof): Promise<PortResult<{ handle: string; sizeLabel: string }>>; // H-49
   /**
    * Deletes the health data a withdrawal from a new phone held back, before its retention date. No contract item
@@ -78,11 +85,13 @@ export interface AccountPort {
 }
 
 /** The phone's own side doors the account screens use (mail app, clipboard, settings, the export's files). */
-export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space';
+/** 'gone': the waiting copy of the export was removed (24 hours). 'failed': the file was not written, or the share sheet did not open. 'left_behind': not saved, and a part of a file may have stayed where the person chose. */
+export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space' | 'gone' | 'failed' | 'left_behind';
 export interface DevicePort {
   /** Opens the mail app with the address, subject and body; false when there is none. */
   openMail(to: string, subject: string, body: string): Promise<boolean>;
-  copy(text: string): Promise<boolean>;
+  /** 'shown': copied, and the phone itself already told the person (Android 13 and up). False: nothing was copied. */
+  copy(text: string): Promise<boolean | 'shown'>;
   openSettings(): Promise<void>;
   /** Removes the picture the last share left on the phone for the app that received it. */
   clearShared?(): Promise<void>;
@@ -111,14 +120,26 @@ export interface AppLockPort {
   /** N-04 deviceLockRemoved: the phone's own screen lock was removed. */
   onDeviceLockRemoved?(cb: () => void): () => void;
 }
+export type OutboxItemIn =
+  | { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string; /** A request of it may have gone out already. */ tried?: boolean }
+  /** MB-740: a withdrawal still owed at a sign-out, for its own account and grant. */
+  | { kind: 'consent_withdraw'; id: string; accountId: string; grantId: string; clientAt: string; deviceId: string };
 export interface OutboxPort {
-  /** N-02: queues the account deletion for WorkManager; `not_allowed` when the device may not queue one (spec r11, r12). */
-  enqueue(item: { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string }): Promise<{ queued: true } | { queued: false; reason: 'not_allowed' }>;
+  /** N-02: queues the item for WorkManager; an account deletion can be `not_allowed` when the device may not queue one (spec r11, r12). */
+  enqueue(item: OutboxItemIn): Promise<{ queued: true } | { queued: false; reason: 'not_allowed' }>;
   /**
-   * Takes a queued deletion back ("ביטול המחיקה"). The native outbox (N-02) has no such call yet, so the production
-   * adapter leaves it out and the screen offers no cancel (a gap the progress file lists).
+   * Takes a queued deletion back ("ביטול המחיקה", MB-716). True only when it still waited and never left the phone; false
+   * says nothing about whether the server carried it out.
    */
-  cancel?(kind: 'account_delete'): Promise<void>;
+  cancel?(accountId: string, id: string): Promise<boolean>;
+  /** MB-744: the server confirmed this queued deletion, perhaps while the app was closed. */
+  deletionConfirmed?(accountId: string, id: string): Promise<boolean>;
+  /** The outbox just had a deletion confirmed while the app is open. */
+  onDeletionSent?(cb: () => void): () => void;
   /** N-02 forgetAccount: the account is gone, so its erase token on this phone goes too (kept while a withdrawal waits). */
   forget?(accountId: string): Promise<unknown>;
+  /** MB-428: a queue (or the token it is sent with) that could not be read was set aside: the accounts, `*` for all of them. */
+  onUnreadable?(cb: (accountIds: string[]) => void): () => void;
+  /** Asks the server for a new erase token when this phone holds none that lasts. Never rejects. */
+  renewToken?(accountId: string): Promise<void>;
 }

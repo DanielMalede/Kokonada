@@ -17,7 +17,8 @@ jest.mock('../../auth/session', () => ({
 }));
 // The socket reads its token at every handshake (RA-6): the mock records what the first handshake would carry.
 jest.mock('../../net/socketFactory', () => ({ createV3Socket: (t: () => string | null) => { mockReader = t; return mockCreate(t() as string); } }));
-jest.mock('../../net/apiClient', () => ({ apiClient: { get: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
+const mockSend = jest.fn(async (..._a: unknown[]) => ({ ok: true, data: {} }));
+jest.mock('../../net/apiClient', () => ({ apiClient: { get: jest.fn(), post: jest.fn(), delete: jest.fn(), send: (...a: unknown[]) => mockSend(...a) } }));
 // App Remote as the native module answers (SpotifyRemoteModule.kt): commands reject until a connect succeeded; a
 // connect with no on-device sign-in rejects NOT_LOGGED_IN; authorize() is Spotify's own sign-in screen.
 // A started track is reported through the state stream as the module does (RA-27); `quiet` loses that stream, so
@@ -50,6 +51,7 @@ jest.mock('../../../modules/spotify-remote/src', () => ({
 }));
 
 import { productionServices } from '../productionServices';
+import { NativeModules, Platform } from 'react-native';
 
 describe('productionServices', () => {
   beforeEach(() => { mockCreate.mockClear(); mockSocket.connect.mockClear(); mockGrant.mockReset(); });
@@ -249,6 +251,17 @@ describe('productionServices', () => {
     mockGrant.mockResolvedValueOnce({ ok: false, error: 'x' });
     expect(await s.grantConsent!()).toBeNull();
     expect(mockGrant).toHaveBeenCalledTimes(3);
+  });
+
+  it("MB-413: a withdrawal carries this phone's installation id, and '' while the phone has none", async () => {
+    mockToken = 'tok';
+    const sent = async () => { mockSend.mockClear(); await productionServices()!.consent.withdraw('g1'); return (mockSend.mock.calls[0][2] as { body: { deviceId: unknown } }).body.deviceId; };
+    expect(await sent()).toBe('');
+    const modules = NativeModules as Record<string, unknown>;
+    modules.KokonadaInstallation = { installationId: async () => 'inst-1' };
+    const os = Platform.OS;
+    (Platform as { OS: string }).OS = 'android'; // a facade looks for its module on Android only
+    try { expect(await sent()).toBe('inst-1'); } finally { delete modules.KokonadaInstallation; (Platform as { OS: string }).OS = os; }
   });
 
   it('no grant passed in: the services carry no grant, so consent is never given without its provenance', () => {

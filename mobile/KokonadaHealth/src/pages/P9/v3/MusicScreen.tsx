@@ -17,6 +17,7 @@ import { SectionHead, ToggleRow, BackBar } from '../../../app/ui/primitives';
 import { stylesLine } from './GenresSheet';
 import { Group, PageScroll, Pill, Row, Tile } from './kit';
 import { VarietyRow } from './VarietyRow';
+import { LoadingPage } from './LoadingPage';
 import { radius, space, spacing } from '../../../app/theme/pebble';
 import type { SetLenMin } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -32,7 +33,7 @@ function ProviderRow() {
   const pill = sp === 'connected'
     ? <Pill testID="music-spotify-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'spotoff' })} />
     : <Pill testID="music-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} onPress={() => a.spotifyOpen()} />;
-  return <Row title="Spotify" sub={tr(sub)} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={pill} />;
+  return <Row testID="music-spotify-row" title="Spotify" sub={tr(sub)} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={pill} />;
 }
 
 /** "אורך הסט": a stacked row, the title and the three lengths in one glass segmented control (`.seg3`). */
@@ -44,7 +45,7 @@ function SetLength() {
   return (
     <Row stack title={tr('music.setLen')} testID="music-setlen">
       <Segmented testID="music-setlen-seg" disabled={off} items={LENS.map((m) => ({ id: String(m), label: tr('plan.minutes', { m }) }))} value={String(plan?.persistent.setLenMin ?? '')}
-          onChange={(id) => { void a.editPlan((p) => withSetLen(p, Number(id) as SetLenMin)); }} />
+          onChange={(id) => { void a.editPlan((p) => withSetLen(p, Number(id) as SetLenMin)).then((r) => { if (r !== 'ok') a.showToast('plan.notSaved'); }); }} />
     </Row>
   );
 }
@@ -58,7 +59,13 @@ function OfflineTile({ text }: { text: string }) {
   );
 }
 
+// The first read not done and no plan held: the lit tiles of the prototype (L919), never offline (UI-1105).
 export function MusicScreen() {
+  const loading = useApp((s) => !s.ready && s.online && !s.nextPlan);
+  return loading ? <LoadingPage id="music" title="music.title" /> : <MusicBody />;
+}
+
+function MusicBody() {
   const tr = useT();
   const a = useActions();
   const online = useApp((s) => s.online);
@@ -77,8 +84,8 @@ export function MusicScreen() {
 
       <SectionHead>{tr('music.set')}</SectionHead>
       <Group testID="group-set">
-        <SetLength />
         <VarietyRow />
+        <SetLength />
         <Row testID="music-styles" title={tr('music.styles')} sub={stylesLine(plan, tr)} chevron onPress={() => a.openSheet({ kind: 'genres' })} />
         <Row title={tr('music.explicit')} sub={tr('music.explicitBody')} />
       </Group>

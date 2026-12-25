@@ -5,7 +5,7 @@ const featureRepo = require('../../repositories/audioFeatureRepo');
 const { buildPool } = require('./candidatePool');
 const { applyHardFilters } = require('./hardFilters');
 const { scoreTrack, activeVersion, resolveWeights } = require('./score');
-const { select } = require('./mmr');
+const { select, similarityByArtistList } = require('./mmr');
 // Namespace import, not a destructure: the S12 block below is a DIAGNOSTIC whose failure must
 // be provable to be non-fatal, and a test can only stub a throwing compare through the module
 // object. Destructuring here would make that path untestable and therefore unexercised.
@@ -13,6 +13,7 @@ const shadowCompare = require('./shadowCompare');
 const { filterBand } = require('./biosonicBand');
 const { planTrajectory, DISABLE_ENV_VAR: TRAJECTORY_DISABLED } = require('../../agents/runtime/delivery/trajectoryPlanner');
 const { recordingKeyOf, featuresOf } = require('../features/featureProvider');
+const { legacyAliases, expandServed } = require('../identity/trackIdentity');
 const vectorIndex = require('../vector/vectorIndex');
 const embeddingSpace = require('../vector/embeddingSpace');
 const rewardRepo = require('../../repositories/rewardRepo');
@@ -89,6 +90,9 @@ async function selectPlaylist({
     degraded = true; // total ledger outage: generation must not die with it
     console.error('[selection] ledger outage, exclusions degraded:', e.message);
   }
+  // BE-703: rows written before a raw Spotify track was keyed by its artist hold the old key; read both forms.
+  const aliases = legacyAliases(pool);
+  if (aliases.size) { hardExcluded = expandServed(hardExcluded, aliases); moodExcluded = expandServed(moodExcluded, aliases); }
   if (ignoreExclusions?.size) {
     for (const key of ignoreExclusions) { hardExcluded.delete(key); moodExcluded.delete(key); }
   }
@@ -101,7 +105,7 @@ async function selectPlaylist({
   try {
     [featureMap, exposure, embeddings] = await Promise.all([
       featureRepo.getMany(recordingKeys),
-      ledger.getExposure(userId, canonicalKeys, now),
+      ledger.getExposure(userId, [...canonicalKeys, ...aliases.values()], now),
       // Embeddings are an MMR enhancement — a vector-index failure never blocks.
       // Read from the SAME space discovery queries (W4-014): if MMR compared v1 vectors while
       // discovery retrieved from the v2 index, one generation would be judging similarity in two
@@ -112,6 +116,7 @@ async function selectPlaylist({
   } catch (e) {
     console.error('[selection] feature/exposure load degraded:', e.message);
   }
+  if (aliases.size) exposure = expandServed(exposure, aliases);
   for (const track of pool) {
     const rk = recordingKeyOf(track);
     track.features = featuresOf(featureMap.get(rk));
@@ -273,7 +278,8 @@ async function selectPlaylist({
 
   // Stage 5: MMR diversity selection.
   t = Date.now();
-  const picks = select(selectable, { k, lambda: lambdaOrDefault(variety) });
+  // A set (a step) also reads the artist of a track in Spotify's own shape; a null step is today's selection exactly.
+  const picks = select(selectable, { k, lambda: lambdaOrDefault(variety), ...(variety != null ? { similarity: similarityByArtistList } : {}) });
   mark('mmr', t);
 
   // Stage 6: trajectory sequencing (W4-008). MMR chose WHICH tracks; this chooses the ORDER,

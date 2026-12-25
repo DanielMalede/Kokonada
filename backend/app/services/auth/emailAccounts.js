@@ -53,13 +53,31 @@ async function issueAndMail({ email, purpose, userId = null, to = null, lang }) 
   return issued;
 }
 
-// Installation (H-31): optional while the native installation key does not exist (track 5 has no N- item for it);
-// when present it must verify. → { did, ep } after activation, { did: null } with none, or null when it fails.
-async function bindInstallation(user, installation) {
-  if (installation === undefined || installation === null) return { did: null, ep: undefined };
-  const verified = await devices.verifyInstallation(user, installation);
-  if (!verified.ok) return null;
-  return devices.activate(user, verified);
+// Installation (H-31): when present it must verify, signed for this sign-in's `account` (devices.js signedText). It cannot
+// be demanded yet (SEC-BP-5): the apps in the field before v3 send none, and nothing a request says about its own version
+// proves it is one of them. So a sign-in without it is bound to no phone: no erase token, a step-up like a new phone's, and
+// where the account has an active phone its owner is told by mail.
+const NO_PHONE = Object.freeze({ ok: true, none: true });
+
+// → the verified installation, NO_PHONE when none was sent, or null when it does not hold. It changes nothing but the nonce.
+async function checkInstallation(user, installation, account) {
+  if (installation === undefined || installation === null) return NO_PHONE;
+  const verified = await devices.verifyInstallation(user, installation, { purpose: 'sign_in', account });
+  return verified.ok ? verified : null;
+}
+
+// → { did, ep }; with NO_PHONE { did: null }.
+async function bindVerified(user, verified) {
+  if (!verified.none) return devices.activate(user, verified);
+  const active = (await User.findById(user._id))?.activeDeviceId;
+  if (active && user.email) await mail.send('sign_in_without_phone', { to: user.email, vars: { at: new Date().toISOString() } });
+  return { did: null, ep: undefined };
+}
+
+// → as bindVerified, or null when the installation does not hold.
+async function bindInstallation(user, installation, account) {
+  const verified = await checkInstallation(user, installation, account);
+  return verified && bindVerified(user, verified);
 }
 
 // ── H-30 ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -166,7 +184,7 @@ async function verify({ email: raw, code, password, purpose, installation } = {}
   );
   if (!verified) return err(400, 'CODE_EXPIRED');
   await Identity.updateOne({ _id: identity._id }, { $set: { emailVerified: true }, $unset: { signupPendingAt: 1 } });
-  const bound = await bindInstallation(verified, installation);
+  const bound = await bindInstallation(verified, installation, `password:${email}`);
   if (!bound) return err(400, 'BAD_REQUEST');
   const fresh = await User.findById(user._id);
   return out(200, await sessions.issueFor(fresh, { did: bound.did, ep: bound.ep ?? userEpoch(fresh) }));
@@ -204,7 +222,7 @@ async function login({ email: raw, password, installation } = {}, { ip } = {}) {
     await issueAndMail({ email, purpose: 'signup', userId: user._id, to: email });
     return err(403, 'UNVERIFIED');
   }
-  const bound = await bindInstallation(user, installation);
+  const bound = await bindInstallation(user, installation, `password:${email}`);
   if (!bound) return err(400, 'BAD_REQUEST');
   await loginThrottle.succeed({ emailHash: eh, ip });
   const fresh = await User.findById(user._id);
@@ -240,6 +258,9 @@ async function resetConfirm({ user, auth }, { newPassword, installation } = {}) 
   if (checkPassword(newPassword, user.email)) return err(400, 'WEAK_PASSWORD');
   const identity = await Identity.findOne({ provider: 'password', userId: user._id });
   if (!identity) return err(401, 'UNAUTHENTICATED');
+  // SEC-BP-10: before anything changes, so the reset token still works for the phone's next try.
+  const phone = await checkInstallation(user, installation, `password:${identity.providerUserId}`);
+  if (!phone) return err(400, 'BAD_REQUEST');
   const passwordHash = await hashPassword(newPassword);
   const now = new Date();
   // Spend the token first: the epoch bump below is what makes it single use, the denylist is the fast path.
@@ -258,9 +279,9 @@ async function resetConfirm({ user, auth }, { newPassword, installation } = {}) 
   await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: null } });
   await codes.cancelAll({ emailHash: codes.emailHash(user.email), userId: user._id, now });
   await mail.send('password_changed', { to: user.email, vars: {} });
-  const bound = await bindInstallation(user, installation);
+  const bound = await bindVerified(user, phone);
   const fresh = await User.findById(user._id);
-  return out(200, await sessions.issueFor(fresh, { did: bound ? bound.did : null, ep: bound?.ep ?? userEpoch(fresh) }));
+  return out(200, await sessions.issueFor(fresh, { did: bound.did, ep: bound.ep ?? userEpoch(fresh) }));
 }
 
 module.exports = { signup, verify, resend, login, resetRequest, resetVerify, resetConfirm, hashPassword, bindInstallation };

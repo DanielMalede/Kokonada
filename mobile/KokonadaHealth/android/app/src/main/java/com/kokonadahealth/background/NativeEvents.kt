@@ -17,9 +17,11 @@ object NativeEvents {
 
   fun detach(ctx: ReactApplicationContext) { if (context?.get() === ctx) context = null }
 
+  /** The React context while its instance runs JS; null when there is none. */
+  fun activeContext(): ReactApplicationContext? = context?.get()?.takeIf { it.hasActiveReactInstance() }
+
   fun emit(name: String, payload: Map<String, Any?>) {
-    val ctx = context?.get() ?: return
-    if (!ctx.hasActiveReactInstance()) return
+    val ctx = activeContext() ?: return
     val map = Arguments.createMap()
     for ((k, v) in payload) when (v) {
       null -> map.putNull(k)

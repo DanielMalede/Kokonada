@@ -88,11 +88,21 @@ describe('v3 root', () => {
     expect(h.s().sheet).toBeNull();
   });
 
-  it('"אישי": the music settings lead to the learned screen, the consent screen is reached through the vault; the language switches the whole app', async () => {
+  it('"אישי": with no consent given, the vault leads to the consent screen', async () => {
+    const h = await harness();
+    h.s().go('you');
+    const r = await h.mount(<PebbleRoot />);
+    await press(r.root, 'נתוני בריאות וחשבון');
+    expect(h.s().screen).toBe('vault');
+    await press(r.root, 'לתת הסכמה');
+    expect(h.s().screen).toBe('consent');
+  });
+
+  it('"אישי": the music settings lead to the learned screen, the vault asks the withdrawal in place; the language switches the whole app', async () => {
     const h = await harness({ granted: true });
     h.s().go('session');
     const r = await h.mount(<PebbleRoot />);
-    await press(r.root, 'אישי');
+    await press(r.root, 'האזור האישי');
     expect(h.s().screen).toBe('you');
     await press(r.root, 'הגדרות מוזיקה');
     expect(h.s().screen).toBe('music');
@@ -106,9 +116,13 @@ describe('v3 root', () => {
     expect(h.s().screen).toBe('you');
     await press(r.root, 'ביטול ההסכמה לנתוני בריאות');
     expect(h.s().screen).toBe('vault'); // the account screen, where the consent state is shown
+    // With a consent the withdrawal is asked in the vault itself (prototype L604), in two presses; the consent screen is reached from the vault to give one (next test).
     await press(r.root, 'ביטול ההסכמה');
-    expect(h.s().screen).toBe('consent');
-    await press(r.root, 'חזרה');
+    expect(h.s().screen).toBe('vault');
+    expect(texts(r.root)).toContain('לבטל את ההסכמה לנתוני בריאות?');
+    await press(r.root, 'להשאיר');
+    expect(h.s().grantId).toBe('g0');
+    await press(r.root, 'אישי');
     expect(h.s().screen).toBe('you');
     await press(r.root, 'שפה');
     await press(r.root, 'English');

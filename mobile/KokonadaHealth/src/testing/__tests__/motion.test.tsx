@@ -378,12 +378,15 @@ describe('QA-046 · restore', () => {
     const reanimated = require('react-native-reanimated');
     const skia = require('@shopify/react-native-skia');
     motion.restore();
-    const before = { a: reanimated.useFrameCallback, b: reanimated.useDerivedValue, c: skia.useClock, d: Animated.loop };
+    const before = { a: reanimated.useFrameCallback, b: reanimated.useDerivedValue, c: skia.useClock, d: Animated.loop, e: reanimated.withRepeat, f: reanimated.withSequence, g: reanimated.cancelAnimation };
     const again = installMotionFakes();
     expect(reanimated.useFrameCallback).not.toBe(before.a);
+    expect(reanimated.withRepeat).not.toBe(before.e);
+    expect(reanimated.useReducedMotion).toBeDefined();
     again.restore();
-    expect({ a: reanimated.useFrameCallback, b: reanimated.useDerivedValue, c: skia.useClock, d: Animated.loop }).toEqual(before);
-    expect(reanimated.withRepeat).toBeUndefined(); // the global stub never had it
+    expect({ a: reanimated.useFrameCallback, b: reanimated.useDerivedValue, c: skia.useClock, d: Animated.loop, e: reanimated.withRepeat, f: reanimated.withSequence, g: reanimated.cancelAnimation }).toEqual(before);
+    expect(before.e).toBeDefined(); // the global stub has one of its own (the pulsing skeleton), and gets that very one back
+    expect(reanimated.useReducedMotion).toBeUndefined(); // the global stub never had it: a member the fakes add is taken away again
     motion = installMotionFakes();
   });
 });

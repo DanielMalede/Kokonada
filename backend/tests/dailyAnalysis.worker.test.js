@@ -27,6 +27,7 @@ afterAll(async () => {
 const MedicalProfile = require('../app/models/MedicalProfile');
 const VitalSample = require('../app/models/VitalSample');
 const MorningState = require('../app/models/MorningState');
+const { userLogId } = require('../app/services/privacy/logId');
 const User = require('../app/models/User');
 const { process: runDailyAnalysis } = require('../app/workers/dailyAnalysis.worker');
 const baselinesService = require('../app/services/biosonic/baselines');
@@ -34,6 +35,7 @@ const baselinesService = require('../app/services/biosonic/baselines');
 beforeEach(async () => {
   await Promise.all([
     MedicalProfile.deleteMany({}), VitalSample.deleteMany({}), MorningState.deleteMany({}), User.deleteMany({}),
+    ConsentRecord.deleteMany({}),
   ]);
 });
 
@@ -42,7 +44,14 @@ const DAY = 86400000;
 
 // J2 (BE-094, S1; fixture F3): the job processes a profile only while its account exists, so every user
 // these tests mean to be processed has a User doc, as every real user does.
-const account = (userId) => User.create({ _id: userId, ssoProvider: 'google', ssoId: `sso-${userId}`, email: `${userId}@example.com` });
+// SEC-BP-1: the job reads a user's health data only under a current grant, so each such user also holds one.
+const ConsentRecord = require('../app/models/ConsentRecord');
+const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consentState');
+const account = async (userId) => {
+  const user = await User.create({ _id: userId, ssoProvider: 'google', ssoId: `sso-${userId}`, email: `${userId}@example.com` });
+  await ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date() });
+  return user;
+};
 
 // Seed N days of plausible restingHeartRate + hrv VitalSample rows ending "yesterday" relative
 // to `now`, plus a MedicalProfile whose lastNightSleep buckets to yesterday.
@@ -179,7 +188,7 @@ describe('S1: a profile whose account is gone is skipped (BE-094)', () => {
     expect(await MorningState.countDocuments({})).toBe(0); // R-16: for nobody, the real user included
     expect(cached).toEqual([String(real)]);
     // Not vacuous: the real user's lines are there (its baseline read and the analysis' own).
-    expect(lines.filter((l) => l.startsWith(`[biometric-access] user=${real} purpose=daily-analysis `))).toHaveLength(1);
+    expect(lines.filter((l) => l.startsWith(`[biometric-access] user=${userLogId(real)} purpose=daily-analysis `))).toHaveLength(1);
     expect(lines.join('\n')).not.toContain(String(gone));
     expect(await MedicalProfile.countDocuments({ userId: gone })).toBe(1); // left for the sweep, never deleted here
   });

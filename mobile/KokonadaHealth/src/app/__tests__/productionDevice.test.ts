@@ -4,6 +4,7 @@
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import { bindDeviceDeps } from '../productionDevice';
 import { SecureStore } from '../../storage/secureStore';
+import { fakeStrap, install, uninstallAll } from '../../native/__tests__/__fixtures__/fakes';
 import type { KVBackend } from '../../platform/kvBackend';
 
 // SEC-378-5: every MMKV the binding opens is recorded, so a plaintext store is caught.
@@ -139,5 +140,22 @@ describe('production device bindings', () => {
     const off = d.links.onUrl(() => undefined);
     expect(typeof off).toBe('function');
     off();
+  });
+});
+
+describe('RA-B17 (MB-746): the strap is let go only when Android says so for every pairing', () => {
+  beforeEach(() => { Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true }); });
+  afterEach(() => uninstallAll());
+
+  it('true when each one ended, false when one was refused; the others are still asked', async () => {
+    const { mod, s } = fakeStrap();
+    install('KokonadaStrap', mod);
+    await mod.associate(); await mod.associate();
+    const d = bind();
+    mod.disassociate.mockImplementationOnce(() => Promise.resolve(false));
+    expect(await d.strap.forget()).toBe(false);
+    expect([mod.disassociate.mock.calls.length, s.list.length]).toEqual([2, 1]);
+    expect(await d.strap.forget()).toBe(true);
+    expect(await d.strap.current()).toBeNull();
   });
 });

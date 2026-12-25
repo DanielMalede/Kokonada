@@ -134,7 +134,7 @@ describe('RA-21: every set_playing answer lost while the server took it', () => 
     expect(h.s().orphanSet).toBe(first());
   });
 
-  it('a failed endSet: the next build\'s already_playing offers to end the set left playing', async () => {
+  it('an end that never gets through: the next build\'s already_playing offers to end the set left playing', async () => {
     const local = new FakeLocal();
     const h = await signedIn(local);
     h.s().tapPlate(POINT);
@@ -147,13 +147,13 @@ describe('RA-21: every set_playing answer lost while the server took it', () => 
       return real(event, payload, t);
     };
     await h.s().endSet('user_stopped');
-    h.srv.socket.emitWithAck = real;
     h.s().newSet();
     h.s().tapPlate(POINT);
-    await h.s().makeSet();
+    await h.s().makeSet(); // RA-A1: the owed end is tried again first, and is lost again
     await flush();
     expect(h.s().set.failure).toBe('already_playing');
     expect(h.s().orphanSet).toBe(setId);
+    h.srv.socket.emitWithAck = real;
   });
 });
 

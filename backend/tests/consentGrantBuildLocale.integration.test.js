@@ -63,7 +63,7 @@ const bearer = (userId) =>
 const newUser = (tag) => User.create({ ssoProvider: 'google', ssoId: `sso-${tag}`, email: `${tag}@example.com` });
 const grant = (user, body) => request(app).post('/api/consent').set('Authorization', bearer(user._id)).send({
   purpose: HEALTH_CONSENT_PURPOSE,
-  dataCategories: ['heart_rate', 'hrv'],
+  dataCategories: ['heart_rate', 'resting_heart_rate'], // the live phone's categories (SEC-BP-2)
   clientVersion: CURRENT_CONSENT_VERSION,
   ...body,
 });

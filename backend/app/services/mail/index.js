@@ -17,6 +17,7 @@ const KINDS = Object.freeze([
   'password_changed', // after every reset or change
   'email_changed',    // mail 9, to the OLD address: vars { at, model, undoToken, undoUntil }
   'export_prepared',  // mail 10, on every export: vars { at, model }
+  'sign_in_without_phone', // a sign-in that named no phone, on an account that has one (SEC-BP-5): vars { at }
 ]);
 
 const noopTransport = Object.freeze({

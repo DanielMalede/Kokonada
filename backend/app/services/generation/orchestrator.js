@@ -3,7 +3,7 @@
 const { buildTargets } = require('./targetsBuilder');
 const { selectPlaylist, MIN_FILL } = require('../selection/pipeline');
 const ledger = require('../ledger/serveLedger');
-const { canonicalKey } = require('../identity/trackIdentity');
+const { canonicalKey, isServed } = require('../identity/trackIdentity');
 
 // THE serving path (Phase 7 sealed the flip — the legacy mixer and its rollback
 // flag are gone): full biosonic inputs → translate() targets → the selection
@@ -33,7 +33,7 @@ async function _refreshIfStarved({ first, refreshDiscovery, args, k, now }) {
     const added = [];
     for (const t of Array.isArray(fresh) ? fresh : []) {
       const key = t ? canonicalKey(t) : null;
-      if (!key || known.has(key) || excludeCanonicalKeys.has(key)) continue;
+      if (!key || known.has(key) || isServed(excludeCanonicalKeys, t)) continue;
       known.add(key);
       added.push(t);
     }

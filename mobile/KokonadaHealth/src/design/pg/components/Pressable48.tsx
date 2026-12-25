@@ -3,10 +3,11 @@
 // does not accept as the way to reach 48. Press feedback is a 100 ms scale to 0.98 (OPEN-2); with reduced motion on, no
 // animation starts. A row has a colour instead of a scale (prototype :117, :119): white at 5% over .2 s, kept without the fade
 // under reduced motion. No haptic, no sound (R-06).
-import React, { useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, type AccessibilityRole, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, type AccessibilityRole, type AccessibilityState, type StyleProp, type View, type ViewStyle } from 'react-native';
 import { run } from '../motion/anim';
 import { GlassPanel } from '../glass/GlassPanel';
+import { noteGone, notePressed } from '../surface/layerFocus';
 import { usePG } from '../theme/PGProvider';
 import { rgbaString } from '../color/colour';
 import { PRESS_WASH } from './paint';
@@ -45,11 +46,21 @@ export function Pressable48(props: Pressable48Props) {
   const [focused, setFocused] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
 
+  // A sheet or a dialog this press opens gives a screen reader back to this control when it closes.
+  const node = useRef<React.ComponentRef<typeof View>>(null);
+  useEffect(() => { const mine = node.current; return () => noteGone(mine); }, []);
+  const press = onPress ? () => { notePressed(node.current); onPress(); } : undefined;
+
+  /** It shrank under this press: it comes back even if it stopped scaling meanwhile (a button that turned busy). */
+  const shrunk = useRef(false);
   const wash = useRef(new Animated.Value(0)).current;
 
   const animate = (pressed: boolean) => {
     if (colourOnPress) run(wash, pressed ? 1 : 0, motion.rowPressMs, motion.press.easing);
-    if (scaleOnPress && motion.press.durationMs > 0) run(scale, pressed ? motion.press.scale : 1, motion.press.durationMs, motion.press.easing);
+    if ((pressed ? scaleOnPress : shrunk.current) && motion.press.durationMs > 0) {
+      shrunk.current = pressed;
+      run(scale, pressed ? motion.press.scale : 1, motion.press.durationMs, motion.press.easing);
+    }
   };
 
   // A caller may ask for a taller view (the 50dp primary), never for one under 48.
@@ -58,8 +69,9 @@ export function Pressable48(props: Pressable48Props) {
 
   return (
     <Pressable
+      ref={node}
       testID={testID}
-      onPress={onPress}
+      onPress={press}
       onPressIn={() => animate(true)}
       onPressOut={() => animate(false)}
       onFocus={() => setFocused(true)}

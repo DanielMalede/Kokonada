@@ -2,6 +2,7 @@ const axios = require('axios');
 const { URLSearchParams } = require('url');
 const { withRetry, parseRetryAfterMs } = require('../utils/retry');
 const { toDiscoveryQuery } = require('./discovery/discoveryQuery');
+const { planFor, genreQuotas, shapePool, distinctCount } = require('./discovery/varietyPlan');
 const { pickArtUrl } = require('../utils/trackArt');
 const User = require('../models/User');
 
@@ -620,33 +621,6 @@ async function paginatePlaylistTracks(accessToken) {
 }
 
 /**
- * Fetches audio features for an arbitrary number of track IDs, batching in
- * groups of 100 (the Spotify API hard limit per request).
- * @param {string[]} ids
- * @returns {Promise<SpotifyAudioFeature[]>}
- */
-async function batchAudioFeatures(accessToken, ids) {
-  if (!ids.length) return [];
-
-  const BATCH = 100;
-  const results = [];
-
-  for (let i = 0; i < ids.length; i += BATCH) {
-    const batch = ids.slice(i, i + BATCH);
-    const { data } = await withRetry(() =>
-      axios.get(`${BASE_API}/audio-features`, {
-        headers: authHeader(accessToken),
-        params:  { ids: batch.join(',') },
-        timeout: 10_000,
-      })
-    );
-    results.push(...data.audio_features.filter(Boolean));
-  }
-
-  return results;
-}
-
-/**
  * Fetches Spotify track recommendations for a DiscoveryQuery's genre seeds.
  * BE-231: no numeric audio target is sent. The generation core's targets are shaped by health
  * data (a heart-rate band, stored vitals, a sleep note), and the owner's ruling of 2026-10-28 is
@@ -657,7 +631,7 @@ async function batchAudioFeatures(accessToken, ids) {
  * @param {{ seed_genres, mood_keywords?, limit? }} query  a DiscoveryQuery's lists
  * @returns {Promise<SpotifyTrack[]>}
  */
-async function getRecommendations(accessToken, { seed_genres, mood_keywords = [], limit = 10, skip = null, signal = null, probe = null }) {
+async function getRecommendations(accessToken, { seed_genres, mood_keywords = [], limit = 10, skip = null, signal = null, probe = null, quotas = null, maxPages = null }) {
   const validGenres = (seed_genres || []).slice(0, 5);
   if (!validGenres.length) return [];
   if (_aborted(signal)) return [];
@@ -689,7 +663,7 @@ async function getRecommendations(accessToken, { seed_genres, mood_keywords = []
       console.info(`[spotify] /recommendations unavailable (${status}) — falling back to search`);
     }
   }
-  return searchTracksByGenres(accessToken, validGenres, limit, mood_keywords, { skip, signal, probe });
+  return searchTracksByGenres(accessToken, validGenres, limit, mood_keywords, { skip, signal, probe, ...(quotas ? { quotas, maxPages } : {}) });
 }
 
 /**
@@ -698,15 +672,21 @@ async function getRecommendations(accessToken, { seed_genres, mood_keywords = []
  * tracks (id + uri + name + artists), the same shape /recommendations returns, so
  * the pipeline is unchanged.
  */
-async function searchTracksByGenres(accessToken, genres, limit = 10, keywords = [], { skip = null, signal = null, probe = null } = {}) {
-  const per = Math.max(1, Math.ceil(limit / Math.max(genres.length, 1)));
+// `quotas` ("כמה גיוון", docs/contracts P-36) is the number of tracks each genre is asked for, in place of the equal share; `maxPages`
+// caps the search pages of the whole pass. Absent, the pass is exactly what it always was.
+async function searchTracksByGenres(accessToken, genres, limit = 10, keywords = [], { skip = null, signal = null, probe = null, quotas = null, maxPages = null } = {}) {
+  const perAll = Math.max(1, Math.ceil(limit / Math.max(genres.length, 1)));
   // Page budget per genre: the pages `per` needs, plus one so a narrow mood query that runs dry
   // can fall through to the broad one. Keeps the call volume close to one call per 10 tracks.
-  const pageBudget = Math.ceil(per / SEARCH_PAGE_MAX) + 1;
+  const pageBudgetAll = Math.ceil(perAll / SEARCH_PAGE_MAX) + 1;
   const collected = [];
+  let sent = 0;
   const kw = (keywords || []).filter(Boolean).slice(0, 2).join(' ');
 
-  for (const genre of genres) {
+  for (const [gi, genre] of genres.entries()) {
+    const per = quotas ? quotas[gi] ?? 0 : perAll;
+    if (!(per > 0)) continue;
+    const pageBudget = quotas ? Math.ceil(per / SEARCH_PAGE_MAX) + 1 : pageBudgetAll;
     // Bias by mood keywords first (best mood fit), then plain genre as a fallback.
     // Accumulate across query forms up to `per` so a narrow mood query that
     // returns only a few tracks doesn't starve the genre's yield.
@@ -721,7 +701,9 @@ async function searchTracksByGenres(accessToken, genres, limit = 10, keywords = 
       while (got < per && pages < pageBudget) {
         if (_aborted(signal)) return _dedupe(collected, limit); // RA-102: the pass was cut; keep what it has
         const pageLimit = Math.min(SEARCH_PAGE_MAX, per - got);
+        if (maxPages && sent >= maxPages) return _dedupe(collected, limit);
         pages += 1;
+        sent += 1;
         let items;
         try {
           const { data } = await probed(probe, () => axios.get(`${BASE_API}/search`, {
@@ -973,8 +955,53 @@ function mergeTracks(base, extra, limit, skip = null) {
   return out;
 }
 
-async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10, skip = null, signal = null, probe = null } = {}) {
+// "כמה גיוון" (docs/contracts P-36): a step other than middle changes WHICH playlist searches and reads are made and how the
+// answers are ordered and dropped, inside today's request budget (see services/discovery/varietyPlan.js). No step adds an endpoint
+// or a field: every request is one this function already makes, with the query's own lists. Null and middle never reach here.
+async function fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip, signal, probe = null }) {
+  const sourcingOn = process.env.VIBE_PLAYLIST_SOURCING !== 'false';
+  const lists = [];
+  if (sourcingOn && plan.reads > 0) {
+    try {
+      // One search per query the plan keeps, each query's playlists kept apart: a spread plan reads the first playlist of
+      // each query in turn (two hands), a plain one reads them in order.
+      const groups = [];
+      for (const q of query.playlist_queries.slice(0, plan.searches)) groups.push(await searchVibePlaylists(accessToken, [q], { signal, probe }));
+      const order = [];
+      for (let i = 0; groups.some((g) => i < g.length); i++) for (const g of groups) if (i < g.length) order.push(g[i]);
+      const ids = [...new Set(plan.spread ? order : groups.flat())].slice(0, plan.reads);
+      // Every read asks for the full page (one request either way); the spread takes the share, in turn.
+      for (let i = 0; i < ids.length && !_aborted(signal); i++) {
+        lists.push(await getVibePlaylistTracks(accessToken, [ids[i]], { limit, skip, signal, probe }));
+      }
+    } catch (err) {
+      // CMP-590-2: a 429 ends the pass, the genre top-up included.
+      if (isRateLimitedAbort(err)) return shapePool([...lists, err.partial ?? []], plan, limit);
+      console.warn(`[spotify] vibe-playlist sourcing failed — falling back to genre search: ${err.message}`);
+    }
+  }
+  const pool = shapePool(lists, plan, limit);
+  // Full is judged before the artist cap: a pool the cap trimmed is still a full playlist (RA-303).
+  if (distinctCount(lists) >= limit || _aborted(signal)) return pool;
+
+  // The top-up spends the same six pages of ten whatever the number of genres, and never more than nine search pages.
+  let topUp = [];
+  try {
+    topUp = await getRecommendations(accessToken, {
+      seed_genres: query.seed_genres, mood_keywords: query.mood_keywords, limit, skip, signal, probe,
+      quotas: genreQuotas(Math.min(query.seed_genres.length, 5), limit), maxPages: 9,
+    });
+  } catch (err) {
+    if (isRateLimitedAbort(err)) topUp = err.partial; // RA-5: keep what the 429 interrupted
+    else console.warn(`[spotify] genre top-up failed: ${err.message}`);
+  }
+  return shapePool([pool, topUp], { ...plan, spread: false }, limit);
+}
+
+async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10, skip = null, signal = null, probe = null, variety = null } = {}) {
   const query       = toDiscoveryQuery(discoveryQuery);
+  const plan        = planFor(variety, query, { limit });
+  if (plan && !_aborted(signal)) return fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip, signal, probe });
   const queries     = query.playlist_queries;
   const sourcingOn  = process.env.VIBE_PLAYLIST_SOURCING !== 'false';
   const genreSearch = (n) => getRecommendations(accessToken, { seed_genres: query.seed_genres, mood_keywords: query.mood_keywords, limit: n, skip, signal, probe });
@@ -1134,7 +1161,7 @@ module.exports = {
   refreshStoredToken, _setTokenWriteBackoff,
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
   artistGenresAvailable, artistTagsAvailable, discoveryPaused, _resetArtistGenresCache, markDiscoveryUnavailable,
-  paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
+  paginateLikedSongs, paginatePlaylistTracks, getRecommendations,
   searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetRecommendationsCache, _resetProcessState,
   playTracks, getActiveDevice, searchPaused, titlesPauseRemainingMs, getTrackById,
   saveTracks, removeSavedTracks, areTracksSaved, LIBRARY_WRITE_SCOPE, LIBRARY_READ_SCOPE,

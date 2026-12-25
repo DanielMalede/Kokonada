@@ -98,7 +98,7 @@ const { STATES } = require('../app/agents/runtime/knowledge/stateTaxonomy');
 
 const BiometricLog = require('../app/models/BiometricLog');
 const MedicalProfile = require('../app/models/MedicalProfile');
-const { _resetDebounceState } = require('../app/sockets/biometricHandler');
+const { _resetDebounceState, _settleLiveWrites } = require('../app/sockets/biometricHandler');
 const { pinWallClock } = require('./helpers/fixtureClock');
 
 jest.setTimeout(180000);
@@ -124,6 +124,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await _settleLiveWrites();
   await mongoose.disconnect();
   await mem.stop();
 });
@@ -134,8 +135,11 @@ beforeEach(async () => {
   getRedis.mockReturnValue(fakeRedis());
 });
 
-afterEach(() => {
+afterEach(async () => {
   jest.useRealTimers();
+  // A live reading's write (and its compensating delete) is fire-and-forget. Each test waits for its own, so none
+  // lands after the next test's cleanup or after the database closes (it then logs after the suite is done).
+  await _settleLiveWrites();
   _resetDebounceState();
 });
 

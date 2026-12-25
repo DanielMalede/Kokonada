@@ -140,11 +140,7 @@ function _parseAndValidate(raw) {
 
 // The 15 style keys as the genre words the model reads (wire.js styleKey; spec r16). They replace the
 // mood descriptors' genre lists and any taste profile (R-21).
-const STYLE_GENRES = Object.freeze({
-  pop: 'pop', rock: 'rock', indie: 'indie', elec: 'electronic', hiphop: 'hip hop', rnb: 'r&b', jazz: 'jazz',
-  class: 'classical', amb: 'ambient', folk: 'folk', isr: 'israeli', mizr: 'mizrahi', latin: 'latin',
-  metal: 'metal', world: 'world music',
-});
+const { STYLE_GENRES } = require('./discovery/styleWords');
 
 const cleanStyles = (list) => (Array.isArray(list) ? [...new Set(list.filter((k) => isVocab('styleKey', k)))] : []);
 const isAxis = (n) => typeof n === 'number' && Number.isFinite(n) && n >= -1 && n <= 1;

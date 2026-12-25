@@ -211,7 +211,9 @@ describe('the Pulse DTO does not leak internal vocabulary (R10 / HITL H6)', () =
       });
 
       // H-26 (R-07): not even the legacy status label ships any more; the DTO is the body block and the tile.
-      expect(Object.keys(dto).sort()).toEqual(['body', 'restingHr']);
+      // H-26's later decision adds `baseline`, the person's own usual pulse and one closed word: no profile feeds it.
+      expect(Object.keys(dto).sort()).toEqual(['baseline', 'body', 'restingHr']);
+      expect(dto.baseline).toBeNull();
       expect(JSON.stringify(dto)).not.toContain('deep-focus');
       expect(JSON.stringify(dto)).not.toContain('Deep Focus');
     });

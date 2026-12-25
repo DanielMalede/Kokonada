@@ -35,6 +35,7 @@ const mail = require('../app/services/mail');
 const tokenService = require('../app/services/auth/tokenService');
 const P = require('../app/services/auth/params');
 const devices = require('../app/services/auth/devices');
+const { signedInstallation } = require('./helpers/installationProof');
 const { createAuthRouter } = require('../app/routes/auth');
 
 jest.setTimeout(180000);
@@ -74,18 +75,20 @@ const lastCode = (purpose, to) => box.sent.filter((m) => m.kind === 'code' && m.
 
 // The account's first phone, signed up with its installation: known at once (D-11), so these flows need no step-up
 // (SEC-382-4 makes a session with no phone step up while mail is deliverable; auth.sensitiveRoutes covers that).
-async function installation() {
+let lastPhone = null;
+async function installation(email) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const { nonce } = await devices.issueNonce();
+  lastPhone = { installationId: crypto.randomUUID(), privateKey };
   return {
-    installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
-    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(nonce), privateKey).toString('base64'),
+    installationId: lastPhone.installationId, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(`kokonada:installation:v2\nsign_in\npassword:${email}\n${nonce}`), privateKey).toString('base64'),
   };
 }
 
 async function account(email = OLD) {
   await request(app).post('/api/auth/signup').send({ email, password: PW, lang: 'he' });
-  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), password: PW, purpose: 'signup', installation: await installation() });
+  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), password: PW, purpose: 'signup', installation: await installation(email) });
   expect(res.status).toBe(200);
   return res.body;
 }
@@ -236,7 +239,10 @@ describe('H-42 · not me, on an email account', () => {
   it('also starts a reset: a reset code to the account email', async () => {
     const here = await account();
     box.sent.length = 0;
-    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'not_me' });
+    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({
+      reason: 'not_me',
+      installation: signedInstallation(lastPhone, { nonce: (await devices.issueNonce()).nonce, purpose: 'sign_out_others', account: `user:${here.user.id}`, withKey: false }),
+    });
     expect(res.status).toBe(200);
     expect(box.sent).toEqual([expect.objectContaining({ kind: 'code', to: OLD, vars: expect.objectContaining({ purpose: 'reset' }) })]);
   });

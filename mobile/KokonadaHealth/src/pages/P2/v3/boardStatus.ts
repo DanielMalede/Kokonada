@@ -3,6 +3,8 @@
 // reading is a plain line with its age, never drawn on the pebble, and the pill says "רק מצב רוח" without consent (BRIEF ruling 3).
 import type { StrKey } from '../../../i18n/v3/t';
 import type { DayPart, Pill } from '../../../state/v3/boardHeader';
+import type { ReadingAge } from '../../../state/v3/bodyReading';
+import type { BodyState } from '../../../net/wire';
 
 type Tr = (key: StrKey, vars?: Record<string, string | number>) => string;
 
@@ -23,6 +25,19 @@ export function pillText(pill: Pill, tr: Tr, strapName: string | null): { text: 
   }
 }
 
+/** :522 when/ho: the body's title by the reading's age. Live, or an age the board does not know (a body word pushed with no
+ *  reading), is "now"; minutes are "a few minutes ago", hours their number (UI-1005). */
+export function bodyTitle(tr: Tr, age: ReadingAge | null, ageN: number): string {
+  if (age === 'min') return tr('session.title.bodyAge', { when: tr('age.someMin') });
+  if (age === 'hours') return tr('session.title.bodyAge', { when: tr('age.hours', { n: ageN }) });
+  return tr('session.title.body');
+}
+
+/** :522 hs for a returning person with a body reading: the body word, then the part of the day's question. */
+export function bodyGreetAsk(tr: Tr, body: BodyState, part: DayPart): string {
+  return tr('session.hint.bodyGreet', { body: tr(`body.${body}` as StrKey), ask: tr(`greet.ask.${part}` as StrKey) });
+}
+
 /** DP (:924): the greeting's title and its question for the part of the day. */
 export function boardGreeting(tr: Tr, part: DayPart): { title: string; ask: string } {
   return { title: `${tr(`greet.${part}` as StrKey)}.`, ask: tr(`greet.ask.${part}` as StrKey) };
@@ -36,9 +51,10 @@ export function hhmm(iso: string): string {
 }
 
 /** The board's "set that ended" line (prototype :522 staleSet): when the set the person just left began, once it has ended. Null while a
- *  set plays, with no ended set, or when the set's row is not known yet (the state has no start time of its own: request in requests.md). */
-export function staleSetAt(s: { set: { phase: string; momentId: string | null }; lastSetMomentId: string | null; moments: { items: ReadonlyArray<{ momentId: string; createdAt: string }> } }): string | null {
+ *  set plays or with no ended set. The set's own start comes first; one that has none takes its moment's row. */
+export function staleSetAt(s: { set: { phase: string; momentId: string | null; startedAt?: string | null }; lastSetMomentId: string | null; moments: { items: ReadonlyArray<{ momentId: string; createdAt: string }> } }): string | null {
   if (s.set.phase !== 'ended') return null;
+  if (s.set.startedAt) return hhmm(s.set.startedAt) || null;
   const id = s.set.momentId ?? s.lastSetMomentId;
   const row = id ? s.moments.items.find((m) => m.momentId === id) : undefined;
   const t = row ? hhmm(row.createdAt) : '';

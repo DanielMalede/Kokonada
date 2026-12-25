@@ -35,7 +35,7 @@ export type InkCanvasProps = {
   scene?: InkSceneTarget;
   /** The person's own "living background" switch (prototype S.fieldOn :398, :400). Off: the field stands still and fainter; the pebble lives on. */
   fieldOn?: boolean;
-  /** The phone's battery saver is on: a tap does not bloom (prototype:403). */
+  /** The phone's battery saver is on: a tap does not bloom (prototype:403), and a resting scene is drawn 15 times a second (UI-1068). */
   saver?: boolean;
   width: number;
   height: number;
@@ -79,7 +79,26 @@ function useBeads() {
   return beads;
 }
 
-export function InkCanvas({ scene, fieldOn = true, saver = false, width, height, theme, palette, field, entry, mk, breathing, tMs, frozen, pebble, glass, blur }: InkCanvasProps) {
+const SCENE_ONLY: ReadonlySet<string> = new Set(['scene', 'field', 'palette', 'mk', 'pebble']);
+const sameValues = (a: Record<string, unknown>, b: Record<string, unknown>): boolean => Object.keys({ ...a, ...b }).every((k) => a[k] === b[k]);
+
+/**
+ * Whether two sets of props draw the same canvas. With a scene and the shader, the colour, the pebble and the field's strength live
+ * on the UI thread, so a palette on its way re-renders nothing here, only the field's speed does (UI-955); without either, every prop is drawn as it comes.
+ */
+export function sameCanvas(a: InkCanvasProps, b: InkCanvasProps): boolean {
+  if (!a.scene || !b.scene || !a.field || !b.field) return sameValues(a, b);
+  const keys = Object.keys({ ...a, ...b }) as (keyof InkCanvasProps)[];
+  return keys.every((k) => SCENE_ONLY.has(k) || a[k] === b[k])
+    && a.field.effect === b.field.effect && a.field.speed === b.field.speed
+    && sameValues(a.scene.place, b.scene.place) && sameValues(a.scene.mood, b.scene.mood);
+}
+
+export function InkCanvas(props: InkCanvasProps) {
+  return <DrawnCanvas {...props} />;
+}
+
+const DrawnCanvas = React.memo(function DrawnCanvas({ scene, fieldOn = true, saver = false, width, height, theme, palette, field, entry, mk, breathing, tMs, frozen, pebble, glass, blur }: InkCanvasProps) {
   const t = PEBBLE.themes[theme];
   const blobs = field ? [] : inkBlobs({ palette, theme, width, height, tMs, frozen });
   const qa = quietAlpha(theme, entry ? 'entry' : 'mood');
@@ -88,7 +107,7 @@ export function InkCanvas({ scene, fieldOn = true, saver = false, width, height,
   const at = scene ? scene.place : pebble;
   const place = { x: at?.cx ?? width / 2, y: at?.cy ?? height / 2, r: at?.r ?? 0, ink: scene ? scene.place.opacity : 1 };
   const plateR = plateRadius(place.r);
-  const live = useInkLive({ theme, place, mood: scene ? scene.mood : null, palette, mk, opacity: field?.opacity ?? 0, fieldOn, animate: breathing, blooms: breathing && !frozen && !saver, plateR });
+  const live = useInkLive({ theme, place, mood: scene ? scene.mood : null, palette, mk, opacity: field?.opacity ?? 0, fieldOn, animate: breathing, blooms: breathing && !frozen && !saver, saver, height, plateR });
   const beads = useBeads();
   const scale = Math.min(width / PEBBLE.layout.baseScreen.widthDp, height / BASE_HEIGHT);
 
@@ -135,7 +154,7 @@ export function InkCanvas({ scene, fieldOn = true, saver = false, width, height,
       </Group>
     </Canvas>
   );
-}
+}, sameCanvas);
 
 const styles = StyleSheet.create({ fill: StyleSheet.absoluteFill });
 

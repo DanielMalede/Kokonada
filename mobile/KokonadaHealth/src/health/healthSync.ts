@@ -19,7 +19,7 @@ import { getCurrentUserId } from '../auth/currentUser';
 
 // Per-record-type read counts — the diagnostic that distinguishes "pipeline broken"
 // from "the watch never shared this metric" (D-4a v2). Surfaced in the sync alert,
-// logcat, and the Pulse gauges' "not shared" notes.
+// a debug build's log, and the Pulse gauges' "not shared" notes.
 export interface SyncCounts {
   heartRate: number;
   hrv: number;
@@ -37,7 +37,7 @@ export interface HealthSyncResult {
   counts?: SyncCounts;
   // The specific failure (HTTP status / message). The old silent catch swallowed this,
   // which is why #90 (Pulse gauges stuck on "—") stayed an undiagnosable mystery — the
-  // watch data was read but the upload failed with no trace. Surfaced to logcat + CTA.
+  // watch data was read but the upload failed with no trace. Surfaced to the CTA; never logged (MB-634).
   error?: string;
 }
 
@@ -155,7 +155,7 @@ export async function syncMedicalProfile(deps: HealthSyncDeps = {}): Promise<Hea
     if (!stillAllowed()) return { ...GATED };
     const samples = toBackendSamples(history);
     counts = countByType(samples);
-    console.log('[koko] healthSync read counts:', JSON.stringify(counts));
+    if (__DEV__) console.log('[koko] healthSync read counts:', JSON.stringify(counts));
     if (samples.length === 0) {
       publishCounts(uid, counts); // all-zero counts still inform the gauges
       return { synced: false, reason: 'no-data', counts };
@@ -170,17 +170,18 @@ export async function syncMedicalProfile(deps: HealthSyncDeps = {}): Promise<Hea
       up.inserted += part.inserted ?? 0;
     }
     if (!stillAllowed()) return { ...GATED, counts };
-    console.log(`[koko] healthSync uploaded accepted=${up.accepted} inserted=${up.inserted}`);
+    if (__DEV__) console.log(`[koko] healthSync uploaded accepted=${up.accepted} inserted=${up.inserted}`);
     deps.kv?.set(healthSyncLastAtKey(uid), String(now()));
     deps.kv?.set(healthSyncCountsKey(uid), JSON.stringify(counts));
     publishCounts(uid, counts);
     return { synced: true, accepted: up.accepted, inserted: up.inserted, counts };
   } catch (e: any) {
     if (e instanceof HealthReadBlockedError) return { ...GATED };
-    // Un-swallow (#90): make the boundary failure visible. The counts (if we got as far
+    // Un-swallow (#90): the caller gets the failure. The log gets a closed word, in a debug build only: an error's text
+    // is not bounded, and a count says how much heart data the person has (MB-634). The counts (if we got as far
     // as reading them) distinguish "read fine, upload broke" from "watch shared nothing".
     const error = e?.message ? String(e.message) : String(e);
-    console.warn('[koko] healthSync FAILED —', error);
+    if (__DEV__) console.warn('[koko] healthSync FAILED:', counts ? 'upload_failed' : 'read_failed');
     if (counts && getUserId() === uid) publishCounts(uid, counts); // let Pulse annotate what the watch actually shared
     return counts ? { synced: false, reason: 'error', error, counts } : { synced: false, reason: 'error', error };
   }

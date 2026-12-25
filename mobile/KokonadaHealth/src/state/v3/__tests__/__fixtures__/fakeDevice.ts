@@ -35,6 +35,8 @@ export class FakeDevice implements DeviceServices {
   // The strap
   strapNow: { name: string } | null = null;
   strapDevice = 'HRM-Pro';
+  /** Android refuses to end the association: the strap stays paired. */
+  strapKept = false;
   androidApi = 34;
   locationOk = false;
   strapAsked = 0;
@@ -68,7 +70,12 @@ export class FakeDevice implements DeviceServices {
       if (r !== 'failed') { this.sp.status = 'not_connected'; this.sp.recentlyDisconnected = true; }
       return r;
     },
-    open: async (uri) => { if (uri === undefined && this.sp.installed !== false) return; this.sp.opened.push(uri ?? 'app'); },
+    // As the real layer: no item and Spotify installed opens nothing; the door's address (Spotify itself) is the Play listing only when
+    // Spotify is known not to be there, else a link to open.spotify.com (L2 G1, UI-1036).
+    open: async (uri) => {
+      if (uri === undefined && this.sp.installed !== false) return;
+      this.sp.opened.push(uri === 'https://open.spotify.com' && this.sp.installed === false ? 'app' : uri ?? 'app');
+    },
     installed: async () => this.sp.installed,
   };
 
@@ -103,7 +110,7 @@ export class FakeDevice implements DeviceServices {
       this.strapNow = { name: this.strapDevice };
       return this.strapNow;
     },
-    forget: async () => { this.strapNow = null; },
+    forget: async () => { if (this.strapKept) return false; this.strapNow = null; return true; },
     blocked: async () => this.strapNow !== null && !this.nearby,
   };
 

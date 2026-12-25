@@ -24,6 +24,7 @@ const { startMongo, buildApp, makeUser } = require('./helpers/setTrackHarness');
 const momentRepo = require('../app/repositories/momentRepo');
 const MomentTracks = require('../app/models/MomentTracks');
 const spotify = require('../app/services/spotify');
+const titles = require('../app/services/set/momentTrackTitles');
 
 jest.setTimeout(120000);
 
@@ -110,6 +111,10 @@ beforeEach(() => {
   jest.clearAllMocks();
   axios.post.mockReset();
   spotify._resetProcessState();
+  // BE-783: the title lookup's own pause and per-user counts (titlesLimits) are process state too, and spotify's reset does
+  // not reach them. Without this, the 429 of "a 429 before any answer" held every later case 503 for its 30 s Retry-After
+  // (the pause ends by itself; the suite just never waited, as it never needed to when only spotify.js held the pause).
+  titles._resetBudget();
   fake = makeFakeSpotify();
 });
 
@@ -311,6 +316,7 @@ describe('nothing is stored and nothing is logged', () => {
       fake.failAll = 403;
       await get(u);
       spotify._resetProcessState();
+      titles._resetBudget();
       fake.failAll = null;
       fake.rateLimitAfter = 0;
       await get(u);

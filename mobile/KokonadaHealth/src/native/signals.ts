@@ -1,0 +1,54 @@
+// N-12: what the phone itself knows about the music's silence: a call, headphones out, another app that started to play,
+// whether any sound comes from this phone at all, and why the last run of the app ended with a set playing. The Kotlin
+// module ("KokonadaSignals") needs no permission, listens only between watch(true) and watch(false), and keeps what it hears
+// in memory. Nothing of it is logged or sent. Without the module (jest, iOS, a build without it), or for an answer that is
+// not one of the known ones, everything here is null: not known, so the screen says nothing.
+import { call, listen, nativeModule } from './nativeModule';
+
+export type PauseCause = 'call' | 'ear' | 'app';
+export type ExitCause = 'system' | 'user' | 'crash';
+
+type Native = {
+  watch(on: boolean): void;
+  isSounding(): Promise<unknown>;
+  pauseCause(agoMs: number): Promise<unknown>;
+  lastExit(): Promise<unknown>;
+};
+const NAME = 'KokonadaSignals';
+const CAUSES: readonly unknown[] = ['call', 'ear', 'app'] satisfies readonly PauseCause[];
+const EXITS: readonly unknown[] = ['system', 'user', 'crash'] satisfies readonly ExitCause[];
+
+const module = () => nativeModule<Native>(NAME);
+const ask = (run: (m: Native) => Promise<unknown>): Promise<unknown> => {
+  const m = module();
+  return m ? call<unknown>(() => run(m), null) : Promise.resolve(null);
+};
+
+/** A set is on (or over): the phone listens only in between. */
+export function watch(on: boolean): void {
+  try { module()?.watch(on); } catch { /* nothing is known then, as without the module */ }
+}
+
+/** Whether a media player is active on this phone now, whoever's it is; null: not known. */
+export async function sounding(): Promise<boolean | null> {
+  const v = await ask((m) => m.isSounding());
+  return typeof v === 'boolean' ? v : null;
+}
+
+/** Tells the phone's sound at the start of the watch, then each change. Returns the unsubscribe. */
+export function onSound(cb: (on: boolean) => void): () => void {
+  const sub = listen<{ on: unknown }>(NAME, 'phoneSoundChanged', (p) => { if (typeof p?.on === 'boolean') cb(p.on); });
+  return () => sub.remove();
+}
+
+/** What stopped the music `agoMs` ago; null: nothing the phone can tell. */
+export async function pauseCause(agoMs: number): Promise<PauseCause | null> {
+  const v = await ask((m) => m.pauseCause(agoMs));
+  return CAUSES.includes(v) ? (v as PauseCause) : null;
+}
+
+/** Why the last run ended while a set was playing; answered once in each run of the app. */
+export async function lastExit(): Promise<ExitCause | null> {
+  const v = await ask((m) => m.lastExit());
+  return EXITS.includes(v) ? (v as ExitCause) : null;
+}

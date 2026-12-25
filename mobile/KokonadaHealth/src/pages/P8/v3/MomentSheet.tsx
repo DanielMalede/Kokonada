@@ -9,8 +9,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { CheckRow } from '../../../app/ui/forms';
-import { Consequences, ConsequenceHead, ErasureDialog, GlassButton, GlassPanel, IconButton, MiniPebble, QuietButton, Row, Sheet, Skeleton, Txt, useUi } from '../../../app/ui/primitives';
+import { Consequences, ConsequenceHead, ErasureDialog, GlassButton, GlassPanel, MiniPebble, QuietButton, Row, Sheet, Skeleton, ToggleRow, Txt, useUi } from '../../../app/ui/primitives';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { lastSetOf } from '../../../state/v3/boardHeader';
 import { momentFacts } from '../../../state/v3/momentFacts';
@@ -19,10 +18,12 @@ import type { AppState, FitEdit, MomentViewState } from '../../../state/v3/appSt
 import type { Fit, MomentDetail, MomentSummary, Reason, Tap } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
+import { PrimaryButton } from '../../../design/pg/components/Buttons';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { pointsOf } from '../../P3/v3/PageAvatar';
 import { SpotifyLogo } from '../../P3/v3/SpotifyMark';
-import { timeOf, daysAgo } from './archiveModel';
+import { clockZoneOf, daysAgo, homeCity, subKeyOf, timeOf } from './archiveModel';
+import { phoneZone } from '../../../state/v3/phoneZone';
 import { PlayedList } from './PlayedList';
 import { rgba, space } from '../../../app/theme/pebble';
 import { pm } from '../../pageMetrics';
@@ -34,16 +35,9 @@ const TILE_PAD = { paddingHorizontal: pm.n15, paddingVertical: pm.n13 } as const
 const FITS: Fit[] = ['yes', 'partial', 'no'];
 const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
 
-/** A sheet's head with a cluster of our own (the moment's pebble, title and sub) and the 48dp close cross at the end. */
+/** A sheet's head with a cluster of our own (the moment's pebble, title and sub). L642-L644 draw no cross: the sheet closes by "סגירה", the scrim and back. */
 function SheetHead({ children }: { children: React.ReactNode }) {
-  const tr = useT();
-  const a = useActions();
-  return (
-    <View testID="sheet-head" style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.s8 }}>
-      <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
-      <IconButton testID="sheet-close" icon="close" accessibilityLabel={tr('common.close')} onPress={() => a.closeSheet()} />
-    </View>
-  );
+  return <View testID="sheet-head" style={{ minWidth: 0 }}>{children}</View>;
 }
 
 export type MomentViewProps = {
@@ -135,10 +129,10 @@ export function MomentSheetView(p: MomentViewProps) {
   const { view, summary, detail, words, fitEdit, now = new Date(), retuneNote, onRetune, onFitEdit, onFitPick, onFitReason, onFitSave, onFitSkip, onRetry, onShare, onWhy, onDelete } = p;
   const tr = useT();
   const a = useActions();
-  const { c, theme } = useUi();
+  const { c, theme, lang } = useUi();
   const sm = summary ?? (detail as unknown as MomentSummary | null);
   const day = useDayWord(sm?.createdAt, now);
-  const close = <QuietButton testID="moment-close" label={tr('common.close')} onPress={() => a.closeSheet()} />;
+  const close = <QuietButton testID="moment-close" underline label={tr('common.close')} onPress={() => a.closeSheet()} />;
 
   if (view === 'gone' || view === 'error') {
     return (
@@ -156,7 +150,7 @@ export function MomentSheetView(p: MomentViewProps) {
         <SheetHead><Skeleton heightDp={84} radius={16} testID="moment-skeleton" /></SheetHead>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.s24 }}>
           {close}
-          <QuietButton testID="moment-delete" label={tr('moment.delete')} onPress={onDelete} />
+          <QuietButton testID="moment-delete" underline label={tr('moment.delete')} onPress={onDelete} />
         </View>
       </Sheet>
     );
@@ -165,8 +159,9 @@ export function MomentSheetView(p: MomentViewProps) {
   const facts = momentFacts(sm, now.getTime());
   const taps = facts.start;
   const title = facts.moodKey ? tr(`mood.${facts.moodKey}` as StrKey) : tr('archive.newMoment');
-  const sub = [tr('archive.sub.taps'), facts.contextKey ? tr(`ctx.${facts.contextKey}` as StrKey) : ''].filter(Boolean).join(' · ');
-  const when = `${day}, ${timeOf(sm.createdAt)}`;
+  const sub = [tr(subKeyOf(detail?.hrUsed ?? sm.hrUsed)), facts.contextKey ? tr(`ctx.${facts.contextKey}` as StrKey) : ''].filter(Boolean).join(' · ');
+  const zone = clockZoneOf(detail?.tz ?? sm.tz, phoneZone());
+  const when = `${day}, ${timeOf(sm.createdAt, zone)}${zone ? ` · ${tr('archive.homeClockIn', { city: homeCity(zone, lang) })}` : ''}`;
   const reasons = facts.reasons.map((r: Reason) => tr(`why.${r}` as StrKey)).join(', ');
   const fitLine = facts.fit ? tr('moment.fitQ', { a: tr(`fit.${facts.fit}` as StrKey), r: reasons ? ` · ${reasons}` : '' }) : '';
   const trail = detail?.trail ?? [];
@@ -179,7 +174,7 @@ export function MomentSheetView(p: MomentViewProps) {
     <Sheet onClose={() => a.closeSheet()} testID="moment-sheet">
       <SheetHead>
         <View testID="moment-head" style={{ flexDirection: 'row', alignItems: 'center', gap: space.s16, marginTop: pm.n6 }}>
-          <MiniPebble points={pointsOf(taps)} sizeDp={84} testID="moment-pebble" />
+          <MiniPebble points={pointsOf(taps)} erased={!facts.hasPoints} sizeDp={84} testID="moment-pebble" />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Txt v="voiceS" testID="moment-title">{title}</Txt>
             <PGText step="label" tone={2} testID="moment-sub" style={{ textAlign: 'left' }}>{`${sub} · ${when}`}</PGText>
@@ -250,14 +245,14 @@ export function MomentSheetView(p: MomentViewProps) {
 
       {sm.kind === 'set' && !facts.expired ? <Row card testID="moment-why" title={tr('play.why')} chevron onPress={onWhy} accessibilityLabel={tr('play.why')} /> : null}
 
-      {facts.hasPoints ? (onRetune ? <GlassButton size="cta" testID="moment-retune" label={tr('moment.retune')} onPress={onRetune} /> : null)
+      {facts.hasPoints ? (onRetune ? <PrimaryButton testID="moment-retune" label={tr('moment.retune')} onPress={onRetune} /> : null)
         : <View testID="moment-noretune" accessible accessibilityState={{ disabled: true }} style={{ minHeight: 50, borderRadius: pm.n25, borderWidth: pm.n1, borderColor: rgba(c.hairline), alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s16 }}><PGText step="label" tone={3} style={{ textAlign: 'center' }}>{tr('moment.retuneNoPoints')}</PGText></View>}
       {facts.hasPoints && onShare ? <GlassButton size="cta" testID="moment-share" label={tr('share.title')} onPress={onShare} /> : null}
       {retuneNote ? <Txt v="caption" tone={2} testID="retune-note" live style={{ textAlign: 'center' }}>{tr(retuneNote === 'gone' ? 'moment.gone' : 'moment.retuneNoPoints')}</Txt> : null}
 
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.s24 }}>
         {close}
-        <QuietButton testID="moment-delete" label={tr('moment.delete')} onPress={onDelete} />
+        <QuietButton testID="moment-delete" underline label={tr('moment.delete')} onPress={onDelete} />
       </View>
     </Sheet>
   );
@@ -329,14 +324,15 @@ export function MomentSheet({ momentId }: { momentId: string }) {
         cannotRestore={tr('mdel.cannot')}
         confirm={tr('mdel.go')}
         cancel={tr('common.cancel')}
-        busy={busy}
+        busy={busy} onBusy={() => a.showToast('saving.wait')}
         busyLabel={tr('mdel.busy')}
         failed={failed ? `${tr('mdel.failed')} ${tr('mdel.failedSub')}` : undefined}
         onConfirm={() => { void del(); }}
         onCancel={() => setConfirm(false)}
       >
         <DeleteWhat />
-        <CheckRow label={tr('mdel.forget')} checked={forget} onChange={setForget} disabled={busy} />
+        {/* L1317: the row is a glass card with the switch at its end (SWR: 46 x 28, the knob slides and the track fills in .3 s), on by default. */}
+        <ToggleRow card testID="mdel-forget" title={tr('mdel.forget')} value={forget} onChange={setForget} disabled={busy} />
         <DeleteKept online={online} />
       </ErasureDialog>
     );

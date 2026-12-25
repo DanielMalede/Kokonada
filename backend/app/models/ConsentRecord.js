@@ -21,11 +21,9 @@ const consentRecordSchema = new mongoose.Schema({
   // Bumped in services/privacy/consent.js (CURRENT_CONSENT_VERSION) whenever the consent text /
   // data categories materially change — a row at an older version reads as stale (re-prompt).
   consentVersion: { type: Number, required: true },
-  // The special-category data categories the user consented to — the provider-specific union across
-  // wearable lanes: Health Connect (heart_rate, hrv, sleep, resting_heart_rate, historical) plus the
-  // Garmin server-to-server lane (spo2, respiratory_rate, body_battery). mobile consentApi.ts
-  // CONSENT_DATA_CATEGORIES is the authoritative list; kept as the client sent it so the record
-  // reflects exactly what was shown.
+  // The special-category data categories the user consented to, kept as the client sent them so the record reflects
+  // exactly what was shown. At version 2 these are heart_rate and resting_heart_rate (consentState.js
+  // CONSENT_DATA_CATEGORIES); a version-1 row can still name the older, wider list (hrv, sleep, historical, Garmin).
   dataCategories: { type: [String], default: [] },
   status: {
     type: String,

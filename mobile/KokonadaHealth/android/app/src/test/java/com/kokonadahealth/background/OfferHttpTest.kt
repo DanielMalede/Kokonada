@@ -46,6 +46,20 @@ class OfferHttpTest {
     assertNull(OfferHttp.answerOutcome(200, "not json").appliesFrom)
   }
 
+  /** BE-805: the server names a track even for a change the set did not take (S-11); the notification must not repeat it. */
+  @Test fun aChangeTheSetDidNotTake_namesNoTrack_andSaysSo() {
+    val o = OfferHttp.answerOutcome(200, """{"accept":true,"appliesFrom":"next","duplicate":false,"applied":false}""")
+    assertEquals(AnswerOutcome("ok", null, applied = false), o)
+    assertEquals(NotifState.Answered(null), OfferOutcome.afterAnswer(NotifState.Offer("o1", "softer", false), "o1", 200, true, o.appliesFrom))
+    assertEquals(true, OfferHttp.answerOutcome(200, """{"accept":true,"appliesFrom":"next"}""").applied)
+  }
+
+  @Test fun theEventForTheApp_carriesAppliedOnlyWhenTheChangeWasNotTaken() {
+    val plain = mapOf("offerId" to "o1", "accept" to true, "surface" to "lock", "result" to "ok")
+    assertEquals(plain, OfferOutcome.answeredEvent("o1", true, Surface.LOCK, AnswerOutcome("ok", "next")))
+    assertEquals(plain + ("applied" to false), OfferOutcome.answeredEvent("o1", true, Surface.LOCK, AnswerOutcome("ok", null, applied = false)))
+  }
+
   @Test fun noServer_isStatusMinusOne_neverAThrow() {
     val r = JdkHttp.execute(OfferHttp.shown("http://127.0.0.1:9", "s", "o", Surface.NOTIF, "t"))
     assertEquals(-1, r.status)

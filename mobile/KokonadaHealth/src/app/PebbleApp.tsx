@@ -13,10 +13,12 @@
 // the same account comes back.
 // `boundary`: wraps the v3 root (the crash screen's error boundary).
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { useColorScheme } from 'react-native';
+import { View, useColorScheme } from 'react-native';
 import BootSplash from 'react-native-bootsplash';
 import { createAppStore, type AppServices, type AppStore } from '../state/v3/appStore';
 import { AppProvider } from './AppContext';
+import { rgbaString } from '../design/pg/color/colour';
+import { PEBBLE } from '../design/pg/tokens/pebble.generated';
 import { PebbleRoot } from '../navigation/v3/PebbleRoot';
 import { mountSetService } from './setService';
 
@@ -32,7 +34,12 @@ function build(makeServices: () => MountServices | null, key: string | null, fro
   builds += 1;
   const back = from?.getState().returnPoint() ?? null;
   const same = !!back && back.accountId === services?.account?.session()?.id;
-  return { id: builds, key, services, store: services ? createAppStore(same ? { ...services, returnTo: back } : services) : null };
+  // MB-776: the birth date was chosen in the signed-out store; whether it gave 16-17 goes on with the person who signed in,
+  // and never to another account. In memory only: a restart forgets it.
+  const old = from?.getState();
+  const minor = !!old?.minor && (!old.session || old.session.id === services?.account?.session()?.id);
+  const handed = same || minor ? { ...(same ? { returnTo: back } : {}), ...(minor ? { minor } : {}) } : null;
+  return { id: builds, key, services, store: services ? createAppStore(handed ? { ...services, ...handed } : services) : null };
 }
 /** Hiding it twice is harmless; a build without the native module has none. */
 export function hideSystemSplash(): void {
@@ -46,7 +53,7 @@ export function PebbleApp({ makeServices, fallback, signedIn = NO_SOURCE, bounda
   signedIn?: KeySource;
   boundary?: React.ComponentType<{ children: React.ReactNode }>;
 }) {
-  const scheme = useColorScheme();
+  const theme = useColorScheme() === 'light' ? 'day' : 'night';
   const key = useSyncExternalStore(signedIn.subscribe, signedIn.key);
   const [built, setBuilt] = useState<Built>(() => build(makeServices, key));
   const keeps = key === null && !!built.store && !!built.services?.account;
@@ -68,11 +75,11 @@ export function PebbleApp({ makeServices, fallback, signedIn = NO_SOURCE, bounda
   useEffect(() => (built.store ? mountSetService(built.store, { set: built.services?.set }) : undefined), [built]);
 
   // Between a change and its rebuild (one commit): a sign-out shows the fallback at once; a new sign-in waits for its
-  // own store, never drawing the old one's or remounting the fallback.
-  if (built.key !== key && !keeps) return key === null ? fallback : null;
+  // own store on the app's own ground, never drawing the old one's, remounting the fallback or showing the window behind.
+  if (built.key !== key && !keeps) return key === null ? fallback : <View testID="app-between" style={{ flex: 1, backgroundColor: rgbaString(PEBBLE.themes[theme].ground) }} />;
   if (!built.store) return fallback;
   return (
-    <AppProvider key={built.id} store={built.store} theme={scheme === 'light' ? 'day' : 'night'}>
+    <AppProvider key={built.id} store={built.store} theme={theme}>
       <Boundary><PebbleRoot /></Boundary>
     </AppProvider>
   );

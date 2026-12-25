@@ -13,6 +13,7 @@ import { GlassButton, Txt, useUi } from '../../../app/ui/primitives';
 import { space } from '../../../app/theme/pebble';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { pm } from '../../pageMetrics';
+import { useSpotifyLabel } from './spotifyLabel';
 
 const LOGO = {
   night: require('../../../../assets/brand/spotify/Spotify_Full_Logo_RGB_White.png'),
@@ -46,6 +47,7 @@ export function SpotifyMark({ uri, variant = 'chip' }: { uri: string | null; var
   const tr = useT();
   const a = useActions();
   const { theme } = useUi();
+  const openLabel = useSpotifyLabel('open');
   const linkable = isLinkable(uri);
   if (variant === 'inline') {
     return (
@@ -61,7 +63,7 @@ export function SpotifyMark({ uri, variant = 'chip' }: { uri: string | null; var
         <View testID="spotify-chip" style={{ backgroundColor: PEBBLE.constant.spotifyPlate.hex, borderRadius: pm.n8, paddingVertical: space.s8, paddingHorizontal: pm.n10, flexDirection: 'row' }}>
           <SpotifyLogo on="dark" />
         </View>
-        {linkable ? <GlassButton testID="spotify-linkback" size="pill" label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(uri); }} /> : null}
+        {linkable ? <GlassButton testID="spotify-linkback" size="pill" caps label={openLabel} onPress={() => { void a.spotifyOpenApp(uri); }} /> : null}
       </View>
       <Txt v="caption" tone={3}>{tr('play.fromSpotify')}</Txt>
     </View>

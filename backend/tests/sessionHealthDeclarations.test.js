@@ -474,7 +474,7 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
   it('OPS-172 (round 3): the Health and fitness answer, here and in the Play declaration, is the NF-A ruling of 2026-12-22', () => {
     // Owner ruling 2026-12-22 (items 4 and 8): heart rate and resting heart rate under both Health info and Fitness
     // info; "Optional: Yes" only for the mood-only path; the 2-hour state estimate is health data; the consent gate stays.
-    const HF = "  - **Health and fitness** → **Health info** (heart rate, resting heart rate) and **Fitness info** (heart rate, resting heart rate): the two values are declared under both categories (owner ruling 2026-12-22). Purposes: App functionality and Personalization (owner ruling 2026-12-22: the learning from the body's response to a track, `backend/app/services/learning/ledger.js:85`). **PENDING COPY FIX MB-467: the consent screen and the in-app rationale will name personalization among the purposes; true only once MB-467 lands.** Personalization is declared ahead of the switch: the learning is built and `HR_LEARNING_ENABLED` is off unless set to `true` (`backend/app/config/features.js:19`) (**PENDING CODE FIX BE-651**). Linked to user. **Optional: Yes** (in the Console, select \"Optional\" for both types), for the mood-only path only: the app works without a wearable on the \"Try with mood only\" path, and nothing from a health source is collected on it. Where the user turns health data on, the collection stands behind the consent gate (`requireConsent`), and the 2-hour state estimate (`bio:affect:`) is health data too (NF-A decided, owner ruling 2026-12-22). SpO₂/respiratory rate are **not** collected, and since DEC-212 the Android app reads and sends no HRV and no sleep (`mobile/KokonadaHealth/src/health/mapToBackend.ts:3-5`). **PENDING CODE FIX BE-566:** the consent screen still lists `hrv`, `sleep` and `historical_access_182d` (`mobile/KokonadaHealth/src/health/consentApi.ts:25-31`).";
+    const HF = "  - **Health and fitness** → **Health info** (heart rate, resting heart rate) and **Fitness info** (heart rate, resting heart rate): the two values are declared under both categories (owner ruling 2026-12-22). Purposes: App functionality and Personalization (owner ruling 2026-12-22: the learning from the body's response to a track, `backend/app/services/learning/ledger.js:85`). **PENDING COPY FIX MB-467: the consent screen and the in-app rationale will name personalization among the purposes; true only once MB-467 lands.** Personalization is declared ahead of the switch: the learning is built and `HR_LEARNING_ENABLED` is off unless set to `true` (`backend/app/config/features.js:19`) (**PENDING CODE FIX BE-651**). Linked to user. **Optional: Yes** (in the Console, select \"Optional\" for both types), for the mood-only path only: the app works without a wearable on the \"Try with mood only\" path, and nothing from a health source is collected on it. Where the user turns health data on, the collection stands behind the consent gate (`requireConsent`), and the 2-hour state estimate (`bio:affect:`) is health data too (NF-A decided, owner ruling 2026-12-22). SpO₂/respiratory rate are **not** collected, and since DEC-212 the Android app reads and sends no HRV and no sleep (`mobile/KokonadaHealth/src/health/mapToBackend.ts:3-5`). The consent screen lists the same two categories (`mobile/KokonadaHealth/src/health/consentApi.ts:23-26`, `BE-566` closed).";
     expect(doc().split('\n')).toContain(HF);
     const store = fs.readFileSync(path.join(REPO_ROOT, 'docs/store/play-health-connect-declaration.md'), 'utf8');
     const row = store.split('\n').find((l) => l.startsWith('| Is data collection optional?'));
@@ -689,8 +689,8 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
 
   it('every marker names a TASKS row that is open, and the markers are not vacuous', () => {
     const ids = markers();
-    // Round 9: the join's code closed BE-560, 567, 568, 571, 572, 573, 650 and 652; these are the markers still true.
-    expect(ids).toEqual(['BE-566', 'BE-651', 'BE-653', 'MB-467', 'MB-487', 'MB-520']);
+    // Round 9: the join's code closed BE-560, 567, 568, 571, 572, 573, 650 and 652; round 10 closed BE-566; these are the markers still true.
+    expect(ids).toEqual(['BE-651', 'BE-653', 'MB-467', 'MB-487', 'MB-520']);
     const wrong = ids.filter((id) => rowState(id) !== ' ').map((id) => `${id}: ${rowState(id) === 'x' ? 'closed, its marker stands' : 'no row'}`);
     expect(wrong).toEqual([]);
   });
@@ -717,10 +717,18 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
       expect(stands('BE-560')).toBe(!/momentTracks/.test(app('services/privacy/spotifyErasure.js')));
     });
 
-    it('BE-566: the consent screen still lists hrv, sleep and historical_access_182d', () => {
+    it('BE-566 (round 10): the consent screen lists heart_rate and resting_heart_rate only, at version 2 on the phone and the server', () => {
       const cats = read('mobile/KokonadaHealth/src/health/consentApi.ts');
       const list = cats.slice(cats.indexOf('export const HEALTH_CONNECT_DATA_CATEGORIES'), cats.indexOf('] as const'));
-      expect(stands('BE-566')).toBe(/'hrv'|'sleep'|'historical_access_182d'/.test(list));
+      const names = [...list.matchAll(/'([a-z_0-9]+)'/g)].map((m) => m[1]);
+      // The marker stands iff the list names anything but the two the manifest asks for (a re-added hrv, sleep, history, Garmin type).
+      expect(stands('BE-566')).toBe(JSON.stringify(names) !== JSON.stringify(['heart_rate', 'resting_heart_rate']));
+      expect(stands('BE-566')).toBe(false);
+      expect(cats).toContain('export const CONSENT_SCREEN_VERSION = 2;');
+      expect(app('services/privacy/consentState.js')).toContain('const CURRENT_CONSENT_VERSION = 2;');
+      // The two permissions the list must equal: the manifest's (the lockstep suite compares the three lists and the POST body).
+      const manifest = read('mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml');
+      expect([...manifest.matchAll(/android\.permission\.health\.READ_([A-Z_]+)"/g)].map((m) => m[1].toLowerCase())).toEqual(['heart_rate', 'resting_heart_rate']);
     });
 
     // BE-567 (round 9): the join's track 4 erases each trace, each step under its own failure token. The marker is gone;
@@ -924,8 +932,9 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
     // The HealthKit contract accepts hrv and the sleep types; there is no HealthKit client in the app.
     expect(app('services/wearable/healthBatchContract.js')).toMatch(/'hrv',\s*\n\s*'sleep_deep'/);
     expect(JSON.parse(read('mobile/KokonadaHealth/package.json')).dependencies).not.toHaveProperty('react-native-health');
-    // The consent screen's list is the one BE-566 marks wrong.
-    expect(d).toContain('The consent screen\'s category list still names `hrv`, `sleep` and `historical_access_182d` (**PENDING CODE FIX BE-566**');
+    // The consent screen's list is the one BE-566 corrected (round 10): two categories, version 2.
+    expect(d).toContain('The consent screen\'s category list is the two the app reads, `heart_rate` and `resting_heart_rate`');
+    expect(d).not.toContain('PENDING CODE FIX BE-566');
   });
 
   it('regulatory 1-5: what the v3 app sends of the typed words, and what the server does with them', () => {
@@ -2059,14 +2068,15 @@ describe('round 9: the join closes BE-560, 567, 568, 571, 572, 573, 650 and 652;
     expect(touchesErasureState).toEqual(['models/ConsentRecord.js', 'services/privacy/consent.js']);
   });
 
-  it('the markers still standing, and what each waits on: BE-566, BE-651, BE-653, MB-467, MB-487, MB-520', () => {
+  it('the markers still standing, and what each waits on: BE-651, BE-653, MB-467, MB-487, MB-520', () => {
     const ids = [...new Set([...(pd() + play()).matchAll(MARKER)].map((m) => m[1]))].sort();
-    expect(ids).toEqual(['BE-566', 'BE-651', 'BE-653', 'MB-467', 'MB-487', 'MB-520']);
+    expect(ids).toEqual(['BE-651', 'BE-653', 'MB-467', 'MB-487', 'MB-520']);
     for (const id of ids) expect(anyRow(id)).toMatch(/^- \[ \] /);
-    // BE-566: the consent screen still lists the three categories.
+    // BE-566 (round 10): closed. The consent screen's list is the two the manifest asks for, and its row is closed.
+    expect(anyRow('BE-566')).toMatch(/^- \[x\] /);
     const cats = read(`${MOBILE}src/health/consentApi.ts`);
-    expect(cats.slice(cats.indexOf('export const HEALTH_CONNECT_DATA_CATEGORIES'), cats.indexOf('] as const'))).toMatch(/'hrv'|'sleep'|'historical_access_182d'/);
-    expect(lineSpan(`${MOBILE}src/health/consentApi.ts`, 25, 31)).toMatch(/hrv|sleep|historical_access_182d/);
+    expect(cats.slice(cats.indexOf('export const HEALTH_CONNECT_DATA_CATEGORIES'), cats.indexOf('] as const'))).not.toMatch(/'hrv'|'sleep'|'historical_access_182d'/);
+    expect(lineSpan(`${MOBILE}src/health/consentApi.ts`, 23, 26)).toMatch(/'heart_rate'[\s\S]*'resting_heart_rate'/);
   });
 
   it('covers: one i.scdn.co URL per track is declared, passed in playlist_ready, kept in the 6-hour cache and never stored in a moment', () => {

@@ -80,6 +80,18 @@ class OutboxModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
     promise.resolve(try { Outbox.store(ctx).forgetAccount(accountId) } catch (e: Exception) { false }) // RA-8
   }
 
+  /** MB-716: true only when this account's queued deletion was still waiting and is now gone from the queue; a failure is false. */
+  @ReactMethod
+  fun cancel(accountId: String, id: String, promise: Promise) {
+    promise.resolve(try { Outbox.store(ctx).cancel(accountId, id) } catch (e: Exception) { false })
+  }
+
+  /** MB-744: whether the server confirmed this deletion to the worker, also while the app was closed. */
+  @ReactMethod
+  fun deletionConfirmed(accountId: String, id: String, promise: Promise) {
+    promise.resolve(try { Outbox.store(ctx).deletionConfirmed(accountId, id) } catch (e: Exception) { false })
+  }
+
   /** F3: one account's items; without an account, none. */
   @ReactMethod
   fun list(accountId: String?, promise: Promise) {

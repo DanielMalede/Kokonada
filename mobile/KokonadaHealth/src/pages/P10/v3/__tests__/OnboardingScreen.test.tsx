@@ -1,6 +1,6 @@
 // P10 onboarding: three steps, the AI notice on every step (DEC-216), one primary button.
 import React from 'react';
-import { Dimensions, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, LayoutAnimation, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { protoY } from '../../../P12/v3/entryKit';
 import { press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
@@ -9,6 +9,16 @@ import { OnboardingScreen } from '../OnboardingScreen';
 const AI = 'שירות AI מציע את השירים לפי מה שסימנת. הוא עלול לטעות.';
 
 describe('P10 onboarding', () => {
+  it('the dots change over .3 s (prototype L457), not over the 200 ms of a state change', async () => {
+    const spy = jest.spyOn(LayoutAnimation, 'configureNext').mockImplementation(() => undefined);
+    const h = await harness();
+    h.s().go('onb');
+    const r = await h.mount(<OnboardingScreen />);
+    await press(r.root, 'להמשיך');
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ duration: 300 }));
+    spy.mockRestore();
+  });
+
   it('three steps, each with the AI notice and one primary; "להתחיל" opens the board', async () => {
     const h = await harness();
     h.s().go('onb');

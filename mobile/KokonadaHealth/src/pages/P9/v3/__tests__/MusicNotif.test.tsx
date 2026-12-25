@@ -30,6 +30,15 @@ describe('music settings', () => {
     expect(h.s().screen).toBe('learned');
   });
 
+  it('the "set" group is in the prototype order: variety, set length, styles, explicit content (L593-596)', async () => {
+    // The variety row is drawn only when the server's plan carries `variety` (contract A-09: an older server refuses the key), so this server does.
+    const h = await harness({ variety: 'middle' });
+    const r = await open(h, 'music');
+    const all = texts(r.root);
+    const at = [he('music.set'), he('music.variety'), he('music.setLen'), he('music.styles'), he('music.explicit')].map((x) => all.indexOf(x));
+    expect(at.every((x, i) => x >= 0 && (i === 0 || x > at[i - 1]))).toBe(true);
+  });
+
   it('the back bar names where it leads, "אישי" (prototype backBar, line 588), and leads there', async () => {
     const h = await harness();
     const r = await open(h, 'music');
@@ -206,7 +215,9 @@ describe('notifications', () => {
     expect(h.device.stored.reminder).toBe(true);
     // The three times are one glass segmented control (prototype `.seg3`), one radio each.
     expect(['morning', 'midday', 'evening'].map((k) => byTestId(r.root, `notif-times.${k}`).length)).toEqual([1, 1, 1]);
-    await press(r.root, he('notif.morning'));
+    // Each choice names its clock time (prototype L1033): the button's own words are the name and the hour.
+    expect(byTestId(r.root, 'notif-times.morning')[0].props.accessibilityLabel).toContain(he('notif.morning'));
+    await act(() => byTestId(r.root, 'notif-times.morning')[0].props.onPress());
     await flush();
     expect(h.device.stored.reminderTime).toBe('morning');
     expect(texts(r.root)).toContain(he('notif.remNote'));

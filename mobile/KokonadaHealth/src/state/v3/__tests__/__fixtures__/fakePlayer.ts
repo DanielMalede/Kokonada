@@ -37,7 +37,10 @@ export class FakePlayer implements PlayerPort {
   heardDelayMs = 0;
   /** RA-37: each play (and stop) takes a number; a play a newer one superseded while it waited answers false. */
   private seq = 0;
-  async play(uris: string[]) {
+  /** What each play was given as the set's playlist. */
+  contexts: Array<string | null | undefined> = [];
+  async play(uris: string[], opts: { contextUri?: string | null } = {}) {
+    this.contexts.push(opts.contextUri);
     const mine = ++this.seq;
     if (this.refuse || this.silent || this.link !== 'connected') return false;
     if (this.heardDelayMs) await new Promise((r) => setTimeout(r, this.heardDelayMs));
@@ -50,9 +53,19 @@ export class FakePlayer implements PlayerPort {
   }
   /** App Remote lost its link to Spotify: pause and resume reject, and nothing changes. */
   controlsFail = false;
+  /** What Spotify went over to while the app slept (nothing was told), until it is asked; 'no answer': it cannot be. */
+  unheard: 'plays' | 'no answer' | null = null;
+  asksPlays = 0;
+  async playsNow() {
+    this.asksPlays += 1;
+    if (this.unheard === 'no answer') return null;
+    if (this.unheard === 'plays') { this.unheard = null; this.playing = true; this.emit(null); }
+    return this.playing;
+  }
   async pause() { if (this.controlsFail) throw new Error('remote disconnected'); this.playing = false; this.emit(null); }
   async resume() {
     if (this.controlsFail) throw new Error('remote disconnected');
+    this.resumes += 1;
     if (this.sound === 'stopped' && this.songFails) return; // the song is asked for again and still does not start
     this.playing = true; this.emit(null); this.hear('ok');
   }
@@ -71,8 +84,33 @@ export class FakePlayer implements PlayerPort {
   private sounds = new Set<(s: PlayerSound) => void>();
   hear(s: PlayerSound) { if (s !== this.sound) { this.sound = s; this.sounds.forEach((cb) => cb(s)); } }
   watchSound(cb: (s: PlayerSound) => void) { this.sounds.add(cb); return () => { this.sounds.delete(cb); }; }
+  /** How many times the music was asked to go on where it is. */
+  resumes = 0;
+  /** What the phone knows of an outside pause (null: nothing), and how long ago it was told the pause came. */
+  cause: 'call' | 'ear' | 'app' | null = null;
+  causeAsked: number[] = [];
+  async pauseCause(agoMs: number) { this.causeAsked.push(agoMs); return this.cause; }
+  /** Spotify plays on another device and can be moved here, or refuses. */
+  movable = true;
+  async playHere() { if (!this.movable) return false; this.playing = true; this.emit(null); this.hear('ok'); return true; }
+  /** Spotify's word on playing a whole song on demand (Premium); null: it did not say. */
+  onDemand: boolean | null = null;
+  private demands = new Set<(v: boolean | null) => void>();
+  watchOnDemand(cb: (v: boolean | null) => void) { this.demands.add(cb); return () => { this.demands.delete(cb); }; }
+  askOnDemand() { this.demands.forEach((cb) => cb(this.onDemand)); }
   async previous() { if (this.index > 0) { this.index -= 1; this.emit('previous'); } }
   async stop() { this.seq += 1; this.playing = false; this.uris = []; this.index = -1; this.emit(null); }
+  /** Spotify went on to this place while the app slept: nothing was told until the app looks. */
+  asleepAt: number | null = null;
+  looks = 0;
+  async look() {
+    this.looks += 1;
+    if (this.asleepAt === null || this.asleepAt === this.index) return;
+    this.index = this.asleepAt;
+    this.asleepAt = null;
+    this.playing = this.index < this.uris.length;
+    this.emit('natural');
+  }
   /** The current track ends on its own. */
   finishTrack() { this.index += 1; this.emit('natural'); }
 

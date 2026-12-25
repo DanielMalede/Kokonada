@@ -57,3 +57,20 @@ export function samplePath(k: CurveKey, steps = 14): Pt[] {
   });
   return pts;
 }
+
+/** The dash of a stretch (`stroke-dasharray="7 6"`, L1248): along a path the line is on for 7 units, off for 6, and so on from the path's start.
+ *  For the piece of path that begins `cum` units from the start and is `len` long, the on-parts as fractions [from, to] of that piece: a dash
+ *  that starts or ends inside the piece is cut there, so the rhythm holds whatever the length of the sampled pieces. */
+export const DASH_ON = 7;
+export const DASH_OFF = 6;
+export function dashSpans(cum: number, len: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  if (len <= 0) return out;
+  const period = DASH_ON + DASH_OFF;
+  for (let k = Math.floor(cum / period); k * period < cum + len; k++) {
+    const a = Math.max(k * period, cum);
+    const b = Math.min(k * period + DASH_ON, cum + len);
+    if (b > a) out.push([(a - cum) / len, (b - cum) / len]);
+  }
+  return out;
+}

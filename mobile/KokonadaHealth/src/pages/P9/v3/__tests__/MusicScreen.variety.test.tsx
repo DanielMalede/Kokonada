@@ -95,7 +95,11 @@ describe('the variety row', () => {
     await act(() => h.s().setOnline(false));
     expect(texts(r.root)).toContain(he('music.offline'));
     for (let i = 0; i < 5; i++) expect(dot(r, i).props.accessibilityState?.disabled ?? dot(r, i).props.disabled).toBeTruthy();
+    // A press that lands anyway (the bar turned off under the finger) writes nothing; the fake server would take it.
+    await act(() => dot(r, 4).props.onPress?.());
+    await flush();
     expect(h.srv.log.filter((l) => l.event === 'PUT /api/plan/next')).toHaveLength(0); // nothing is queued (A-05)
+    expect(selected(r)).toEqual([1]);
   });
 
   it('a failed save returns to the saved step and says so', async () => {

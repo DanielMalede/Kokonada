@@ -74,16 +74,16 @@ function phone() {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   return { installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), privateKey };
 }
-async function installation(p = phone()) {
+async function installation(email, p = phone()) {
   const { nonce } = await devices.issueNonce();
   return {
     installationId: p.installationId, publicKey: p.publicKey,
-    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(nonce), p.privateKey).toString('base64'),
+    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(`kokonada:installation:v2\nsign_in\npassword:${email}\n${nonce}`), p.privateKey).toString('base64'),
   };
 }
 async function account(email, p = phone()) {
   await request(app).post('/api/auth/signup').send({ email, password: PW, lang: 'en' });
-  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), password: PW, purpose: 'signup', installation: await installation(p) });
+  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), password: PW, purpose: 'signup', installation: await installation(email, p) });
   expect(res.status).toBe(200);
   return res.body;
 }
@@ -111,7 +111,7 @@ describe('RA-38 · an undo never goes to an address a finished undo left behind'
     expect((await request(app).post('/api/auth/email/change/undo').send({ undoToken: undoFor(B) })).status).toBe(200);
     expect((await User.findById(here.user.id).lean()).email).toBe(A);
 
-    const login = await request(app).post('/api/auth/login').send({ email: A, password: PW, installation: await installation(mine) });
+    const login = await request(app).post('/api/auth/login').send({ email: A, password: PW, installation: await installation(A, mine) });
     expect(login.status).toBe(200);
     // The undo signed every phone out ("not me"), so this sign-in is from a phone the account does not know yet.
     await change(login.body.token, D, await stepUp(login.body.token));

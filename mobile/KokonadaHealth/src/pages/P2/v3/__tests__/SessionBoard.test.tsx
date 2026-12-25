@@ -25,7 +25,8 @@ async function mountBoard(frame: SurfaceFrame = FRAME) {
   );
   return { h, r };
 }
-const layoutOf = (frame: SurfaceFrame, mini = false) => boardLayout({ width: frame.width, height: frame.height, insetTop: INSETS.top, pebble: frame.place, mini, ctxHeight: 48, ctaHeight: 50 });
+// A first run's coach is up on a fresh store (UI-1000): it stands under the plate and pushes the row, so the geometry is asked with it.
+const layoutOf = (frame: SurfaceFrame, mini = false, coach?: { height: number; cta: boolean }) => boardLayout({ width: frame.width, height: frame.height, insetTop: INSETS.top, pebble: frame.place, mini, ctxHeight: 48, ctaHeight: 50, coach });
 
 describe('MB-484 the rim words stand round the pebble, on its physical sides', () => {
   it('each word is centred on its point of the outer ring, in a left-to-right holder', async () => {
@@ -59,7 +60,8 @@ describe('MB-483 the context row and the primary button', () => {
   it('the row is where the geometry puts it, and the button stands on the tab bar', async () => {
     const { h, r } = await mountBoard();
     await act(() => h.s().tapPlate({ x: 0.3, y: 0.2 }));
-    const l = layoutOf(FRAME);
+    const l = layoutOf(FRAME, false, { height: 96, cta: true });
+    expect(host(r.root, 'coach-place')).toHaveLength(1);
     expect(style(r.root, 'ctx-row').top).toBe(l.ctxTop);
     expect(style(r.root, 'screen-footer').bottom).toBe(l.ctaBottom);
     expect(byTestId(host(r.root, 'screen-footer')[0], 'primary')).toHaveLength(1);

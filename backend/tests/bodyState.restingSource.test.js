@@ -27,6 +27,18 @@ const NOW = Date.parse('2026-12-17T10:00:00.000Z');
 const daysAgo = (d) => new Date(NOW - d * 86400_000);
 const uid = () => new mongoose.Types.ObjectId();
 
+// SEC-BP-1: the resting tile reads only for an account under a current grant (the absent cases are pinned in
+// sec.staleGrantHealthReads.integration.test.js), so the tile's cases below read for such an account.
+const User = require('../app/models/User');
+const ConsentRecord = require('../app/models/ConsentRecord');
+const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consentState');
+async function grantedUid() {
+  const u = uid();
+  await User.create({ _id: u, ssoProvider: 'google', ssoId: `sso-${u}`, email: `${u}@example.com` });
+  await ConsentRecord.create({ userId: u, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date() });
+  return u;
+}
+
 const vital = (userId, source, value, at) => new VitalSample({
   userId, metric: 'restingHeartRate', source, value, recordedAt: at,
 }).save();
@@ -60,20 +72,20 @@ test('another user\'s value is never read', async () => {
 
 describe('the resting tile (H-26 restingHr): display only, Garmin Connect named as its source', () => {
   test('the newest of Health Connect and Garmin, with its source on the wire vocabulary', async () => {
-    const u = uid();
+    const u = await grantedUid();
     await vital(u, 'health_connect', 58, daysAgo(3));
     await vital(u, 'garmin', 49, daysAgo(1));
     expect(await restingHrDisplay(u, { now: NOW })).toEqual({ bpm: 49, source: 'garmin_connect', at: daysAgo(1).toISOString() });
   });
 
   test('Health Connect alone', async () => {
-    const u = uid();
+    const u = await grantedUid();
     await vital(u, 'health_connect', 58, daysAgo(2));
     expect(await restingHrDisplay(u, { now: NOW })).toEqual({ bpm: 58, source: 'health_connect', at: daysAgo(2).toISOString() });
   });
 
   test('another source, or nothing recent, is null', async () => {
-    const u = uid();
+    const u = await grantedUid();
     await vital(u, 'apple_health', 50, daysAgo(1));
     await vital(u, 'garmin', 52, daysAgo(RESTING_LOOKBACK_DAYS + 1));
     expect(await restingHrDisplay(u, { now: NOW })).toBeNull();
@@ -92,7 +104,7 @@ describe('SEC-380-5: every resting read is audited, without its value', () => {
     ['the body word\'s resting read', (u) => restingBpmFor(u, { now: NOW }), 'offers.restingBpm'],
     ['the resting tile', (u) => restingHrDisplay(u, { now: NOW }), 'pulse.restingDisplay'],
   ])('%s: one audit record per read, no value', async (_name, read, purpose) => {
-    const u = uid();
+    const u = await grantedUid();
     await vital(u, 'health_connect', 57, daysAgo(1));
     await read(u);
     expect(spy).toHaveBeenCalledTimes(1);
@@ -100,7 +112,7 @@ describe('SEC-380-5: every resting read is audited, without its value', () => {
     expect(spy.mock.calls).toEqual([[u, purpose, { count: 1 }]]); // the exact arguments: no value rides along (RA-25: a stringified id could hold "57")
     // The user id is masked first: a random ObjectId's hex can hold "57" (seen at a92c31b), which is not the value.
     expect(JSON.stringify(spy.mock.calls).split(String(u)).join('<uid>')).not.toContain('57');
-    await read(uid()); // nothing on file is still a read
+    await read(await grantedUid()); // nothing on file is still a read
     expect(spy).toHaveBeenCalledTimes(2);
   });
 });

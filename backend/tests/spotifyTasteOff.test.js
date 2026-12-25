@@ -60,7 +60,7 @@ async function spotifyLinkedUser() {
 
 const SPOTIFY_READS = [
   'getTopTracks', 'getTopArtists', 'getRecentlyPlayed', 'paginateLikedSongs',
-  'paginatePlaylistTracks', 'getArtistsGenres', 'batchAudioFeatures',
+  'paginatePlaylistTracks', 'getArtistsGenres',
 ];
 
 describe('buildProfile for a Spotify-linked user (OPS-587 e)', () => {
