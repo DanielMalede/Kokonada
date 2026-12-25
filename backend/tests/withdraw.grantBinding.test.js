@@ -83,7 +83,8 @@ let eraseToken;
 const erase = () => ({ Authorization: `Bearer ${eraseToken}` });
 
 async function grant() {
-  const r = await request(app).post('/api/consent').set(access()).send({ purpose: PURPOSE, dataCategories: ['heart_rate'] });
+  // What the live phone sends (SEC-BP-2: the door records only this version's grant).
+  const r = await request(app).post('/api/consent').set(access()).send({ purpose: PURPOSE, dataCategories: ['heart_rate', 'resting_heart_rate'], clientVersion: CURRENT_CONSENT_VERSION });
   expect(r.status).toBe(201);
   return r.body.grantId;
 }
@@ -211,4 +212,21 @@ test('SEC-380-8: an erase token withdraws only the health-data purpose', async (
   const g = await grant();
   expect((await request(app).post('/api/consent/withdraw').set(erase()).send({ purpose: PURPOSE, grantId: g })).status).toBe(200);
   expect((await request(app).post('/api/consent/withdraw').set(access()).send({ purpose: other })).status).not.toBe(403);
+});
+
+// SEC-BP-12 (security review of the joined server at f8a9912): the erase token is the outbox's, and the outbox always
+// names the grant it withdraws. Without a grantId the erase token withdrew the LATEST grant, so a withdrawal queued on
+// an old phone took down a newer grant given since and erased its data. Now the erase token must name its grant;
+// the access token keeps the legacy body (the case above).
+test('SEC-BP-12: an erase token without a grantId is refused and the newer grant stays current', async () => {
+  await grant();
+  const newer = await grant();
+  await hrRow(new Date());
+  const before = await ConsentRecord.countDocuments({});
+  const r = await request(app).post('/api/consent/withdraw').set(erase()).send({ purpose: PURPOSE });
+  expect([r.status, r.body]).toEqual([400, { code: 'GRANT_ID_REQUIRED' }]);
+  expect(await ConsentRecord.countDocuments({})).toBe(before);
+  expect(await mockMomentRows().countDocuments({ src: 'hr' })).toBe(1);
+  const s = await request(app).get('/api/consent/status').query({ purpose: PURPOSE }).set(access());
+  expect(s.body).toEqual(expect.objectContaining({ granted: true, grantId: newer }));
 });

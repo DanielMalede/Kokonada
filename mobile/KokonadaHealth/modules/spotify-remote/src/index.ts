@@ -35,8 +35,8 @@ export const SpotifyRemote = {
   skipToIndex: (contextUri: string, index: number): Promise<void> => Native.skipToIndex(contextUri, index),
   setShuffle: (enabled: boolean): Promise<void> => Native.setShuffle(enabled),
   setRepeat: (mode: number): Promise<void> => Native.setRepeat(mode),
-  // positionMs is absent on a native build older than this one.
-  getPlayerState: (): Promise<{ isPaused: boolean; trackUri: string | null; positionMs?: number }> =>
+  // positionMs and durationMs are absent on a native build older than this one.
+  getPlayerState: (): Promise<{ isPaused: boolean; trackUri: string | null; positionMs?: number; durationMs?: number }> =>
     Native.getPlayerState(),
   /** Premium, as Spotify says it; rejects when Spotify gave no yes or no. */
   canPlayOnDemand: async (): Promise<boolean> => {

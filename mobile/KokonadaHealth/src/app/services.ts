@@ -14,6 +14,7 @@ import { ConsentClient } from '../state/v3/consentClient';
 import { PulseClient } from '../state/v3/pulseClient';
 import type { DeviceServices } from '../state/v3/deviceServices';
 import type { AppServices } from '../state/v3/appStore';
+import { setAsPlaylist } from './flags';
 import { spotifyPlayer, type RemoteLike } from './spotifyPlayer';
 
 type RestResult<T> = { ok: true; data: T } | { ok: false; status?: number; code?: string; retryAfterSec?: number; malformed?: true; error: string };
@@ -42,6 +43,8 @@ export type ServiceDeps = {
   deviceId: () => string | Promise<string>;
   /** The existing grant flow (src/health/consentApi.ts grantConsent, owner (c)) → the new grantId, or null. */
   grant?: () => Promise<string | null>;
+  /** The player's lines for a development build. */
+  trace?: (line: string) => void;
   /** The device layer (Spotify link, Health Connect, strap, notifications, on-phone settings); see deviceServices.ts. */
   device?: DeviceServices;
 };
@@ -55,7 +58,7 @@ export function composeServices(d: ServiceDeps): AppServices {
     moments: new MomentsApi(http),
     learned: new LearnedApi(http),
     consent: new ConsentClient(http, d.deviceId),
-    player: spotifyPlayer(d.remote),
+    player: spotifyPlayer(d.remote, { asPlaylist: setAsPlaylist, trace: d.trace }),
     grantConsent: d.grant,
     device: d.device,
     pulse: new PulseClient(http),

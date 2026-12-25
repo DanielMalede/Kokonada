@@ -170,7 +170,7 @@ function createOfferEngine({
     try {
       const plan = planGrantId ? String(planGrantId) : null;
       if (!plan || (await freshGrant(row.userId)) !== plan) return false;
-      await momentRepo.appendRow({ src: 'hr', d: null, bodyState: null, ...row });
+      if ((await momentRepo.appendRow({ src: 'hr', d: null, bodyState: null, ...row }))?.ok === false) return false; // SEC-BP-9: refused, not written
       if ((await freshGrant(row.userId)) !== plan) {
         await momentRepo.eraseHrRows({ userId: row.userId, before: null });
         return false;

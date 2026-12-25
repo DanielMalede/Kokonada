@@ -6,12 +6,13 @@ import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
+import { GlassButton, Note, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
 import { Field } from '../../../app/ui/forms';
 
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 import { useOnce } from './useOnce';
+import { maskEmail } from './maskEmail';
 
 const when = (iso: string | null | undefined, lang: 'he' | 'en') =>
   iso ? new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : '';
@@ -26,11 +27,14 @@ export function StepUpSheet() {
   if (!su) return null;
   const until = session?.newPhoneUntil ?? null;
   const signedAt = until ? new Date(Date.parse(until) - 24 * 3600_000).toISOString() : null;
+  const masked = maskEmail(session?.email);
   const sendNote: StrKey | null = su.sendErr === 'offline' ? 'su.offline' : su.sendErr === 'server' ? 'su.serverDown' : su.sendErr === 'limited' ? 'su.err.sends' : null;
   return (
     <Sheet onClose={() => a.cancelStepUp()} testID="stepup-sheet">
       <Txt v="voiceS">{tr('su.title')}</Txt>
       <Txt v="body" tone={2}>{tr('su.intro', { at: when(signedAt, lang), action: tr(`su.a.${su.action}` as StrKey) })}</Txt>
+      {/* L1201: the sentence ends in a colon, and the address it names is under it, 16/500, always left to right */}
+      {masked ? <Txt v="body" medium testID="stepup-email">{`\u2066${masked}\u2069`}</Txt> : null}
       {sendNote ? (
         <>
           <Txt v="label" live testID="stepup-send-note">{tr(sendNote)}</Txt>
@@ -39,7 +43,7 @@ export function StepUpSheet() {
       ) : (
         <>
           <Field label={tr('su.code')} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboard="number-pad" maxLength={6}
-            hint={tr(su.sent ? 'su.sent' : 'su.code.hint')} error={su.err ? tr(su.err.key, su.err.vars) : null} testID="stepup-code" />
+            hint={su.sent ? tr('su.sent') : undefined} error={su.err ? tr(su.err.key, su.err.vars) : null} testID="stepup-code" />
           <Txt v="caption" tone={2}>{tr('su.code.hint')}</Txt>
           <PrimaryButton label={tr('su.ok')} busy={su.busy} disabled={code.length !== 6} onPress={() => { void a.verifyStepUp(code); }} />
           <QuietButton label={tr('su.resend')} onPress={() => { void a.sendStepUpCode(); }} />
@@ -62,8 +66,6 @@ export function PwChgSheet() {
   const a = useActions();
   const [cur, setCur] = useState('');
   const [next, setNext] = useState('');
-  const [showCur, setShowCur] = useState(false);
-  const [showNew, setShowNew] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<StrKey | null>(null);
   // One change at a time (UI-988): two taps inside a frame sent the current password twice (two wrong ones lock sooner), and
@@ -75,14 +77,14 @@ export function PwChgSheet() {
     setBusy(false);
     setErr(r === 'wrong' ? 'pwchg.err.wrong' : r === 'short' ? 'pwchg.err.short' : r === 'weak' ? 'pwchg.err.weak' : r === 'offline' ? 'pwchg.err.offline' : r === 'locked' ? 'del.pwLocked' : r === 'failed' ? 'e.err.server' : null);
   });
+  // L646-652: the refused field takes the thick edge and says why under it; an answer that belongs to no field is a note at the top.
+  const at = err === 'pwchg.err.wrong' || err === 'del.pwLocked' ? 'cur' : err === 'pwchg.err.short' || err === 'pwchg.err.weak' ? 'new' : err ? 'note' : null;
   return (
     <Sheet onClose={() => a.closeSheet()} testID="pwchg-sheet">
       <SheetHead title={tr('pwchg.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
-      <Field label={tr('pwchg.current')} value={cur} onChangeText={setCur} secure={!showCur} testID="pw-current" />
-      <QuietButton label={tr(showCur ? 'pwchg.hideCur' : 'pwchg.showCur')} onPress={() => setShowCur(!showCur)} />
-      <Field label={tr('pwchg.new')} value={next} onChangeText={setNext} secure={!showNew} testID="pw-new" hint={tr('pwchg.hint')} />
-      <QuietButton label={tr(showNew ? 'pwchg.hideNew' : 'pwchg.showNew')} onPress={() => setShowNew(!showNew)} />
-      {err ? <Txt v="label" live testID="pwchg-error">{tr(err)}</Txt> : null}
+      {err && at === 'note' ? <Note testID="pwchg-error">{tr(err)}</Note> : null}
+      <Field label={tr('pwchg.current')} value={cur} onChangeText={setCur} secure showLabel={tr('pwchg.showCur')} hideLabel={tr('pwchg.hideCur')} testID="pw-current" error={err && at === 'cur' ? tr(err) : null} />
+      <Field label={tr('pwchg.new')} value={next} onChangeText={setNext} secure showLabel={tr('pwchg.showNew')} hideLabel={tr('pwchg.hideNew')} testID="pw-new" hint={tr('pwchg.hint')} error={err && at === 'new' ? tr(err) : null} />
       <PrimaryButton label={tr(busy ? 'pwchg.busy' : 'pwchg.go')} busy={busy} disabled={!cur || !next} onPress={() => { void go(); }} />
       <QuietButton label={tr('pwchg.forgot')} onPress={() => a.openEmail({ mode: 'reset' })} />
     </Sheet>
@@ -113,22 +115,23 @@ export function EmChgSheet() {
     setBusy(false);
     if (r !== 'ok') setErr(r === 'offline' ? 'emchg.err.offline' : 'emchg.err.code');
   });
+  // L1340-1350: the refused field takes the thick edge and the sentence under it; the rest is a note at the top.
+  const at = err === 'emchg.err.pw' || err === 'del.pwLocked' ? 'cur' : err === 'emchg.err.mail' || err === 'emchg.err.same' ? 'mail' : err === 'emchg.err.code' ? 'code' : err ? 'note' : null;
   return (
     <Sheet onClose={() => a.closeSheet()} testID="emchg-sheet">
       <SheetHead title={tr('emchg.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
+      {err && at === 'note' ? <Note testID="emchg-error">{tr(err)}</Note> : null}
       {step === 'form' ? (
         <>
           <Txt v="caption" tone={2}>{tr('emchg.cur')} {current}</Txt>
-          <Field label={tr('emchg.curPw')} value={cur} onChangeText={setCur} secure testID="em-current" />
-          <Field label={tr('emchg.new')} value={mail} onChangeText={setMail} keyboard="email-address" testID="em-new" hint={tr('emchg.hint')} />
-          {err ? <Txt v="label" live testID="emchg-error">{tr(err)}</Txt> : null}
+          <Field label={tr('emchg.curPw')} value={cur} onChangeText={setCur} secure testID="em-current" error={err && at === 'cur' ? tr(err) : null} />
+          <Field label={tr('emchg.new')} value={mail} onChangeText={setMail} keyboard="email-address" testID="em-new" hint={tr('emchg.hint')} error={err && at === 'mail' ? tr(err) : null} />
           <PrimaryButton label={tr(busy ? 'emchg.sending' : 'emchg.send')} busy={busy} disabled={!cur || !mail} onPress={() => { void send(); }} />
         </>
       ) : (
         <>
           <Txt v="body" tone={2}>{tr('emchg.sent1')} {mail.trim()}{tr('emchg.sent2')}</Txt>
-          <Field label={tr('emchg.code')} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboard="number-pad" maxLength={6} testID="em-code" />
-          {err ? <Txt v="label" live testID="emchg-error">{tr(err)}</Txt> : null}
+          <Field label={tr('emchg.code')} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboard="number-pad" maxLength={6} testID="em-code" error={err && at === 'code' ? tr(err) : null} />
           <PrimaryButton label={tr(busy ? 'emchg.busy' : 'emchg.go')} busy={busy} disabled={code.length !== 6} onPress={() => { void confirm(); }} />
           <QuietButton label={tr('emchg.fix')} onPress={() => { setStep('form'); setCode(''); setErr(null); }} />
         </>

@@ -3,6 +3,7 @@
 import React from 'react';
 import { accountMount, act, byTestId, flushAll } from '../../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { button, press, texts, type Node } from '../../../../../app/ui/__tests__/__fixtures__/rt';
+import { GlassButton, PrimaryButton, QuietButton } from '../../../../../app/ui/primitives';
 import type { ShareCard } from '../../../../../design/pg/share/shareCardModel';
 import { t, type StrKey } from '../../../../../i18n/v3/t';
 import { ShareMoment, type ShareIo } from '../ShareMoment';
@@ -112,7 +113,7 @@ describe('sharing a moment', () => {
   });
 
   it('saving shows its state and blocks a second press, and then says it was saved', async () => {
-    const { root, p } = await open(undefined, (x) => { x.held = true; });
+    const { h, root, p } = await open(undefined, (x) => { x.held = true; });
     const save = button(root, he('share.save')).props.onPress;
     await act(() => { save(); save(); });
     expect(p.waiting).toHaveLength(1); // the second press asked the phone for nothing
@@ -121,7 +122,9 @@ describe('sharing a moment', () => {
     await act(() => p.release());
     await flushAll();
     expect(p.photos).toHaveLength(1);
-    expect(texts(root)).toContain(he('share.saved'));
+    // LOOK-3 17 (prototype L807): "saved" is the app's toast, not a line at the end of the scroll.
+    expect(h.s().toast?.key).toBe('share.saved');
+    expect(texts(root)).not.toContain(he('share.saved'));
     expect(texts(root)).not.toContain(he('share.saving'));
   });
 
@@ -138,6 +141,9 @@ describe('sharing a moment', () => {
     await press(root, he('share.save'));
     await flushAll();
     expect(texts(root)).toContain(he('share.saveFailed'));
+    // LOOK-3 17: a failure is said just above the buttons, in the bar that stays on screen, not under the picture.
+    const bar = root.findAll((n) => n.props.testID === 'sheet-actions' && typeof n.type === 'string')[0];
+    expect(texts(bar)).toContain(he('share.saveFailed'));
     await press(root, he('share.go'));
     await flushAll();
     expect(texts(root)).toContain(he('share.shareFailed'));
@@ -171,6 +177,17 @@ describe('sharing a moment', () => {
     await press(root, he('photodeny.back'));
     await flushAll();
     expect(cardOf(shown(root)!).dateText).toBe(DATE);
+  });
+
+  it('the denied dialog (L675): share and settings are glass, "back" is an underlined link, and nothing is the primary', async () => {
+    const { root } = await open(undefined, (x) => { x.saveAnswer = 'denied'; });
+    await press(root, he('share.save'));
+    await flushAll();
+    expect(root.findAllByType(PrimaryButton)).toHaveLength(0);
+    expect(root.findAllByType(GlassButton).map((b) => b.props.label)).toEqual([he('photodeny.share'), he('photodeny.settings')]);
+    const back = root.findAllByType(QuietButton).filter((b) => b.props.label === he('photodeny.back'));
+    expect(back).toHaveLength(1);
+    expect(back[0].props.underline).toBe(true);
   });
 
   it('a phone that cannot save without a permission offers sharing alone', async () => {

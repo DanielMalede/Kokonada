@@ -10,7 +10,7 @@ const engine = require('../services/set/setEngine');
 const { publicPlan } = require('../services/set/planSnapshot');
 const { idempotent, dropMomentRecords } = require('../services/set/idem');
 const { isVocab } = require('../contracts/wire');
-const { admitHealthProcessing } = require('../services/privacy/healthConsentGate');
+const { getConsentStatusWithGrant, HEALTH_CONSENT_PURPOSE } = require('../services/privacy/consentState');
 const { zoneOf } = require('../utils/timeZone');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -29,11 +29,11 @@ function planObj(m) {
   return m.plan.toObject ? m.plan.toObject() : m.plan;
 }
 
-// The heart-rate facts of the caller's moments (MB-603), only under a current health grant: `admitted` false shows none.
-async function heartOf(userId, moments) {
-  const admitted = await admitHealthProcessing(userId);
-  const sources = admitted ? await momentRepo.hrSourcesOf(userId, moments.filter((m) => m.kind === 'set').map((m) => m._id)) : new Map();
-  return { admitted, sources };
+// The heart-rate facts of the caller's moments (MB-603), only under each set's own grant (SEC-BP-8): `admitted` false
+// shows none. `readRows`, when given, is read inside the same check. Kept to these six lines so the lines the privacy
+// declarations cite below stay where they are; the rule itself is heartUnderOwnGrant, at the end of this file.
+async function heartOf(userId, moments, readRows = null) {
+  return heartUnderOwnGrant(userId, moments, readRows);
 }
 
 function summary(m, sources) {
@@ -93,8 +93,8 @@ async function getOne(req, res, next) {
   try {
     const m = await momentRepo.findOwned(uid(req), req.params.momentId);
     if (!m) return notFound(res);
-    const { admitted, sources } = await heartOf(uid(req), [m]);
-    const rows = (await momentRepo.rowsOf(uid(req), m._id)).filter((r) => r.src === 'user' || admitted);
+    const { admitted, sources, rows: all } = await heartOf(uid(req), [m], () => momentRepo.rowsOf(uid(req), m._id));
+    const rows = all.filter((r) => r.src === 'user' || admitted);
     const t = m.kind === 'set' ? await momentRepo.tracksOf(uid(req), m._id) : null;
     const plan = planObj(m);
     return res.json({
@@ -161,6 +161,32 @@ async function remove(req, res, next) {
   } catch (err) {
     return next(err);
   }
+}
+
+// SEC-BP-8: the id of the caller's current health grant, or null (none, withdrawn, stale, or the read failed: closed).
+async function currentGrant(userId) {
+  try {
+    return (await getConsentStatusWithGrant(userId, HEALTH_CONSENT_PURPOSE)).grantId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// SEC-BP-8: a set's heart-rate facts are shown only while the grant it was built under (plan.consentGrantId) is the
+// current one, as H-03 does (BE-731), not under any current grant; and the grant is read again after the reads, so a
+// withdrawal or a new grant in between shows none. `admitted` is the one moment's verdict (H-06).
+async function heartUnderOwnGrant(userId, moments, readRows) {
+  const grantId = await currentGrant(userId);
+  const own = (m) => {
+    const built = m.kind === 'set' ? planObj(m)?.consentGrantId : null;
+    return !!grantId && built != null && String(built) === grantId;
+  };
+  const ids = moments.filter(own).map((m) => m._id);
+  let sources = ids.length ? await momentRepo.hrSourcesOf(userId, ids) : new Map();
+  const rows = readRows ? await readRows() : null;
+  const still = !!grantId && (await currentGrant(userId)) === grantId;
+  if (!still) sources = new Map();
+  return { admitted: still && moments.length === 1 && own(moments[0]), sources, rows };
 }
 
 module.exports = { createNote, list, getOne, putAnswers, remove };

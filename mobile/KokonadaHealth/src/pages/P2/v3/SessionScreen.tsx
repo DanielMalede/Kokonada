@@ -28,7 +28,7 @@ import { WELL, spotifyReady, wellOf } from './boardSpotify';
 import { coachStep, greetingKey, lastSetOf } from '../../../state/v3/boardHeader';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { CoachMark } from '../../../design/pg/components/Moments';
-import { MiniPlayer } from './MiniPlayer';
+import { MiniPlayer, miniStands } from './MiniPlayer';
 import { AvatarButton } from '../../P3/v3/PageAvatar';
 import { CTA_NOTE_TOP, CTX_ROW_GAP } from './boardMetrics';
 import { pebbleInk, rgbOf } from '../../../design/pg/components/pebbleInk';
@@ -76,7 +76,7 @@ export function SessionScreen() {
   const sentence: string | null = afterMode && !taps.length ? tr('session.hint.after') : last ? tr(`sect.${sectorOf(last)}` as StrKey) : stale ? tr('session.hint.stale') : greet ? greet.ask : face.kind === 'body' ? tr('session.hint.body') : tr('session.hint.empty');
   const reachable = online && !serverDown;
   const canBuild = spotifyOk && reachable && !!nextPlan && phase !== 'building' && phase !== 'playing';
-  const mini = phase === 'playing';
+  const mini = miniStands(phase);
   const ctxPill = (
     <GlassButton size="pill" testID="session-context" label={`${tr('session.context')} ${contextKey ? `· ${tr(`ctx.${contextKey}` as StrKey)}` : tr('session.contextOptional')}`} accessibilityLabel={tr('session.context')} onPress={() => a.openSheet({ kind: 'context' })} />
   );

@@ -83,6 +83,29 @@ it('the person who signs out while it is made leaves no file behind', async () =
   expect([h.phone.leftFile, h.s().exportView.phase, local.getItem(exportKey('u1')), h.s().sheet]).toEqual([false, 'idle', null, null]);
 });
 
+it('the same person signs out and back in while the first file is still made: that file is dropped, the second one stays (LOOK-3 10)', async () => {
+  const h = await accountHarness({ signedIn: true, local: new FakeLocal() });
+  h.lock.can = 'ok';
+  const held: Array<() => void> = [];
+  const real = h.account.exportData.bind(h.account);
+  let calls = 0;
+  h.account.exportData = async (proof) => {
+    calls += 1;
+    const r = await real(proof);
+    if (calls === 1) await new Promise<void>((ok) => { held.push(ok); });
+    return r;
+  };
+  const going = h.s().exportAll(); await tick();
+  await h.s().signOut();
+  h.signIn({ id: 'u1', kind: 'google', email: 'g@example.com', newPhoneUntil: null });
+  h.s().openSheet({ kind: 'exp' });
+  expect(await h.s().exportAll()).toBe('ready'); // the reopened sheet's own export
+  expect(h.s().exportView).toEqual({ phase: 'ready', handle: 'export-2', sizeLabel: '48 KB' });
+  held[0]();
+  expect(await going).toBe('failed'); await tick();
+  expect(h.s().exportView).toEqual({ phase: 'ready', handle: 'export-2', sizeLabel: '48 KB' }); // the late first answer sets nothing
+});
+
 it('a copy the phone removed goes back to the start; a write that failed keeps it for another try', async () => {
   const h = await made();
   h.phone.exportAnswer = 'failed';

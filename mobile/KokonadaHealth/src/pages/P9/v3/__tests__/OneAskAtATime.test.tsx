@@ -3,7 +3,7 @@
 import React from 'react';
 import { accountMount, act } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
-import { GlassButton, PrimaryButton } from '../../../../app/ui/primitives';
+import { GlassButton } from '../../../../app/ui/primitives';
 import { GlassCta } from '../kit';
 import { VaultScreen } from '../VaultScreen';
 import { NtfAskSheet, NtfSysSheet } from '../NotifSheets';
@@ -29,11 +29,12 @@ describe('one ask at a time', () => {
     h.s().openSheet({ kind: 'ntfask', after: 'remind' } as never);
     const go = jest.spyOn(h.s(), 'ntfGo').mockImplementation(never as never);
     const r = await h.mount(<NtfAskSheet />);
-    const cont = () => r.root.findAllByType(PrimaryButton)[0];
+    // LOOK-3 13: "continue" is one of an equal pair now; the pair says which one is out and stands off.
+    const cont = () => r.root.findAll((n: any) => n.props.testID === 'ntfask-go' && typeof n.props.onPress === 'function')[0];
     await act(async () => { cont().props.onPress(); });
     await act(async () => { cont().props.onPress(); });
     expect(go).toHaveBeenCalledTimes(1);
-    expect(cont().props.busy).toBe(true);
+    expect(cont().props.accessibilityState).toMatchObject({ busy: true });
   });
   it('the illustrated dialog: "allow" then "deny" while the first is out answers once', async () => {
     const h = await harness();

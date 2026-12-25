@@ -19,8 +19,18 @@ export type PlayerLink = 'connected' | 'needs_sign_in' | 'not_installed' | 'fail
 export const NO_ANSWER = 'NO_ANSWER';
 
 export interface PlayerPort {
-  /** Starts the set's queue from its first track; false when the player refused (no app, not premium). */
-  play(uris: string[]): Promise<boolean>;
+  /**
+   * Starts the set's queue from its first track; false when the player refused (no app, not premium). `contextUri`: the
+   * playlist that holds the same tracks in the same order; the player may play that instead, and goes song by song without it.
+   */
+  play(uris: string[], opts?: { contextUri?: string | null }): Promise<boolean>;
+  /**
+   * Replaces the songs from place `fromIndex` to the end while the set plays. The current song, one being started and the
+   * songs before them never change. False: no set plays, or the set has no such place.
+   */
+  replaceTail?(fromIndex: number, uris: string[]): Promise<boolean>;
+  /** Reads where the player is now and tells it as a change (the app was away and may have missed some). */
+  look?(): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   next(): Promise<void>;

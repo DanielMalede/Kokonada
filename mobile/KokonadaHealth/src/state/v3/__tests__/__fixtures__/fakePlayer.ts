@@ -37,7 +37,10 @@ export class FakePlayer implements PlayerPort {
   heardDelayMs = 0;
   /** RA-37: each play (and stop) takes a number; a play a newer one superseded while it waited answers false. */
   private seq = 0;
-  async play(uris: string[]) {
+  /** What each play was given as the set's playlist. */
+  contexts: Array<string | null | undefined> = [];
+  async play(uris: string[], opts: { contextUri?: string | null } = {}) {
+    this.contexts.push(opts.contextUri);
     const mine = ++this.seq;
     if (this.refuse || this.silent || this.link !== 'connected') return false;
     if (this.heardDelayMs) await new Promise((r) => setTimeout(r, this.heardDelayMs));
@@ -88,6 +91,17 @@ export class FakePlayer implements PlayerPort {
   askOnDemand() { this.demands.forEach((cb) => cb(this.onDemand)); }
   async previous() { if (this.index > 0) { this.index -= 1; this.emit('previous'); } }
   async stop() { this.seq += 1; this.playing = false; this.uris = []; this.index = -1; this.emit(null); }
+  /** Spotify went on to this place while the app slept: nothing was told until the app looks. */
+  asleepAt: number | null = null;
+  looks = 0;
+  async look() {
+    this.looks += 1;
+    if (this.asleepAt === null || this.asleepAt === this.index) return;
+    this.index = this.asleepAt;
+    this.asleepAt = null;
+    this.playing = this.index < this.uris.length;
+    this.emit('natural');
+  }
   /** The current track ends on its own. */
   finishTrack() { this.index += 1; this.emit('natural'); }
 

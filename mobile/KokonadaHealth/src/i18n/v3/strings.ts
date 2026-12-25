@@ -276,6 +276,7 @@ export const STRINGS = {
   'play.source': { he: 'הרצועה התנתקה. המוזיקה ממשיכה לפי מה שסימנת.', en: 'The strap disconnected. The music goes on by what you marked.', enStatus: 'drafted' },
   'play.source.go': { he: 'לחבר שוב', en: 'Reconnect', enStatus: 'drafted' },
   // The mini player's line (prototype MST :928). It has none for an outside pause: these open the playing screen's note.
+  'mini.end': { he: 'הסט הסתיים', en: 'The set has ended', enStatus: 'drafted' }, // MST :928
   'mini.device': { he: 'מנגנת במכשיר אחר · לנגן כאן', en: 'Playing on another device · Play here', enStatus: 'drafted' },
   'mini.spclosed': { he: 'Spotify נסגרה · לפתוח שוב', en: 'Spotify closed · Open again', enStatus: 'drafted' },
   'mini.fail': { he: 'הנגינה נעצרה', en: 'Playback stopped', enStatus: 'drafted' },

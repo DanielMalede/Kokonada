@@ -2,14 +2,17 @@
 // own confirmation (screen lock, or a password / Google when there is none; a code from the email first on a new
 // phone), and sends a mail on every export. Nothing is saved on the phone when the connection drops.
 import React, { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
+import { GlassButton, GlassPanel, Glyph, PrimaryButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
 import { Dialog, Field } from '../../../app/ui/forms';
+import { Group, Row } from './kit';
+import { NOTE_PAD_X_DP } from '../../../design/pg/components/metrics';
+import { usePG } from '../../../design/pg/theme/PGProvider';
 
 import type { StrKey } from '../../../i18n/v3/t';
-import { space } from '../../../app/theme/pebble';
+import { radius, space } from '../../../app/theme/pebble';
 import { useSecureScreen } from '../../../native/secureScreen';
 
 const ITEMS: Array<[StrKey, StrKey]> = [
@@ -26,13 +29,24 @@ function useAlive() {
   return alive;
 }
 
+/** The note on glass with the shield (.note gs, L677): the health warning, in its own words. */
+function ShieldNote({ children, testID }: { children: string; testID?: string }) {
+  return (
+    <GlassPanel usage="tiles" radius={radius.note} testID={testID} style={styles.shieldNote}>
+      <Glyph name="shield" />
+      <View style={styles.shieldText}><Txt v="label" line={1.5}>{children}</Txt></View>
+    </GlassPanel>
+  );
+}
+
 export function ExpSheet() {
   useSecureScreen();
   const tr = useT();
   const a = useActions();
+  const env = usePG();
   const { view, online, serverDown, unsent } = useApp(useShallow((s) => ({ view: s.exportView, online: s.online, serverDown: s.serverDown, unsent: s.pendingMoments.length })));
   const [note, setNote] = useState<StrKey | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<'save' | 'share' | null>(null);
   const alive = useAlive();
   const offline = !online || serverDown;
 
@@ -45,9 +59,9 @@ export function ExpSheet() {
   const save = async (how: 'save' | 'share') => {
     // UI-982: one save or share at a time; a second press while one is out opened Android's share twice.
     if (saving) return;
-    setSaving(true);
+    setSaving(how);
     const r = await (how === 'save' ? a.saveExport() : a.shareExport()).catch(() => 'failed' as const);
-    if (alive.current) setSaving(false);
+    if (alive.current) setSaving(null);
     if (r === 'unsupported') setNote('exp.noSave');
     else if (r === 'gone') setNote('exp.gone'); // the store went back to the start of the sheet
     else if (r === 'left_behind') setNote('exp.saveLeft');
@@ -56,33 +70,36 @@ export function ExpSheet() {
   };
 
   return (
-    <Sheet onClose={() => (view.phase === 'busy' ? a.showToast('saving.wait') : a.closeSheet())} testID="exp-sheet">
-      <SheetHead title={tr(view.phase === 'ready' ? 'exp.ready' : 'exp.title')} closeLabel={tr('common.close')} onClose={() => { if (view.phase !== 'busy') a.closeSheet(); }} />
+    // L679: the person may leave while the file is made ("אפשר לסגור"); the store says when it is ready (exp.readyLater).
+    <Sheet onClose={() => a.closeSheet()} testID="exp-sheet">
+      <SheetHead title={tr(view.phase === 'ready' ? 'exp.ready' : 'exp.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
       {view.phase === 'ready' ? (
         <>
           <Txt v="body" tone={2}>{tr('exp.files', { size: view.sizeLabel ?? '' })}</Txt>
-          <Txt v="body" tone={2}>{tr('exp.health')}</Txt>
-          <Txt v="caption" tone={2}>{tr('exp.saveNote')}</Txt>
+          <ShieldNote testID="exp-health">{tr('exp.health')}</ShieldNote>
           {note ? <Txt v="label" live testID="exp-note">{tr(note)}</Txt> : null}
-          <PrimaryButton label={tr('exp.share')} busy={saving} onPress={() => { void save('share'); }} />
-          <GlassButton label={tr('exp.save')} disabled={saving} onPress={() => { void save('save'); }} />
+          {/* L677: share is glass, "save on the phone" is the solid one; side by side, one above the other when they do not fit */}
+          <View style={env.stackPairs ? styles.stack : styles.pair}>
+            <View style={env.stackPairs ? null : styles.half}><GlassButton size="cta" testID="exp-share" label={tr('exp.share')} disabled={saving !== null} onPress={() => { void save('share'); }} /></View>
+            <View style={env.stackPairs ? null : styles.half}><PrimaryButton label={tr('exp.save')} busy={saving === 'save'} disabled={saving !== null} onPress={() => { void save('save'); }} /></View>
+          </View>
+          <Txt v="caption" tone={2}>{tr('exp.saveNote')}</Txt>
         </>
       ) : (
         <>
           <Txt v="body" tone={2}>{tr('exp.intro')}</Txt>
-          {ITEMS.map(([h, b]) => (
-            <View key={h} style={{ gap: space.s2 }}>
-              <Txt v="label" bold>{tr(h)}</Txt>
-              <Txt v="caption" tone={2}>{tr(b)}</Txt>
-            </View>
-          ))}
+          <Group testID="exp-contents">
+            {ITEMS.map(([h, b]) => <Row key={h} title={tr(h)} sub={tr(b)} />)}
+          </Group>
           <Txt v="caption" tone={2}>{tr('exp.mail')}</Txt>
           {unsent > 0 ? <Txt v="caption" tone={2}>{unsent === 1 ? tr('exp.unsent1') : tr('exp.unsentN', { n: unsent })}</Txt> : null}
-          {view.phase === 'busy' ? <Txt v="label" live testID="exp-busy">{tr('exp.busy')}</Txt> : null}
           {view.phase === 'failed' ? <Txt v="label" live testID="exp-fail">{tr('exp.fail')}</Txt> : null}
           {note === 'exp.gone' && view.phase === 'idle' ? <Txt v="label" live testID="exp-gone">{tr('exp.gone')}</Txt> : null}
           {offline || note === 'exp.offline' ? <Txt v="label" live testID="exp-offline">{tr('exp.offline')}</Txt> : null}
-          <PrimaryButton label={tr(view.phase === 'failed' ? 'exp.retry' : 'exp.go')} busy={view.phase === 'busy'} disabled={offline} onPress={() => { void go(); }} />
+          {view.phase === 'busy'
+            // L679: while it is made the sentence stands where the button was, and says the sheet may be closed.
+            ? <Txt v="label" tone={2} live line={1.5} style={styles.centred} testID="exp-busy">{tr('exp.busy')}{'\n'}{tr('exp.busyClose')}</Txt>
+            : <PrimaryButton label={tr(view.phase === 'failed' ? 'exp.retry' : 'exp.go')} disabled={offline} onPress={() => { void go(); }} />}
         </>
       )}
     </Sheet>
@@ -124,6 +141,15 @@ export function ExpAuthDialog({ then }: { then: 'export' | 'delete' }) {
     </Dialog>
   );
 }
+
+const styles = StyleSheet.create({
+  shieldNote: { flexDirection: 'row', alignItems: 'flex-start', gap: space.s12, paddingVertical: space.s12, paddingHorizontal: NOTE_PAD_X_DP },
+  shieldText: { flex: 1 },
+  pair: { flexDirection: 'row', gap: space.s12 - space.s2 },
+  stack: { gap: space.s12 - space.s2 },
+  half: { flex: 1 },
+  centred: { textAlign: 'center' },
+});
 
 /** Sharing a moment (SH.share, SH.photodeny) is drawn by the share lane's sheet; the store opens it as {kind:'share'}. */
 export { ShareMoment as ShareSheet } from './share/ShareMoment';

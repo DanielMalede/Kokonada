@@ -52,7 +52,8 @@ import { useModalLayer } from '../../design/pg/surface/modalLayer';
 import { surfaceMoodOf, surfaceScreenOf } from './surface';
 import { SurfaceScreenContext } from '../../app/ui/Pebble';
 
-const TABBED: Screen[] = ['session', 'playing', 'archive', 'body'];
+// :437 tabOf and :549: the receipt sits on the bar too, with "עכשיו" chosen.
+const TABBED: Screen[] = ['session', 'playing', 'archive', 'body', 'receipt'];
 const UNDER_STATUS_BAR = 8;
 /** The offline bar's place (prototype .offl): 46 from the top, 16 from each side, over the screen and under the sheets. */
 const OFFLINE_TOP = 46;
@@ -228,7 +229,9 @@ export function PebbleRoot() {
   useEffect(() => { if (!ready) void a.boot(); }, [a, ready]);
   useAndroidBack(a);
   const mood = useSurfaceMood(screen);
-  // The update screen (version lane) stands over every screen but the lock, without the tab bar or the avatar.
+  // The update screen (version lane) takes the place of every screen but the lock, as the down screen does: nothing is drawn
+  // behind its words (no board, no board sheet) and TalkBack has nothing behind to read. It stays in the overlays, not the
+  // children, so the toast and the sheets of the account layer (support) stand above it.
   const surface = surfaceScreenOf(update ? 'update' : down ? 'down' : screen);
   const insets = useContext(SystemInsetsContext);
   const { width, height } = useWindowDimensions();
@@ -252,13 +255,14 @@ export function PebbleRoot() {
               <StatusBarNote testID="offline">{tr(offline)}</StatusBarNote>
             </View>
           ) : null}
-          {/* Over every screen and the offline bar, under the sheets and the toast (the prototype's toast is z 60, over all). */}
+          {/* Over the offline bar, under the sheets and the toast (the prototype's toast is z 60, over all): it replaces the screen
+              (see `Current` below), so the toast has to be drawn after it. */}
           <UpdateOverlay frame={frame} />
-          {screen === 'session' && sheet?.kind === 'pick' ? <PickSheet /> : null}
-          {screen === 'session' && sheet?.kind === 'context' ? <ContextSheet /> : null}
-          {screen === 'session' && sheet?.kind === 'setplan' ? <SetPlanSheet /> : null}
-          {screen === 'archive' && sheet?.kind === 'moment' ? <MomentSheet momentId={sheet.momentId} /> : null}
-          {screen === 'archive' && sheet?.kind === 'pmoment' ? <PendingDialog clientId={sheet.clientId} /> : null}
+          {!update && screen === 'session' && sheet?.kind === 'pick' ? <PickSheet /> : null}
+          {!update && screen === 'session' && sheet?.kind === 'context' ? <ContextSheet /> : null}
+          {!update && (screen === 'session' || screen === 'playing') && sheet?.kind === 'setplan' ? <SetPlanSheet /> : null}
+          {!update && screen === 'archive' && sheet?.kind === 'moment' ? <MomentSheet momentId={sheet.momentId} /> : null}
+          {!update && screen === 'archive' && sheet?.kind === 'pmoment' ? <PendingDialog clientId={sheet.clientId} /> : null}
           <DeviceSheets />
           <AccountSheets />
           <ToastView />
@@ -269,7 +273,7 @@ export function PebbleRoot() {
     >
       {down ? (
         <DownScreen kind="server" canContinue={canContinue} busy={startDown === 'retrying'} onRetry={() => { void a.retryStart(); }} onContinue={() => a.continueWithoutServer()} />
-      ) : <Current screen={screen} />}
+      ) : update ? null : <Current screen={screen} />}
       {!down && !update && TABBED.includes(screen) ? <TabBar /> : null}
     </ScreenSurface>
     </BannerContext.Provider>

@@ -21,15 +21,17 @@ export function LogoutSheet() {
   const withdrawPending = useApp((s) => s.withdrawPending !== null);
   const [busy, setBusy] = useState(false);
   const unsent = pendingDeletes > 0 || pendingForgets > 0 || withdrawPending || pendingMoments > 0;
+  // L931-933: with something unsent the title is "some things have not been sent yet", and the line for moments says plainly that
+  // signing out deletes them from the phone. The line about the requests still owed is there only when one is (L933).
   const lines = [tr('logout.body')];
   if (pendingMoments > 0) lines.push(pendingMoments === 1 ? tr('logout.unsentMoments1') : tr('logout.unsentMomentsN', { n: pendingMoments }));
-  if (unsent) lines.push(tr('logout.unsent'), tr('logout.unsentSub'));
   if (withdrawPending) lines.push(tr('logout.pendingWd'));
   if (pendingDeletes > 0) lines.push(tr('logout.pendingMoment'));
   if (pendingForgets > 0) lines.push(tr('logout.pendingForget'));
+  if (pendingDeletes > 0 || pendingForgets > 0 || withdrawPending) lines.push(tr('logout.unsentSub'));
   return (
     <ErasureDialog
-      title={tr('logout.title')} lines={lines} cannotRestore={tr('logout.cannot')}
+      title={tr(unsent ? 'logout.unsent' : 'logout.title')} lines={lines} cannotRestore={tr('logout.cannot')}
       confirm={tr(unsent ? 'logout.goAnyway' : 'logout.go')} cancel={tr(unsent ? 'logout.stay' : 'common.cancel')}
       busy={busy} onBusy={() => a.showToast('saving.wait')}
       // UI-981: a sign-out that throws leaves the dialog closable again; on success the screen changes under it.

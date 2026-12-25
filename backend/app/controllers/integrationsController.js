@@ -7,7 +7,7 @@ const garmin      = require('../services/wearable/garmin');
 const appleHealth = require('../services/wearable/appleHealth');
 const healthStore = require('../services/wearable/healthStore');
 const { ingestV2Batch } = require('../services/wearable/healthStoreV2');
-const { parseHealthBatchRequest } = require('../services/wearable/healthBatchContract');
+const { parseHealthBatchRequest, withinGrant } = require('../services/wearable/healthBatchContract');
 const garminIngest = require('../services/wearable/garminIngest');
 // garminUserId is encrypted (T3.3) — resolve the webhook's plaintext gid via its blind index.
 const { resolveGarminUser } = require('../services/wearable/garminUserLookup');
@@ -705,9 +705,11 @@ exports.healthBatchIngest = async (req, res, next) => {
       ? await activatePushWearable(req.user, provider)
       : null;
 
+    // SEC-BP-3: both doors store only the types the grant names; the contract above still validated every sample.
+    const samples = withinGrant(batch.samples);
     const result = batch.version === 2
-      ? await ingestV2Batch(req.user._id, batch.platform, batch.samples, { connectionVersion })
-      : await healthStore.ingestBatch(req.user._id, batch.platform, batch.samples);
+      ? await ingestV2Batch(req.user._id, batch.platform, samples, { connectionVersion })
+      : await healthStore.ingestBatch(req.user._id, batch.platform, samples);
     // W4-D08: `rejected` is a count plus (path, validator-kind) pairs — never a submitted value.
     // W4-D10: this line used to serialise the whole `profileMetrics` object, i.e. write the median
     // resting HR / HRV / SpO2 / respiration and the night's sleep minutes to stdout on EVERY

@@ -2,11 +2,11 @@
 // the dates the copy names are the prototype's bracketed placeholders until the owner supplies them (owner (c)); a
 // placeholder is never handed to a mail app.
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
 import { EqualPair, GlassButton, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
 import { Dialog } from '../../../app/ui/forms';
-import { Group, Row } from './kit';
+import { Card, Group, Row } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 import { useOnce } from './useOnce';
@@ -21,8 +21,11 @@ export function SupportSheet() {
       <Txt v="caption" tone={2}>{tr('support.attached')}</Txt>
       <PrimaryButton label={tr('support.mail')} onPress={() => { void a.writeSupport('mail'); }} />
       <GlassButton label={tr('support.abuse')} onPress={() => { void a.writeSupport('abuse'); }} />
-      <GlassButton label={tr('vault.rights')} onPress={() => a.openSheet({ kind: 'rights' })} />
-      <GlassButton label={tr('support.lost')} onPress={() => a.openSheet({ kind: 'lost' })} />
+      {/* L895: the last two are links, centred, not two more buttons */}
+      <View style={styles.links}>
+        <QuietButton underline label={tr('vault.rights')} onPress={() => a.openSheet({ kind: 'rights' })} />
+        <QuietButton underline label={tr('support.lost')} onPress={() => a.openSheet({ kind: 'lost' })} />
+      </View>
     </Sheet>
   );
 }
@@ -59,10 +62,13 @@ export function NoMailDialog() {
     <Dialog onClose={() => a.closeSheet()} testID="nomail">
       <Txt v="voiceS">{tr('nomail.title')}</Txt>
       <Txt v="body" tone={2}>{tr('nomail.body')}</Txt>
-      <Txt v="body" bold>{tr('support.address')}</Txt>
-      <GlassButton label={tr('nomail.copyAddr')} onPress={() => { void a.copySupport('address'); }} />
-      <GlassButton label={tr('nomail.copyInfo')} onPress={() => { void a.copySupport('details'); }} />
-      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
+      {/* L1119: the address is a glass tile, centred; the two copies stand side by side; "close" is the link under them */}
+      <Card testID="nomail-address"><Txt v="body" style={styles.centred}>{tr('support.address')}</Txt></Card>
+      <EqualPair testID="nomail-actions" buttons={[
+        { testID: 'nomail-copy-address', label: tr('nomail.copyAddr'), onPress: () => { void a.copySupport('address'); } },
+        { testID: 'nomail-copy-details', label: tr('nomail.copyInfo'), onPress: () => { void a.copySupport('details'); } },
+      ]} />
+      <QuietButton underline label={tr('common.close')} onPress={() => a.closeSheet()} />
     </Dialog>
   );
 }
@@ -99,6 +105,11 @@ export function PolChgSheet() {
     </Sheet>
   );
 }
+
+const styles = StyleSheet.create({
+  links: { alignItems: 'center' },
+  centred: { textAlign: 'center' },
+});
 
 const KINDS: Array<['offensive' | 'untrue' | 'other', StrKey]> = [['offensive', 'aireport.offensive'], ['untrue', 'aireport.untrue'], ['other', 'aireport.other']];
 

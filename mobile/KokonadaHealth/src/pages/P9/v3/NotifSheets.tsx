@@ -3,7 +3,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
+import { EqualPair, GlassButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { radius, rgba, spacing, stroke } from '../../../app/theme/pebble';
 import { useOnce } from './useOnce';
 
@@ -18,8 +18,11 @@ export function NtfAskSheet() {
     <Sheet onClose={() => a.ntfNo()} testID="ntfask-sheet">
       <Txt v="voiceS">{tr('ntfask.title')}</Txt>
       <Txt v="body" tone={2}>{tr(after === 'bg' ? 'ntfask.bg' : 'ntfask.body')}</Txt>
-      <PrimaryButton label={tr('common.continue')} busy={once.busy} onPress={() => { void once.run(() => a.ntfGo()); }} />
-      <QuietButton label={tr('ntfask.notNow')} onPress={() => a.ntfNo()} />
+      {/* L1045: "not now" and "continue" are two equal glass buttons; neither is the one to press */}
+      <EqualPair testID="ntfask-actions" busy={once.busy} buttons={[
+        { testID: 'ntfask-no', label: tr('ntfask.notNow'), onPress: () => a.ntfNo() },
+        { testID: 'ntfask-go', label: tr('common.continue'), busy: once.busy, onPress: () => { void once.run(() => a.ntfGo()); } },
+      ]} />
     </Sheet>
   );
 }
@@ -52,8 +55,11 @@ export function BgIntroSheet() {
       <Txt v="body" tone={2}>{tr('bgi.body1')}</Txt>
       <Txt v="body" tone={2}>{tr('bgi.body2')}</Txt>
       <Txt v="caption" tone={2}>{tr('bgi.change')}</Txt>
-      <PrimaryButton label={tr('bgi.yes')} onPress={() => { void a.bgYes(); }} />
-      <GlassButton label={tr('bgi.no')} onPress={() => { void a.bgNo(); }} />
+      {/* L1047: reading heart rate with the screen off is asked as two equal glass buttons, never with a "yes" pushed */}
+      <EqualPair testID="bgintro-actions" buttons={[
+        { testID: 'bgintro-no', label: tr('bgi.no'), onPress: () => { void a.bgNo(); } },
+        { testID: 'bgintro-yes', label: tr('bgi.yes'), onPress: () => { void a.bgYes(); } },
+      ]} />
     </Sheet>
   );
 }

@@ -46,7 +46,7 @@ export type StartArgs = { source: SetSourceWire; planVersion: number; taps: read
 
 /** S-02 as the phone uses it: only a v3 set (with setId and plan) counts as ready. */
 /** `art` (BE-717): the track's cover, one https://i.scdn.co URL string, or null; absent from an older server's payload. */
-export type SetReadyEvent = { reqId: number; setId: string; plan: PlanSnapshot; tracks: Array<{ id: string | null; uri: string; title: string | null; artist: string | null; art?: string | null }> };
+export type SetReadyEvent = { reqId: number; setId: string; plan: PlanSnapshot; tracks: Array<{ id: string | null; uri: string; title: string | null; artist: string | null; art?: string | null }>; /** The playlist that holds these tracks in this order; null: none was attached. */ contextUri?: string | null };
 
 export type SetHandlers = Partial<{
   building: (e: { reqId: number; code: string | null }) => void;
@@ -78,7 +78,7 @@ function parseReady(raw: unknown): SetReadyEvent | null {
   const tracks = Array.isArray(raw.tracks)
     ? raw.tracks.filter(isObj).map((t) => ({ id: str(t.id), uri: str(t.uri) ?? '', title: str(t.title), artist: str(t.artist), art: artUrlOf(t.art) })).filter((t) => t.uri)
     : [];
-  return { reqId, setId, plan: raw.plan as PlanSnapshot, tracks };
+  return { reqId, setId, plan: raw.plan as PlanSnapshot, tracks, contextUri: str(raw.contextUri) };
 }
 
 export class SetClient {

@@ -117,8 +117,8 @@ describe('archive: the 7-day tab', () => {
     expect(any(r.root, 'week-empty').length).toBe(5);
     expect(any(r.root, 'map-dot').length).toBe(2);
     expect(any(r.root, 'sets-count').map((n) => n.props.children)).toContain('2');
-    // L57 .k b: 24 / 400 on a 1.2 line.
-    expect(StyleSheet.flatten(any(r.root, 'sets-count')[0].props.style)).toMatchObject({ fontSize: pm.n24, lineHeight: pm.n28p8 });
+    // L571: the count of sets is `<b style="font-size:20px">` (not the 24 of the other tiles' `.k b`) on a 1.2 line; the first version pinned the 24.
+    expect(StyleSheet.flatten(any(r.root, 'sets-count')[0].props.style)).toMatchObject({ fontSize: pm.n20, lineHeight: pm.n24 });
     expect(texts(r.root)).toContain('7 הימים האחרונים לפי הסימונים שלך');
     expect(texts(r.root)).toContain('אינה מכשיר רפואי');
     expect(any(r.root, 'week-few')).toHaveLength(0);
@@ -177,7 +177,8 @@ describe('the moment sheet', () => {
     expect(t).toContain('נגיעות · מנוחה · אתמול, 18:05');
     expect(t).toContain('מחיקת הרגע');
     expect(t).toContain('סגירה');
-    expect(byTestId(r.root, 'sheet-close')).toHaveLength(1);
+    // L642-L644 draw no cross in the head: the sheet closes by its grab line, the scrim, Android's back and the "סגירה" link (LOOK-3 23); the first version pinned an added cross.
+    expect(byTestId(r.root, 'sheet-close')).toHaveLength(0);
   });
 
   it('with the end point the two small pebbles say where the set began and ended', async () => {

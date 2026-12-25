@@ -312,6 +312,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
         map.putBoolean("isPaused", state.isPaused)
         map.putString("trackUri", state.track?.uri)
         map.putDouble("positionMs", state.playbackPosition.toDouble())
+        map.putDouble("durationMs", (state.track?.duration ?: 0L).toDouble())
         promise.resolve(map)
       }
       .setErrorCallback { promise.reject("CONNECTION_FAILED", it.message, it) }

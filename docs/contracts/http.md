@@ -83,9 +83,12 @@ Header `If-Match: <planVersion>`. Body = the GET shape without `planVersion`. 20
 ```json
 { "setId": "…", "status": "pending" | "playing" | "ended", "plan": { "…": "PlanSnapshot as S-02" },
   "trackIndex": 3, "shifts": [ { "src": "user", "kind": "steer", "d": -1, "atTrack": 2, "at": "…" } ],
-  "offers": { "shownCount": 1, "pendingOfferId": null } }
+  "offers": { "shownCount": 1, "pendingOfferId": null },
+  "tail": { "rev": 2, "fromIndex": 4, "tracks": [ "…as S-20" ] } }
 ```
-`shifts` lists `src:'hr'` rows only while the grant is current. `trackIndex` is `null` when the set is `ended` (the live
+`tail` (additive, BE-417): the songs after the server's `trackIndex` when they are no longer the built ones, applied by the
+phone with the rules of S-20. `null` when nothing changed (`rev` 0) and for a set that is not `playing`; absent from an older
+server. `shifts` lists `src:'hr'` rows only while the grant is current. `trackIndex` is `null` when the set is `ended` (the live
 state is gone) and `0` for a `pending` set; only a `playing` set carries the real index. Used on reconnect and phone
 switch (socket rule 1).
 
@@ -113,6 +116,9 @@ Replaces `GET /api/sessions` for v3 clients; `GET /api/sessions` stays for the l
 A track here is `{ id }` **only**: no `title`, no `artist`, no `art`. A moment stores track ids only (owner ruling 2026-12-22,
 BE-571; BE-717: the cover URL of `playlist_ready` is never written to a moment); titles and covers come from H-12.
 `trail` holds `src:'hr'` rows only while they exist (30 days, erased at withdrawal) and the health grant is current; `hr_live` is never in it.
+"Current" here and for H-05's `hrSource` and `hrUsed` means the grant the set was built under (`plan.consentGrantId`), read
+before and again after the reads: under a newer grant, after a withdrawal, or for a set built without a grant, the trail
+has no `src:'hr'` row, `hrSource` is null and `hrUsed` false (SEC-BP-8, the rule H-03 follows).
 
 ### H-07 · `PUT /api/moments/:momentId/answers` — NEW · access · DEC-213
 Body `{ "fit": "yes" | "partial" | "no", "reasons": ["too_soft"], "howNow": { "x": 0.2, "y": 0.1 } | null, "mode": "asked" | "volunteered" }`
@@ -196,6 +202,14 @@ starts the offer path when false.
 ### H-23 · `POST /api/consent` — CHANGED · access · DEC-212, DEC-214
 Request unchanged. 201 → adds `"grantId": "…"`. `dataCategories` per DEC-212 (D-08); a new consent version is
 owner (c) (T4, T11).
+- `clientVersion` is required and must equal `CURRENT_CONSENT_VERSION`, and `dataCategories` must name exactly that
+  version's categories (`CONSENT_DATA_CATEGORIES`: `heart_rate`, `resting_heart_rate`), in any order, each once. The
+  app sends both. Anything else (an absent or other version, a wider, narrower or repeated list) → 409
+  `{ "error": "stale_client", "currentVersion": n }`, the answer an outdated app already handles, and no row is
+  written (SEC-BP-2).
+- The same list bounds ingest: `POST /api/integrations/health/batch`, legacy and `schemaVersion: 2`, stores only
+  samples of those types; any other upsert (`hrv`, the sleep stages) is dropped unstored, the batch still answers
+  200 and a `delete` still runs (SEC-BP-3). The request shape is unchanged.
 
 ### H-24 · `GET /api/consent/status` — CHANGED · access · DEC-214
 Adds `"grantId": "…" | null` (the current grant) and carries `"staleVersion": boolean`: `true` when the user is granted at
@@ -212,7 +226,8 @@ Body `{ "grantId": "…", "clientAt": "…", "deviceId": "…" }` + `Idempotency
 - `erasure:'pending'` when a step failed and the sweep owes it; the app never reports success for a failed
   erasure (spec r15). Pending moments upload only after this answer (spec r20).
 - 200 with `status:'withdrawn'` on a repeat (`withdrawsGrantId` unique). A body without `grantId` (legacy app) =
-  withdraw the latest grant, as today.
+  withdraw the latest grant, as today, with an access token only. An erase token must name the grant: without
+  `grantId` → 400 `{ "code": "GRANT_ID_REQUIRED" }` and nothing is written (SEC-BP-12).
 
 ### H-26 · `GET /api/pulse/state` — CHANGED · access · DEC-207
 The body block becomes `{ "body": { "bodyState": "quiet" | … | null, "estimate": true, "source": "ble_strap" | "health_connect" | null, "sampleAt": "…" | null }, "restingHr": { "bpm": 58, "source": "garmin_connect" | "health_connect", "at": "…" } | null, "baseline": { "bpm": 58, "days": 12, "compare": "near" | "slightly_above" | "above" | "below" | null } | null }`.
@@ -220,6 +235,8 @@ The body block becomes `{ "body": { "bodyState": "quiet" | … | null, "estimate
 (never Garmin Connect, DEC-211), sent only with a current grant and readings on at least 5 different days; else null,
 never a general value in its place. `compare` sets the live heart rate against it; null with no fresh sample. The live
 heart rate itself is never sent.
+`restingHr` (display only) is read only under a current grant and sent only if the same grant still stands after the
+read; with no grant, a stale one or a withdrawn one it is null (SEC-BP-1).
 `domain`, `band`, the taxonomy state and its confidence leave the response (`pulseController.js:95-130`). Garmin
 Connect appears only as `restingHr.source` (display only, DEC-211).
 

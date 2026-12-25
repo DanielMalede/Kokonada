@@ -609,6 +609,8 @@ export function createAppStore(svc: AppServices): AppStore {
       if (active ? timer.back(after) : timer.left(after)) lockNow();
       const covered = !active && on && !get().locked && (!svc.account || !!get().session);
       if (covered !== get().covered) rawSet({ covered });
+      // MB-661: Spotify may have gone on through the set while this app slept.
+      if (active && get().set.phase === 'playing') void safe(svc.player.look?.() ?? Promise.resolve(), undefined);
       if (active) void readSources();
       if (active && get().device.spotifyPremium === false) svc.player.askOnDemand?.(); // it may have been bought meanwhile
       if (active) kept()?.prune(); // words past their 30 days go when the app comes back, not only when it starts
@@ -1009,7 +1011,8 @@ export function createAppStore(svc: AppServices): AppStore {
       const cur = get().set;
       if (!back || !r.ok || r.data.status !== 'playing' || cur.phase !== 'playing' || endingAt) return;
       const there = r.data.trackIndex;
-      if (there !== null && there !== cur.trackIndex) void svc.set.boundary(st.setId, cur.trackIndex, cur.trackIndex < there ? 'previous' : 'natural');
+      // MB-661: a boundary already on its way (the player told it first) is not sent twice.
+      if (there !== null && there !== cur.trackIndex && crossing !== cur.trackIndex) void svc.set.boundary(st.setId, cur.trackIndex, cur.trackIndex < there ? 'previous' : 'natural');
       svc.set.playback(st.setId, !pauseTimer ? 'playing' : extPaused ? 'ext_paused' : 'paused', now().toISOString());
     };
 
@@ -1347,6 +1350,10 @@ export function createAppStore(svc: AppServices): AppStore {
     /** RA-B19: the person's pause that Spotify did not answer in time; its report, when it comes, is still theirs. */
     let latePause: { setId: string; until: number } | null = null;
 
+    /** The place a boundary was sent for and not answered yet. */
+    let crossing: number | null = null;
+    /** The playlist of the ready set (S-02 `contextUri`). */
+    let playlistOf: { setId: string; uri: string } | null = null;
     /** A set being ended: the player is silent already, and the screen keeps its last song until the server's answer. */
     let endingAt: PlayerState | null = null;
     const onPlayer = (p: PlayerState, cause: 'natural' | 'skip' | 'previous' | null) => {
@@ -1401,7 +1408,10 @@ export function createAppStore(svc: AppServices): AppStore {
         clearPause();
         svc.set.playback(st.setId, 'playing', now().toISOString());
       }
-      void svc.set.boundary(st.setId, p.index, cause);
+      const mine = p.index;
+      crossing = mine;
+      const over = () => { if (crossing === mine) crossing = null; };
+      void svc.set.boundary(st.setId, p.index, cause).then(over, over);
       // MB-624: the next song did not start. The set is silent from here: told as a pause, and P-11's timer runs.
       if (!p.playing && before.playing) {
         extPaused = true;
@@ -1413,7 +1423,7 @@ export function createAppStore(svc: AppServices): AppStore {
     /** Plays the ready set's tracks; the player's own word that the first one plays moves the set on (sendPlaying). */
     const startMusic = (setId: string) => {
       extOver();
-      void svc.player.play(get().tracks.map((t) => t.uri)).then((ok) => {
+      void svc.player.play(get().tracks.map((t) => t.uri), { contextUri: playlistOf?.setId === setId ? playlistOf.uri : null }).then((ok) => {
         const now = get().set;
         if (!ok) { dispatch({ type: 'play_failed', setId }); return; }
         // RA-1: the person left this set before the music started: nothing plays for a set the phone left.
@@ -1449,6 +1459,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const st = get().set;
         if (st.phase !== 'ready' || st.setId !== e.setId) return;
         setS({ tracks: e.tracks.map((t) => ({ uri: t.uri, title: t.title, artist: t.artist, art: t.art ?? null })) });
+        playlistOf = e.contextUri ? { setId: e.setId, uri: e.contextUri } : null;
         // L977: a set that became ready behind another app (or after a lost connection) waits for the press.
         if (away || waits) { setS({ genReady: true }); return; }
         startMusic(e.setId);

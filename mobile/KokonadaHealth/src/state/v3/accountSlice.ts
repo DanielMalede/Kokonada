@@ -235,6 +235,9 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   // ── the export waiting on this phone (L677, L817) ──
   /** When the waiting copy is deleted. */
   let exportUntil = 0;
+  /** The export that is out now, and the sign-ins it began under: an answer from an earlier one sets nothing (LOOK-3 10). */
+  let exportRun = 0;
+  let exportEpoch = 0;
   const waitingExport = (id: string | undefined): ExportView => {
     if (!id || !svc.local) return NO_EXPORT;
     try {
@@ -255,7 +258,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     set({ exportView: NO_EXPORT });
   };
   /** The end of a session also erases the waiting copy (clearShared) and what this store keeps of it. */
-  const closeSession = () => { dropExport(); c.closeSession(); };
+  const closeSession = () => { exportEpoch += 1; dropExport(); c.closeSession(); };
   /** The phone's answer about the copy: one that is gone is asked for again. */
   const fileAnswer = (r: DeviceResult): DeviceResult => {
     if (r === 'gone') dropExport();
@@ -674,12 +677,14 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if ('stop' in got) return got.stop === 'needs_connection' || got.stop === 'no_lock_offline' ? 'offline' : got.stop === 'failed' ? 'failed' : got.stop;
       const who = get().session?.id;
       const asking = get().sheet?.kind; // the sheet, or the dialog that took the password
+      const run = ++exportRun;
+      const epoch = exportEpoch;
       set({ exportView: { phase: 'busy', handle: null, sizeLabel: null } });
       const r = await ask(got.proof, () => p.exportData(got.proof));
       set({ stepUpToken: null });
-      if (get().session?.id !== who) { // the person left while it was made: nothing of theirs stays on the phone
-        void svc.phone?.clearShared?.().catch(() => undefined);
-        set({ exportView: NO_EXPORT });
+      if (get().session?.id !== who || epoch !== exportEpoch) { // the person left while it was made (even to come back): nothing of theirs stays on the phone
+        // A newer export owns the shared folder now; clearing it would take that one's file.
+        if (run === exportRun) { void svc.phone?.clearShared?.().catch(() => undefined); set({ exportView: NO_EXPORT }); }
         return 'failed';
       }
       if (r.ok) {

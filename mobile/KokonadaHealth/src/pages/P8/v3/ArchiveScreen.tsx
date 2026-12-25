@@ -8,7 +8,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, GlassButton, GlassPanel, MiniPebble, PrimaryButton, Row, ScreenFrame, SectionHead, Segmented, Skeleton as GlassSkeleton, Txt, useUi } from '../../../app/ui/primitives';
-import { moodColors, radius, space } from '../../../app/theme/pebble';
+import { moodColors, radius, rgba, space } from '../../../app/theme/pebble';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import type { MomentSummary, Tap } from '../../../net/wire';
 import type { PendingMoment } from '../../../state/v3/appStore';
@@ -21,6 +21,8 @@ import { EnterView } from '../../../design/pg/motion/Enter';
 import { clockZoneOf, daysAgo, groupByDay, isFirstWeek, subKeyOf, timeOf, weekDays, weekPoints, weekSetCount, weekSummary, type DayGroup } from './archiveModel';
 import { phoneZone } from '../../../state/v3/phoneZone';
 import { pm } from '../../pageMetrics';
+import { EMPTY_TOP, NONE_TOP, WEEK_TILES_GAP } from './metrics';
+import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { MiniLayer, useMiniExtra, useMiniShown } from '../../MiniOver';
 
 export { MomentSheet } from './MomentSheet';
@@ -36,10 +38,10 @@ function dayLabel(g: DayGroup<unknown>, lang: 'he' | 'en', tr: ReturnType<typeof
 const ctxLabel = (tr: ReturnType<typeof useT>, k: MomentSummary['contextKey']) => (k ? tr(`ctx.${k}` as StrKey) : '');
 
 /** The shape every list card shares: the pebble, a title over a sub line, and what sits at the end (a `Row card`, L576). */
-function MomentCard({ taps, title, sub, end, onPress, accessibilityLabel, testID }: {
-  taps: readonly Tap[]; title: string; sub: string; end: React.ReactNode; onPress: () => void; accessibilityLabel: string; testID: string;
+function MomentCard({ taps, erased, title, sub, end, onPress, accessibilityLabel, testID }: {
+  taps: readonly Tap[]; /** The points are gone: a faint pebble (L446, L576). */ erased?: boolean; title: string; sub: string; end: React.ReactNode; onPress: () => void; accessibilityLabel: string; testID: string;
 }) {
-  return <Row card testID={testID} title={title} sub={sub} leading={<MiniPebble points={pointsOf(taps)} sizeDp={44} testID="row-pebble" />} trailing={end} onPress={onPress} accessibilityLabel={accessibilityLabel} />;
+  return <Row card testID={testID} title={title} sub={sub} leading={<MiniPebble points={pointsOf(taps)} erased={erased} sizeDp={44} testID="row-pebble" />} trailing={end} onPress={onPress} accessibilityLabel={accessibilityLabel} />;
 }
 
 function MomentRow({ m }: { m: MomentSummary }) {
@@ -53,7 +55,7 @@ function MomentRow({ m }: { m: MomentSummary }) {
   const time = timeOf(m.createdAt, zone);
   const fit = m.answers.fit ? tr(`fit.${m.answers.fit}` as StrKey) : '';
   return (
-    <MomentCard testID="moment-row" taps={m.taps} title={title} sub={sub} accessibilityLabel={[title, sub, fit, time].filter(Boolean).join(' · ')}
+    <MomentCard testID="moment-row" taps={m.taps} erased={!m.taps.length} title={title} sub={sub} accessibilityLabel={[title, sub, fit, time].filter(Boolean).join(' · ')}
       onPress={() => { void a.openMoment(m.momentId); }}
       end={(
         <View style={{ alignItems: 'flex-end' }}>
@@ -68,16 +70,15 @@ function MomentRow({ m }: { m: MomentSummary }) {
 function PendingRow({ m }: { m: PendingMoment }) {
   const tr = useT();
   const a = useActions();
-  const hairline = rgbaString(usePG().t.hairline);
   const title = tr('archive.newMoment');
   const sub = tr('archive.pendingWhen');
   return (
     <MomentCard testID="pending-row" taps={m.taps.length ? m.taps : [{ x: 0.3, y: 0.2 }]} title={title} sub={sub} accessibilityLabel={[title, tr('archive.pendingRow'), sub].join(' · ')}
       onPress={() => a.openSheet({ kind: 'pmoment', clientId: m.clientId })}
       end={(
-        <View testID="pending-pill" style={{ height: 28, paddingHorizontal: space.s12, borderRadius: pm.n14, borderWidth: pm.n1, borderColor: hairline, alignItems: 'center', justifyContent: 'center' }}>
+        <GlassPanel usage="secondaryCta" kind="button" radius={radius.pill} testID="pending-pill" style={{ height: 28, paddingHorizontal: space.s12, alignItems: 'center', justifyContent: 'center' }}>
           <PGText step="caption" weight={400}>{tr('archive.pendingRow')}</PGText>
-        </View>
+        </GlassPanel>
       )} />
   );
 }
@@ -100,9 +101,9 @@ export function Skeleton() {
   );
 }
 
-function CenterMessage({ title, sub, children, role }: { title: string; sub: string; children?: React.ReactNode; role?: 'alert' }) {
+function CenterMessage({ title, sub, children, role, top }: { title: string; sub: string; children?: React.ReactNode; role?: 'alert'; /** The distance from the top (L566, L574-L575). */ top: number }) {
   return (
-    <View accessibilityRole={role} style={{ marginTop: pm.n110, paddingHorizontal: pm.n14, alignItems: 'center', gap: pm.n6 }}>
+    <View testID="archive-center" accessibilityRole={role} style={{ marginTop: top, paddingHorizontal: pm.n14, alignItems: 'center', gap: pm.n6 }}>
       <Txt v="voiceS" style={{ textAlign: 'center' }}>{title}</Txt>
       <PGText step="label" tone={2} style={{ textAlign: 'center', lineHeight: pm.n21 }}>{sub}</PGText>
       {children ? <View style={{ marginTop: space.s16, width: 200 }}>{children}</View> : null}
@@ -220,7 +221,7 @@ function WeekMap({ points }: { points: Tap[] }) {
 
 function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lang: 'he' | 'en' }) {
   const tr = useT();
-  const hairline = rgbaString(usePG().t.hairline);
+  const { c } = useUi();
   const days = weekDays(items, now);
   const few = isFirstWeek(items, now);
   const pts = weekPoints(items, now);
@@ -238,8 +239,8 @@ function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lan
           {days.map((d, i) => (
             <View key={i} testID="week-day" style={{ alignItems: 'center', gap: pm.n6 }}>
               {d.avg ? <MiniPebble points={pointsOf([d.avg])} sizeDp={34} testID="week-pebble" />
-                : <View testID="week-empty" style={{ width: 34, height: 34, borderRadius: pm.n17, borderWidth: pm.n1, borderStyle: 'dashed', borderColor: hairline }} />}
-              <PGText step="caption" tone={d.isToday ? 1 : 2} weight={400} style={d.isToday ? { fontWeight: '600' } : undefined}>{dayName(d.date, d.isToday)}</PGText>
+                : <View testID="week-empty" style={{ width: 34, height: 34, borderRadius: pm.n17, borderWidth: pm.n1, borderStyle: 'dashed', borderColor: rgba(c.text3) }} />}
+              <PGText step="caption" tone={d.isToday ? 1 : 2} weight={d.isToday ? PEBBLE.typography.extra.weight600 : 400}>{dayName(d.date, d.isToday)}</PGText>
             </View>
           ))}
         </View>
@@ -263,13 +264,15 @@ function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lan
             <WeekMap points={pts} />
             <WeekSentence points={pts} />
           </GlassPanel>
-          {/* L571: the sets of the week come first, the resting heart rate second. */}
-          <GlassPanel usage="tiles" testID="tile-sets" radius={20} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13 }}>
-            <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets')}</PGText>
-            <PGText step="title" weight={400} testID="sets-count" style={{ textAlign: 'left', fontSize: pm.n24, lineHeight: pm.n28p8 }}>{String(weekSetCount(items, now))}</PGText>
-            <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets.sub')}</PGText>
-          </GlassPanel>
-          <RestingTile />
+          {/* L571: the sets of the week come first, the resting heart rate second, 14 apart; the count is 20 on a 1.2 line. */}
+          <View testID="week-tiles" style={{ gap: WEEK_TILES_GAP }}>
+            <GlassPanel usage="tiles" testID="tile-sets" radius={20} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13 }}>
+              <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets')}</PGText>
+              <PGText step="title" weight={400} testID="sets-count" style={{ textAlign: 'left', fontSize: pm.n20, lineHeight: pm.n24 }}>{String(weekSetCount(items, now))}</PGText>
+              <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets.sub')}</PGText>
+            </GlassPanel>
+            <RestingTile />
+          </View>
           <PGText step="caption" tone={2} testID="week-disclaimer" style={{ textAlign: 'left', paddingHorizontal: space.s4, paddingTop: space.s12, lineHeight: pm.n18 }}>{tr('bodyScr.notMedical')}</PGText>
         </>
       )}
@@ -291,27 +294,40 @@ export function ArchiveScreen({ now }: { now?: Date }) {
   // What the phone holds is shown whatever the last load said: moments on the list, moments waiting to be sent and a deletion not yet delivered
   // (C-5). The full error or empty screen is for a phone that holds none of them.
   const holds = items.length > 0 || pending.length > 0 || owed;
-  const loading = (state === 'loading' || state === 'idle') && !items.length;
+  const loading = (state === 'loading' || state === 'idle') && !holds;
   const hasList = items.length > 0 && state !== 'empty';
-  // The key is the kind of content and the tab, never the load state, so a refresh does not replay the entrance (C-11).
-  const kind = loading ? 'loading' : state === 'error' && !holds ? 'error' : state === 'empty' && !holds ? 'empty' : tab === 'week' && hasList ? 'week' : 'list';
+  // A list the person emptied (the last moment deleted) stays a list: its tabs, "no moments here right now" and the way to make a set (L566).
+  const none = !items.length && (state === 'list' || state === 'empty');
+  // The key is what is drawn (skeleton, error, first-run, none, week or list) and the tab, never the load state, so a list that is on the screen
+  // is not replaced by a skeleton nor played in again when it is read again (C-11, LOOK-3 7).
+  const kind = loading ? 'loading' : state === 'error' && !holds ? 'error' : state === 'empty' && !holds ? 'empty' : tab === 'week' && hasList ? 'week' : none ? 'none' : 'list';
   const body = (() => {
     if (kind === 'loading') return <Skeleton />;
     if (kind === 'error') {
       return (
-        <CenterMessage role="alert" title={tr('archive.error.title')} sub={tr('archive.error.sub')}>
+        <CenterMessage top={EMPTY_TOP} role="alert" title={tr('archive.error.title')} sub={tr('archive.error.sub')}>
           <GlassButton size="cta" label={tr('common.tryAgain')} onPress={() => { void a.loadMoments(); }} testID="archive-retry" />
         </CenterMessage>
       );
     }
     if (kind === 'empty') {
       return (
-        <CenterMessage title={tr('archive.empty.title')} sub={tr('archive.empty.sub')}>
+        <CenterMessage top={EMPTY_TOP} title={tr('archive.empty.title')} sub={tr('archive.empty.sub')}>
           <PrimaryButton label={tr('archive.empty.cta')} onPress={() => a.go('session')} />
         </CenterMessage>
       );
     }
     if (kind === 'week') return <WeekView items={items} now={clock} lang={lang} />;
+    if (kind === 'none') {
+      return (
+        <>
+          {pending.length || owed ? <Moments groups={[]} pending={pending} lang={lang} /> : null}
+          <CenterMessage top={NONE_TOP} title={tr('archive.none.title')} sub={tr(tab === 'week' ? 'archive.none.week' : 'archive.none.moments')}>
+            <PrimaryButton label={tr('archive.none.cta')} onPress={() => a.go('session')} />
+          </CenterMessage>
+        </>
+      );
+    }
     return (
       <>
         {state === 'error' ? (
@@ -332,7 +348,7 @@ export function ArchiveScreen({ now }: { now?: Date }) {
           <Txt v="voiceM">{tr('archive.tab')}</Txt>
           <AvatarButton />
         </View>
-        {hasList ? (
+        {hasList || kind === 'none' ? (
           <Segmented testID="archive-tabs" items={[{ id: 'moments', label: tr('archive.moments') }, { id: 'week', label: tr('archive.tab.week') }]} value={tab} onChange={(id) => setTab(id as 'moments' | 'week')} />
         ) : null}
         <EnterView key={`${kind}-${tab}`} style={{ flex: 0 }}>{body}</EnterView>

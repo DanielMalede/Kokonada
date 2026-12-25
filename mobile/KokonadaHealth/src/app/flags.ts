@@ -7,3 +7,11 @@ export const PEBBLE_APP_ENABLED = true; // the tester build only (test/bp-tester
 // tester build: Google is the one sign-in. The store reads it through AppServices.emailAccounts; the sign-in screen
 // draws the email buttons only when it is true.
 export const EMAIL_ACCOUNTS_ENABLED = false;
+// MB-661: a set is played as the account's private "Kokonada Session" playlist, so Spotify goes on to the next song while
+// this app sleeps in a pocket. Off, or when the playlist is missing or does not start: song by song. It stays off until the
+// owner's phone has shown that Spotify plays the playlist as written.
+export const SET_AS_PLAYLIST = false;
+let labChoice: boolean | null = null;
+/** Development builds only: the lab plays the next sets this way (null: as SET_AS_PLAYLIST says). */
+export const labSetAsPlaylist = (on: boolean | null): void => { labChoice = on; };
+export const setAsPlaylist = (): boolean => (__DEV__ && labChoice !== null ? labChoice : SET_AS_PLAYLIST);

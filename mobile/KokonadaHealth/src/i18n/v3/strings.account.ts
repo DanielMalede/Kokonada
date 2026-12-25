@@ -215,8 +215,8 @@ export const ACCOUNT_STRINGS = {
   'logout.pendingWd': { he: 'ביטול ההסכמה: יישלח לבד כשהחיבור יחזור, גם בלי להיכנס שוב. עד אז הטלפון לא קורא ממקורות הגוף, אבל נתונים מ-Garmin Connect ממשיכים להגיע לשרת עד שהביטול יגיע.', en: 'Consent withdrawal: it will be sent on its own when the connection is back, even without signing in again. Until then the phone does not read body sources, but Garmin Connect data keeps reaching the server until the withdrawal arrives.', enStatus: D },
   'logout.pendingMoment': { he: 'מחיקת רגע: תישלח לבד כשהחיבור יחזור. אם האפליקציה תימחק לפני כן, הרגע יישאר בחשבון.', en: 'Moment deletion: it will be sent on its own when the connection is back. If the app is deleted before then, the moment stays in the account.' },
   'logout.pendingForget': { he: 'בקשה לשכוח משהו שנלמד: תישלח לבד כשהחיבור יחזור. אם האפליקציה תימחק לפני כן, מה שנלמד יישאר בחשבון.', en: 'A request to forget something learned: it will be sent on its own when the connection is back. If the app is deleted before then, what was learned stays in the account.', enStatus: D },
-  'logout.unsentMoments1': { he: 'רגע אחד שעוד לא עלה והוא לא יעלה', en: 'One moment that has not been uploaded, and it will not be', enStatus: D },
-  'logout.unsentMomentsN': { he: '{n} רגעים שעוד לא עלו והם לא יעלו', en: '{n} moments that have not been uploaded, and they will not be', enStatus: D },
+  'logout.unsentMoments1': { he: 'רגע אחד שעוד לא עלה: יציאה עכשיו תמחק אותו מהטלפון, והוא לא יעלה לחשבון.', en: 'One moment that has not been uploaded: signing out now will delete it from the phone, and it will not be uploaded to the account.', enStatus: D }, // L931
+  'logout.unsentMomentsN': { he: '{n} רגעים שעוד לא עלו: יציאה עכשיו תמחק אותם מהטלפון, והם לא יעלו לחשבון.', en: '{n} moments that have not been uploaded: signing out now will delete them from the phone, and they will not be uploaded to the account.', enStatus: D }, // L931
   'logout.export': { he: 'לשמור קודם עותק של הנתונים', en: 'Save a copy of the data first', enStatus: D },
   'logout.stay': { he: 'להישאר', en: 'Stay' },
   'logout.go': { he: 'יציאה', en: 'Sign out' },
@@ -512,6 +512,7 @@ export const ACCOUNT_STRINGS = {
   'exp.unsent1': { he: 'רגע אחד שעוד לא עלה לא ייכלל בקובץ.', en: 'One moment that has not been uploaded will not be included in the file.', enStatus: D },
   'exp.unsentN': { he: '{n} רגעים שעוד לא עלו לא ייכללו בקובץ.', en: '{n} moments that have not been uploaded will not be included in the file.', enStatus: D },
   'exp.go': { he: 'הכנת הקובץ', en: 'Preparing the file' },
+  'exp.busyClose': { he: 'אפשר לסגור. הקובץ יחכה לך באזור האישי, תחת ייצוא.', en: 'You can close this. The file will wait for you in your personal area, under Export.', enStatus: D }, // L679
   'exp.busy': { he: 'מכינים את הקובץ. זה יכול לקחת כמה דקות.', en: 'Preparing the file. This can take a few minutes.', enStatus: D },
   'exp.offline': { he: 'צריך חיבור כדי להכין את הקובץ.', en: 'You need a connection to prepare the file.', enStatus: D },
   'exp.fail': { he: 'הקובץ לא הוכן כי החיבור נותק. שום דבר לא נשמר בטלפון.', en: 'The file was not prepared because the connection dropped. Nothing was saved on the phone.', enStatus: D },
@@ -606,7 +607,7 @@ export const ACCOUNT_STRINGS = {
   'share.date.sub': { he: 'היום והשעה של הרגע', en: "The moment's day and time" },
   'share.save': { he: 'שמירה לתמונות', en: 'Save to photos' },
   'share.go': { he: 'שיתוף…', en: 'Share…' },
-  'share.saved': { he: 'התמונה נשמרה.', en: 'The image was saved.', enStatus: D },
+  'share.saved': { he: 'נשמר בתמונות', en: 'Saved to photos', enStatus: D }, // L807, said as a toast
   'share.gone': { he: 'הרגע הזה כבר לא זמין.', en: 'This moment is no longer available.' },
   'share.noSave': { he: 'אי אפשר לשמור או לשתף כאן עדיין.', en: 'Saving or sharing is not available here yet.', enStatus: D },
   'share.saving': { he: 'שומרים…', en: 'Saving…', enStatus: D },

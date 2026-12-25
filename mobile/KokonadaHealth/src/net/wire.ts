@@ -1,4 +1,4 @@
-// Wire v3 payload types (seam SM-7): the socket events S-01…S-18 (docs/contracts/socket.md) and the HTTP routes
+// Wire v3 payload types (seam SM-7): the socket events S-01…S-20 (docs/contracts/socket.md) and the HTTP routes
 // H-01…H-26 (docs/contracts/http.md). TypeScript types only — this module emits nothing at runtime.
 // The vocabulary unions mirror backend/app/contracts/wire.js; backend/tests/seams.wireParity.test.js reads this
 // file and holds every union equal to its runtime list, so keep each one a single-line union.
@@ -84,12 +84,19 @@ export type SetPlayingAck =
 export type SetPlaybackPayload = { v: WireVersion; setId: string; state: Playback; at: IsoTime };
 
 // S-05 set_boundary (client → server, acked)
-export type SetBoundaryPayload = { v: WireVersion; setId: string; toIndex: number; cause: BoundaryCause };
+export type SetBoundaryPayload = { v: WireVersion; setId: string; toIndex: number; cause: BoundaryCause; /** The provider id of the song really playing at `toIndex` (BE-417). */ trackId?: string };
 export type SetBoundaryAck = { ok: true; appliedShifts: number } | AckRefusal;
 
 // S-06 steer_set (client → server, acked)
 export type SteerSetPayload = { v: WireVersion; setId: string; dir: SteerDir; reqId: string; msToTrackEnd: number };
-export type SteerSetAck = ({ ok: true; appliesFrom: AppliesFrom; shift: -1 | 1 } & Dup) | AckRefusal<'STEER_LIMIT'>;
+/** BE-417, absent from an older server. `fromIndex`: the position the press lands on; `changed: false`: the songs are, for now, the same. */
+export type SteerTailFields = { rev?: number; fromIndex?: number; changed?: boolean };
+export type SteerSetAck = ({ ok: true; appliesFrom: AppliesFrom; shift: -1 | 1 } & SteerTailFields & Dup) | AckRefusal<'STEER_LIMIT'>;
+
+// S-20 set_tail (server → client): the songs from `fromIndex` to the end of the set; a missed `rev` does no harm.
+export type TailTrack = { id: string | null; uri: string; title: string | null; artist: string | null; art: string | null };
+export type SetTail = { rev: number; fromIndex: number; tracks: TailTrack[] };
+export type SetTailEvent = { v: WireVersion; setId: string } & SetTail;
 
 // S-07 set_end (client → server, acked)
 /** `at`: when the set ended, on an end that is sent late (MB-707). */
@@ -148,6 +155,7 @@ export type BodyMatchedEvent = { v: WireVersion; setId: string; dir: SteerDir; a
 
 /** Server-initiated v3 events, by name. */
 export type ServerToClientV3 = {
+  set_tail: SetTailEvent;
   set_ended: SetEndedEvent;
   offer_candidate: OfferCandidateEvent;
   offer_withdrawn: OfferWithdrawnEvent;
@@ -207,6 +215,8 @@ export type SetState = {
   trackIndex: number | null;
   shifts: SetShift[];
   offers: { shownCount: number; pendingOfferId: string | null };
+  /** BE-417: the changed songs of a playing set (S-20); null when none changed, absent from an older server. */
+  tail?: SetTail | null;
 };
 
 // H-04 POST /api/moments — no journal words, ever.

@@ -119,6 +119,10 @@ prompt or a log line.
 `contextUri`, under the same `reqId`, read from the pending set, with no build and no provider request. It has no `params`,
 and `aims` is null when a reading had a part in them (such aims are never held). A phone that already has the set ignores it.
 
+**`contextUri: string | null` (MB-661).** The account's private "Kokonada Session" playlist, holding these `tracks` in this
+order; null or absent when it could not be written. With `SET_AS_PLAYLIST` on, the phone plays the set as this playlist, so
+Spotify goes on while the app sleeps; else, and whenever the playlist does not start, song by song.
+
 ## S-03 · `set_playing` (client → server, acked) — NEW · track 3 · DEC-209, DEC-210
 
 Sent when the first planned track is actually playing (App Remote player state), not when the build finishes.
@@ -150,11 +154,16 @@ blocking a new one when its live key expires (D-07).
 ## S-05 · `set_boundary` (client → server, acked) — NEW · track 3 serves, track 4 subscribes · DEC-209, DEC-210
 
 ```json
-{ "v": 3, "setId": "…", "toIndex": 4, "cause": "natural" }
+{ "v": 3, "setId": "…", "toIndex": 4, "cause": "natural", "trackId": "…" }
 ```
+An app that slept while the set went on sends one boundary when it comes back, to the song that plays: `toIndex` may be more than
+one past the last one, and the due shifts of the places between are applied with it (MB-661).
 `cause`: `natural` \| `skip` \| `previous` — one function for all three (spec r19). **`cause` is never stored and
 never learned** (skips are not learned, DEC-213); it lives only in this message. Ack: `{ ok: true, appliedShifts: n }`.
-Server: applies due shifts to the rest of the line and rewrites the provider playlist two tracks ahead; emits
+`trackId` (optional, additive, BE-417): the provider id of the song that is really playing at `toIndex`. The server reads
+it only when it names a track of this set's own pool, and then corrects its order at that position (the phone was ahead
+of a `set_tail`); any other value is ignored and never refuses the boundary.
+Server: applies due shifts to the rest of the line; the songs after it change by S-20 only. It emits
 `setBus 'set_boundary'`, on which the offer engine expires a shown, unanswered offer (row `offer_unanswered`,
 direction blocked) and silently drops an unshown candidate (no count, no row, no block).
 
@@ -163,13 +172,39 @@ direction blocked) and silently drops an unshown candidate (no count, no row, no
 ```json
 { "v": 3, "setId": "…", "dir": "softer" | "livelier", "reqId": "uuid", "msToTrackEnd": 41000 }
 ```
-Ack: `{ ok: true, appliesFrom: "next" | "after_next", shift: -1 | 1 }` · refusals: `STEER_LIMIT` (the line is
+Ack: `{ ok: true, appliesFrom: "next" | "after_next", shift: -1 | 1, rev, fromIndex, changed }` · refusals: `STEER_LIMIT` (the line is
 already `STEER_MAX_CUM` from the plan, P-08). Writes a `MomentRow { src:'user', kind:'steer' }` (D-03); learnable
 (DEC-213) unless `noLearn`. Not available offline (spec r13): the phone shows the offline state and queues nothing.
+`rev`, `fromIndex` and `changed` are additive (BE-417; absent from an older server). `rev`: the set's tail revision after
+this press (S-20). `fromIndex`: the position the press lands on, `appliesFrom` as an index; the phone lands a waiting press
+at a boundary only when `toIndex >= fromIndex`. `changed`: whether other songs were chosen for it. `changed: false` = the
+press is kept and the songs are, for now, the same (no softer or livelier song is held, or this is the last song): the phone
+claims no change. A later `set_tail` may still change them (the server's reserve of songs lands after the set starts).
+The ack drives the words; S-20 is the truth for the songs, and may arrive before or after the ack.
+A press in the other direction, before the first one landed, **replaces** it: the server drops the first press and its row.
 A press that got no answer may have been applied, so the same `dir` pressed again on the same track carries the same
 `reqId` and gets the first ack with `duplicate: true` (MB-706); another direction or track is a new `reqId`.
 A steer while an offer is **shown** withdraws that offer (`offer_withdrawn`, `reason:'steer'`): it stays counted,
 its direction is not blocked. A steer while a candidate is **unshown** drops it silently.
+
+## S-20 · `set_tail` (server → client) — NEW · track 3 · BE-417 · DEC-209, DEC-210
+
+The songs after the one that plays changed: a press, an accepted offer, a withdrawal, or songs that arrived for an earlier press.
+```json
+{ "v": 3, "setId": "…", "rev": 2, "fromIndex": 4,
+  "tracks": [ { "id": "…", "uri": "spotify:track:…", "title": "…", "artist": "…", "art": "https://i.scdn.co/…" } ] }
+```
+- `tracks` is the whole list from `fromIndex` to the end of the set; the number of songs in the set never changes. `id`,
+  `title`, `artist` and `art` can be null (`art` as in S-02).
+- `fromIndex` is the position after the one the server knows is playing, also when the change itself lands one song later
+  (the songs before that are then the same as before). So every event holds everything a missed one held.
+- `rev` is 0 at the build and rises by one with each change.
+- It carries **no cause and no `src`**: a reason could tell a heart-rate one.
+- Sent to the user's connected v3 sockets, only for a set that is `playing`.
+
+The phone ignores another `setId`, and a `rev` at or below the last one it applied. It never replaces the song that plays or
+a start it has already sent: when it is at or past `fromIndex`, it applies only the positions after its own. H-03 carries the
+same list for a phone that was not connected. An older phone ignores the event and plays the built list, as before.
 
 ## S-07 · `set_end` (client → server, acked) — NEW · track 3 · DEC-209, DEC-213
 
@@ -228,6 +263,8 @@ but the set will not take the change: the line is already at its limit (P-08), o
 the trail. **An absent field means what it always meant**, so an older phone keeps working. A change that could not be
 applied yet (a store failure, a restart) is not `applied: false`: the server keeps it and applies it on a repeat of the
 answer, the next heart-rate sample or the next boundary, once.
+
+The songs that follow an accepted offer arrive by S-20; this ack and S-13 keep their shape (BE-417).
 
 ## S-12 · `offer_withdrawn` (server → client) — NEW · track 4 · DEC-210
 

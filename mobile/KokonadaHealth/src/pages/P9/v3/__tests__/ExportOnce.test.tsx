@@ -3,24 +3,27 @@
 import React from 'react';
 import { act } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
-import { PrimaryButton } from '../../../../app/ui/primitives';
+import { GlassButton, PrimaryButton } from '../../../../app/ui/primitives';
 import { Field } from '../../../../app/ui/forms';
 import { ExpAuthDialog, ExpSheet } from '../ExportSheets';
 
 const primary = (root: any) => root.findAllByType(PrimaryButton)[0];
+const share = (root: any) => root.findAllByType(GlassButton).filter((b: any) => b.props.testID === 'exp-share')[0];
 const never = () => new Promise<never>(() => undefined);
 
 describe('one request at a time', () => {
-  it('the ready export\'s share: a second press while the first is out is ignored, and the button says busy', async () => {
+  // LOOK-3 11: "save on the phone" is the solid one now and "share" the glass one, so it is the glass one that stands off while its request is out.
+  it('the ready export\'s share: a second press while the first is out is ignored, and the button stands off', async () => {
     const h = await harness();
     h.store.setState({ exportView: { phase: 'ready', handle: 'x', sizeLabel: '1 MB' } } as never);
     h.s().openSheet({ kind: 'exp' } as never);
-    const share = jest.spyOn(h.s(), 'shareExport').mockImplementation(never as never);
+    const out = jest.spyOn(h.s(), 'shareExport').mockImplementation(never as never);
     const r = await h.mount(<ExpSheet />);
-    await act(async () => { primary(r.root).props.onPress(); });
-    await act(async () => { primary(r.root).props.onPress(); });
-    expect(share).toHaveBeenCalledTimes(1);
-    expect(primary(r.root).props.busy).toBe(true);
+    await act(async () => { share(r.root).props.onPress(); });
+    await act(async () => { share(r.root).props.onPress(); });
+    expect(out).toHaveBeenCalledTimes(1);
+    expect(share(r.root).props.disabled).toBe(true);
+    expect(primary(r.root).props.disabled).toBe(true); // nor can the save start meanwhile
   });
   it('the password dialog: a second press while the first is out is ignored', async () => {
     const h = await harness();

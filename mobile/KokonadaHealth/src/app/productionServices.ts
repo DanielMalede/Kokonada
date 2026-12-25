@@ -34,6 +34,13 @@ export type ProductionOptions = {
   secure?: SecureSource;
 };
 
+/** Shuffle and repeat off. Nobody waits for it: a set in another order is better than none. */
+const inOrder = () => {
+  const off = async (f: () => Promise<void>) => { try { await f(); } catch { /* the song itself was asked for all the same */ } };
+  void off(() => SpotifyRemote.setShuffle(false));
+  void off(() => SpotifyRemote.setRepeat(0));
+};
+
 /**
  * MB-478: App Remote as the v3 player drives it. The link is opened through the v1 adapter's connect (its import
  * configured the module with the app's identity): non-interactive, a missing Spotify sign-in is NEEDS_SIGN_IN and
@@ -41,6 +48,12 @@ export type ProductionOptions = {
  */
 const v3Remote: RemoteLike = {
   playUri: (uri) => SpotifyRemote.playUri(uri),
+  playAt: async (contextUri, index) => {
+    inOrder(); // before, so the place asked for is the playlist's own; and after, on what then plays
+    await SpotifyRemote.skipToIndex(contextUri, index);
+    inOrder();
+  },
+  onDropped: (cb) => SpotifyRemote.onRemoteDisconnected?.(cb) ?? (() => undefined),
   pause: () => SpotifyRemote.pause(),
   resume: () => SpotifyRemote.resume(),
   onPlayerStateChanged: (cb) => SpotifyRemote.onPlayerStateChanged(cb),
@@ -221,6 +234,7 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
     socket,
     rest: apiClient,
     remote: v3Remote,
+    trace: __DEV__ ? (line) => console.log(`[koko-set] ${line}`) : undefined,
     deviceId: async () => (await installationId()) ?? '', // MB-413; the server stores none for ''
     // SEC-378-17: a Health Connect disconnect turns this account's read switch off.
     device: createDeviceServices({ ...bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure }), account: () => uid, me: getCurrentUserId }),

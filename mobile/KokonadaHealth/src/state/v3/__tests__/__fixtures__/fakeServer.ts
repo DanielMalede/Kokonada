@@ -85,6 +85,8 @@ export class FakeServer {
   /** An event's answers wait for this (a slow line): the server acts on the packet only once it is released. */
   holdAck = new Map<string, Promise<void>>();
   opts: FakeOptions;
+  /** S-02: the session playlist the server attached to the next builds; null: the attach failed. */
+  contextUri: string | null = null;
   log: Array<{ event: string; payload: any }> = [];
   private noteIds = new Map<string, string>();
   private startAcks = new Map<number, ClientAcksV3['set_start']>();
@@ -183,7 +185,7 @@ export class FakeServer {
         return;
       }
       this.push('playlist_ready', {
-        reqId: p.reqId, setId, plan, trigger: 'set_start', mode: null, fallback: false, buffered: false, contextUri: null, aims: null,
+        reqId: p.reqId, setId, plan, trigger: 'set_start', mode: null, fallback: false, buffered: false, contextUri: this.contextUri, aims: null,
         tracks: [1, 2, 3, 4, 5].map((i) => ({ id: `t${i}`, uri: `spotify:track:t${i}`, recordingKey: null, title: `Song ${i}`, artist: `Artist ${i}`, receipt: null, ...(this.opts.covers ? FAKE_ART[i] : {}) })),
       });
     });

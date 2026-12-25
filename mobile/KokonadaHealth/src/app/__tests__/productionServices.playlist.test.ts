@@ -1,0 +1,54 @@
+// MB-661: with the switch on, the production player asks App Remote for the set's playlist by a place in it, and shuffle and
+// repeat are off by the time it plays. Spotify here holds its own shuffle and repeat and refuses a change now and then.
+const mockPhone = { shuffle: true, repeat: 2, stubborn: false, asked: [] as string[] };
+const mockListeners = new Set<(s: { trackUri: string | null; isPaused: boolean }) => void>();
+const mockPlays = (uri: string) => setTimeout(() => mockListeners.forEach((cb) => cb({ trackUri: uri, isPaused: false })), 0);
+jest.mock('../../auth/session', () => ({
+  authSession: { getAccessToken: () => 'tok', getSessionUid: () => 'u1', refresh: async () => 'tok', hasSession: () => true, refreshHold: () => null, sessionEpoch: () => 1 },
+}));
+jest.mock('../../net/socketFactory', () => ({ createV3Socket: () => ({ on: jest.fn(), off: jest.fn(), emit: jest.fn(), emitWithAck: jest.fn(), connect: jest.fn(), disconnect: jest.fn() }) }));
+jest.mock('../../net/apiClient', () => ({ apiClient: { get: jest.fn(), post: jest.fn(), delete: jest.fn(), send: async () => ({ ok: true, data: {} }) } }));
+jest.mock('../../../modules/spotify-remote/src', () => ({
+  SpotifyRemote: {
+    configure: () => undefined,
+    isSpotifyInstalled: async () => true,
+    isConnected: async () => true,
+    connect: async () => undefined,
+    playUri: async (u: string) => { mockPhone.asked.push(u); mockPlays(u); },
+    skipToIndex: async (context: string, i: number) => { mockPhone.asked.push(`${context}#${i}`); mockPlays(['spotify:track:a', 'spotify:track:b'][i]); },
+    setShuffle: async (on: boolean) => { if (mockPhone.stubborn) throw new Error('refused'); mockPhone.shuffle = on; },
+    setRepeat: async (mode: number) => { if (mockPhone.stubborn) throw new Error('refused'); mockPhone.repeat = mode; },
+    getPlayerState: async () => ({ trackUri: null, isPaused: true }),
+    pause: async () => undefined,
+    resume: async () => undefined,
+    onPlayerStateChanged: (cb: (s: { trackUri: string | null; isPaused: boolean }) => void) => { mockListeners.add(cb); return () => { mockListeners.delete(cb); }; },
+  },
+}));
+
+import { labSetAsPlaylist, SET_AS_PLAYLIST } from '../flags';
+import { productionServices } from '../productionServices';
+
+const LIST = 'spotify:playlist:mine';
+const open: Array<{ close: () => void; player: { dispose?: () => void } }> = [];
+beforeEach(() => { labSetAsPlaylist(true); jest.spyOn(console, 'log').mockImplementation(() => undefined); Object.assign(mockPhone, { shuffle: true, repeat: 2, stubborn: false, asked: [] }); });
+afterEach(() => { labSetAsPlaylist(null); open.splice(0).forEach((s) => { s.player.dispose?.(); s.close(); }); jest.restoreAllMocks(); });
+const services = () => { const s = productionServices()!; open.push(s as never); return s; };
+
+it('the playlist is asked for by its first place, in its own order', async () => {
+  expect(await services().player.play(['spotify:track:a', 'spotify:track:b'], { contextUri: LIST })).toBe(true);
+  expect(mockPhone.asked).toEqual([`${LIST}#0`]);
+  expect([mockPhone.shuffle, mockPhone.repeat]).toEqual([false, 0]);
+});
+
+it('a Spotify that keeps its shuffle still plays the set', async () => {
+  mockPhone.stubborn = true;
+  expect(await services().player.play(['spotify:track:a', 'spotify:track:b'], { contextUri: LIST })).toBe(true);
+  expect(mockPhone.asked).toEqual([`${LIST}#0`]);
+});
+
+it('without the lab\'s choice the switch decides: off, the same set is played song by song', async () => {
+  labSetAsPlaylist(null);
+  expect(SET_AS_PLAYLIST).toBe(false);
+  expect(await services().player.play(['spotify:track:a', 'spotify:track:b'], { contextUri: LIST })).toBe(true);
+  expect(mockPhone.asked).toEqual(['spotify:track:a']);
+});
