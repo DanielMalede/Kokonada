@@ -46,6 +46,7 @@ const { signTyped } = require('../app/services/auth/typedTokens');
 const Device = require('../app/models/Device');
 const { mintEraseToken } = require('../app/services/auth/devices');
 const { HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
+const { CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consentState');
 const consentRouter = require('../app/routes/consent');
 
 jest.setTimeout(120000);
@@ -94,10 +95,10 @@ test('H-23 returns the new grantId; H-24 returns the current grantId, and null a
   const g = await grant();
   expect(g).toMatch(/^[0-9a-f]{24}$/);
   const s = await request(app).get('/api/consent/status').query({ purpose: PURPOSE }).set(access());
-  expect(s.body).toEqual({ granted: true, currentVersion: 1, staleVersion: false, grantId: g });
+  expect(s.body).toEqual({ granted: true, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, grantId: g });
   await request(app).post('/api/consent/withdraw').set(access()).send({ purpose: PURPOSE, grantId: g });
   const after = await request(app).get('/api/consent/status').query({ purpose: PURPOSE }).set(access());
-  expect(after.body).toEqual({ granted: false, currentVersion: 1, staleVersion: false, grantId: null });
+  expect(after.body).toEqual({ granted: false, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, grantId: null });
 });
 
 test('withdrawing the latest grant: full erasure of HR rows in every moment, steer rows kept, bound row written', async () => {
@@ -110,7 +111,7 @@ test('withdrawing the latest grant: full erasure of HR rows in every moment, ste
     .send({ purpose: PURPOSE, grantId: g, clientAt: '2026-12-17T09:00:00.000Z', deviceId: 'phone-1' });
   expect(r.status).toBe(200);
   expect(r.body).toEqual({
-    granted: false, currentVersion: 1, staleVersion: false, status: 'withdrawn', grantId: g, newerGrantKept: false, erasure: 'done',
+    granted: false, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, status: 'withdrawn', grantId: g, newerGrantKept: false, erasure: 'done',
   });
   expect(await mockMomentRows().countDocuments({ src: 'hr' })).toBe(0);
   expect(await mockMomentRows().countDocuments({ src: 'user' })).toBe(1);
@@ -171,7 +172,7 @@ test('a grant that is not this user\'s, or unknown, is 404 GRANT_NOT_FOUND and w
   await grant();
   const stranger = await User.create({ ssoProvider: 'google', ssoId: `s-${Date.now()}`, email: 's@example.test' });
   const theirs = await ConsentRecord.create({
-    userId: stranger._id, purpose: PURPOSE, consentVersion: 1, status: 'granted', grantedAt: new Date(),
+    userId: stranger._id, purpose: PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date(),
   });
   for (const grantId of [String(theirs._id), String(new mongoose.Types.ObjectId()), 'not-an-id']) {
     const r = await request(app).post('/api/consent/withdraw').set(access()).send({ purpose: PURPOSE, grantId });

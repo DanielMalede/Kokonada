@@ -10,12 +10,14 @@
 // only (http.md § Conventions). `NETWORK` is a call that could not reach the server.
 import type { AuthRevokedReason, Lang } from '../../net/wire';
 import type { OnPhoneExport } from '../../storage/wordsStore';
+import type { LegalVersions } from './legalVersions';
 
 export type AccountKind = 'google' | 'email';
 
 /** `newPhoneUntil`: the instant the 24 h window after a new installation ends (spec r12), or null. `name`: what the
- *  server calls the person (GET /me); absent or null while it is not known. */
-export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null };
+ *  server calls the person (GET /me); absent or null while it is not known. `legal`: the versions of the terms and the policy
+ *  it names; absent while it names none. */
+export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null; legal?: LegalVersions };
 
 export type PortFail = { ok: false; code: string; retryAfterSec?: number; triesLeft?: number };
 export type PortResult<T> = { ok: true; data: T } | PortFail;
@@ -78,7 +80,8 @@ export interface AccountPort {
 }
 
 /** The phone's own side doors the account screens use (mail app, clipboard, settings, the export's files). */
-export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space';
+/** 'gone': the waiting copy of the export was removed (24 hours). 'failed': the file was not written, or the share sheet did not open. 'left_behind': not saved, and a part of a file may have stayed where the person chose. */
+export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space' | 'gone' | 'failed' | 'left_behind';
 export interface DevicePort {
   /** Opens the mail app with the address, subject and body; false when there is none. */
   openMail(to: string, subject: string, body: string): Promise<boolean>;
@@ -113,12 +116,20 @@ export interface AppLockPort {
 }
 export interface OutboxPort {
   /** N-02: queues the account deletion for WorkManager; `not_allowed` when the device may not queue one (spec r11, r12). */
-  enqueue(item: { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string }): Promise<{ queued: true } | { queued: false; reason: 'not_allowed' }>;
+  enqueue(item: { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string; /** A request of it may have gone out already. */ tried?: boolean }): Promise<{ queued: true } | { queued: false; reason: 'not_allowed' }>;
   /**
-   * Takes a queued deletion back ("ביטול המחיקה"). The native outbox (N-02) has no such call yet, so the production
-   * adapter leaves it out and the screen offers no cancel (a gap the progress file lists).
+   * Takes a queued deletion back ("ביטול המחיקה", MB-716). True only when it still waited and never left the phone; false
+   * says nothing about whether the server carried it out.
    */
-  cancel?(kind: 'account_delete'): Promise<void>;
+  cancel?(accountId: string, id: string): Promise<boolean>;
+  /** MB-744: the server confirmed this queued deletion, perhaps while the app was closed. */
+  deletionConfirmed?(accountId: string, id: string): Promise<boolean>;
+  /** The outbox just had a deletion confirmed while the app is open. */
+  onDeletionSent?(cb: () => void): () => void;
   /** N-02 forgetAccount: the account is gone, so its erase token on this phone goes too (kept while a withdrawal waits). */
   forget?(accountId: string): Promise<unknown>;
+  /** MB-428: a queue (or the token it is sent with) that could not be read was set aside: the accounts, `*` for all of them. */
+  onUnreadable?(cb: (accountIds: string[]) => void): () => void;
+  /** Asks the server for a new erase token when this phone holds none that lasts. Never rejects. */
+  renewToken?(accountId: string): Promise<void>;
 }

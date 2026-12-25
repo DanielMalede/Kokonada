@@ -13,6 +13,8 @@ enum class RunResult { DONE, RETRY, NEEDS_SIGN_IN }
  * (`not_found`); 401 or 403 means the token no longer works: every item of the account waits as needs_sign_in
  * and the run stops without a retry (a new token re-arms it). No answer, a 5xx or a 429 is a retry, with
  * WorkManager's backoff. Any other 4xx is kept as needs_sign_in too: nothing queued is ever dropped silently.
+ * MB-716: an item counts as tried from its claim on; only a request that never left the phone, or one the server refused
+ * (a 4xx), puts that back. No answer and a 5xx do not say whether it was carried out.
  */
 class OutboxRunner(
   private val store: OutboxStore,
@@ -39,18 +41,24 @@ class OutboxRunner(
     val base = apiBase() ?: return RunResult.RETRY
     while (true) {
       val item = OutboxPolicy.next(store.items(accountId)) ?: return RunResult.DONE
-      store.setState(accountId, item.id, OutboxState.SENDING)
+      if (!store.claim(accountId, item.id)) continue
       val r = http.execute(request(base, item, token.token))
       val deletion = item.kind != OutboxKind.CONSENT_WITHDRAW
       when {
-        r.status in 200..299 -> { store.remove(accountId, item.id); onSent(item.id, item.kind.wire, "done") }
+        r.status in 200..299 -> {
+          // A phone that cannot keep the note still counts it as sent; the app then says it is not known.
+          if (item.kind == OutboxKind.ACCOUNT_DELETE) runCatching { store.confirmDeletion(accountId, item.id) }
+          store.remove(accountId, item.id)
+          onSent(item.id, item.kind.wire, "done")
+        }
         r.status == 404 && deletion -> { store.remove(accountId, item.id); onSent(item.id, item.kind.wire, "not_found") }
         r.status == -1 || r.status >= 500 || r.status == 429 -> {
-          store.setState(accountId, item.id, OutboxState.QUEUED)
+          store.setState(accountId, item.id, OutboxState.QUEUED, tried = if (r.left && r.status != 429) true else item.tried)
           return RunResult.RETRY
         }
         else -> {
           store.setAllStates(accountId, OutboxState.NEEDS_SIGN_IN)
+          store.setState(accountId, item.id, OutboxState.NEEDS_SIGN_IN, tried = item.tried)
           onSent(item.id, item.kind.wire, "needs_sign_in")
           return RunResult.NEEDS_SIGN_IN
         }

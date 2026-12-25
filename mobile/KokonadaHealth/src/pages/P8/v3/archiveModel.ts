@@ -8,10 +8,28 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-export function timeOf(iso: string): string {
+/** HH:MM on the phone's clock, or on the clock of `tz` (an IANA zone) when one is given. */
+export function timeOf(iso: string, tz?: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (Number.isNaN(d.getTime())) return '';
+  if (!tz) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  try {
+    return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(d);
+  } catch {
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
 }
+
+/** The zone a moment is read on (L576, L642): its own when it was made on another clock than the phone's; undefined (no note) with none. */
+export const clockZoneOf = (momentTz: string | null | undefined, phoneTz: string | null): string | undefined => (momentTz && phoneTz && momentTz !== phoneTz ? momentTz : undefined);
+/** The name of the zone's city for "שעון הבית (ירושלים)": Jerusalem in Hebrew, otherwise the zone's own city name. */
+export function homeCity(tz: string, lang: 'he' | 'en'): string {
+  if (lang === 'he' && tz === 'Asia/Jerusalem') return 'ירושלים';
+  return (tz.split('/').pop() ?? tz).replace(/_/g, ' ');
+}
+
+/** The first word of a row's sub line: with heart rate used the row says so (L329), otherwise only the points. */
+export const subKeyOf = (hrUsed: boolean | undefined): 'archive.sub.tapsHr' | 'archive.sub.taps' => (hrUsed ? 'archive.sub.tapsHr' : 'archive.sub.taps');
 
 /** 0 = today, 1 = yesterday, ... by calendar day on the phone's clock. */
 export function daysAgo(iso: string, now: Date): number {

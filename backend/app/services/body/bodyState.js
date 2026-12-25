@@ -29,6 +29,19 @@ function bodyStateOf({ bpm, restingBpm = null, contextKey = null } = {}) {
   return 'active';
 }
 
+/**
+ * H-26 `baseline.compare` (MB-601): the live rate against the person's OWN baseline, on the body word's bands. Null
+ * without a baseline: DEFAULT_RESTING_BPM never stands in here.
+ */
+function baselineCompareOf({ bpm, baselineBpm = null } = {}) {
+  if (!validBpm(bpm) || !validBpm(baselineBpm)) return null;
+  const delta = bpm - baselineBpm;
+  if (delta < BODY_BANDS.slowedBelow) return 'below';
+  if (delta <= BODY_BANDS.steadyUpTo) return 'near';
+  if (delta <= BODY_BANDS.briskUpTo) return 'slightly_above';
+  return 'above';
+}
+
 /** True when the sample is from an allowed live source and inside that source's freshness window. */
 function isFresh(sample, now = Date.now()) {
   if (!sample || !isVocab('hrSource', sample.source)) return false;
@@ -65,4 +78,4 @@ function wordPayload({ sample, word, grantCurrent, now = Date.now() }) {
   };
 }
 
-module.exports = { bodyStateOf, bodyStatePayload, wordPayload, isFresh, BODY_BANDS, DEFAULT_RESTING_BPM, MOVING_CONTEXTS };
+module.exports = { bodyStateOf, baselineCompareOf, bodyStatePayload, wordPayload, isFresh, BODY_BANDS, DEFAULT_RESTING_BPM, MOVING_CONTEXTS };

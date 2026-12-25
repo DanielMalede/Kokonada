@@ -58,7 +58,7 @@ export function mountReminderSync(store: AppStore, visibility: AppVisibility): (
   let lastVisible = visibility.current();
   const unVisible = visibility.subscribe(() => {
     const now = visibility.current();
-    if (now === 'active' && lastVisible !== 'active') { sync(); void lookForOff(); }
+    if (now === 'active' && lastVisible !== 'active') { sync(true); void lookForOff(); }
     lastVisible = now;
   });
   noteSets();

@@ -35,6 +35,8 @@ export class FakeDevice implements DeviceServices {
   // The strap
   strapNow: { name: string } | null = null;
   strapDevice = 'HRM-Pro';
+  /** Android refuses to end the association: the strap stays paired. */
+  strapKept = false;
   androidApi = 34;
   locationOk = false;
   strapAsked = 0;
@@ -103,7 +105,7 @@ export class FakeDevice implements DeviceServices {
       this.strapNow = { name: this.strapDevice };
       return this.strapNow;
     },
-    forget: async () => { this.strapNow = null; },
+    forget: async () => { if (this.strapKept) return false; this.strapNow = null; return true; },
     blocked: async () => this.strapNow !== null && !this.nearby,
   };
 

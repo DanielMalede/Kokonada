@@ -10,7 +10,7 @@ import type {
 import type { HttpPort, HttpResult } from '../app/ports/http';
 import { newId } from '../app/ids';
 import { ACK_TIMEOUT_MS } from '../app/params';
-import { admitContextKey } from './closedValues';
+import { admitContextKey, admitTimeZone } from './closedValues';
 import { tapsToWire } from '../state/v3/plate';
 import { artUrlOf } from './playlistReady';
 
@@ -42,7 +42,7 @@ export async function sendAcked<E extends keyof ClientAcksV3>(
 }
 
 export type SetSourceWire = { kind: 'next' } | { kind: 'repeat'; momentId: string };
-export type StartArgs = { source: SetSourceWire; planVersion: number; taps: readonly Tap[]; contextKey: ContextKey | null; lang: Lang };
+export type StartArgs = { source: SetSourceWire; planVersion: number; taps: readonly Tap[]; contextKey: ContextKey | null; lang: Lang; /** The phone's IANA zone now (D-01). */ tz?: string | null };
 
 /** S-02 as the phone uses it: only a v3 set (with setId and plan) counts as ready. */
 /** `art` (BE-717): the track's cover, one https://i.scdn.co URL string, or null; absent from an older server's payload. */
@@ -101,7 +101,8 @@ export class SetClient {
   /** `reqId` lets the caller bind the build to its state before the server's progress events can arrive. */
   async start(a: StartArgs & { reqId?: number }): Promise<{ reqId: number; ack: Acked<'set_start'> }> {
     const reqId = a.reqId ?? this.newReqId();
-    const base = { v: 3 as const, reqId, contextKey: admitContextKey(a.contextKey), lang: a.lang };
+    const tz = admitTimeZone(a.tz);
+    const base = { v: 3 as const, reqId, contextKey: admitContextKey(a.contextKey), lang: a.lang, ...(tz ? { tz } : {}) };
     const payload: ClientToServerV3['set_start'] = a.source.kind === 'next'
       ? { ...base, from: { kind: 'next', planVersion: a.planVersion }, taps: tapsToWire(a.taps) }
       : { ...base, from: { kind: 'repeat', momentId: a.source.momentId }, ...(a.taps.length ? { taps: tapsToWire(a.taps) } : {}) };
@@ -116,12 +117,13 @@ export class SetClient {
     return sendAcked(this.socket, 'set_boundary', { v: 3, setId, toIndex, cause }, this.timeoutMs);
   }
 
-  steer(setId: string, dir: -1 | 1, msToTrackEnd: number) {
-    return sendAcked(this.socket, 'steer_set', { v: 3, setId, dir: dir < 0 ? 'softer' : 'livelier', reqId: newId(), msToTrackEnd }, this.timeoutMs);
+  /** `reqId`: the one of the same press sent before and never answered (MB-706). */
+  steer(setId: string, dir: -1 | 1, msToTrackEnd: number, reqId: string = newId()) {
+    return sendAcked(this.socket, 'steer_set', { v: 3, setId, dir: dir < 0 ? 'softer' : 'livelier', reqId, msToTrackEnd }, this.timeoutMs);
   }
 
-  end(setId: string, reason: SetEndReasonPhone) {
-    return sendAcked(this.socket, 'set_end', { v: 3, setId, reason }, this.timeoutMs);
+  end(setId: string, reason: SetEndReasonPhone, at?: string) {
+    return sendAcked(this.socket, 'set_end', { v: 3, setId, reason, ...(at ? { at } : {}) }, this.timeoutMs);
   }
 
   playback(setId: string, state: Playback, at: string) {

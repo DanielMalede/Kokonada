@@ -9,20 +9,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { Glyph, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
+import { Glyph, LateFade, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { EmailMode, EmailResult } from '../../../state/v3/accountSlice';
 import { QuietButton } from '../../../design/pg/components/Buttons';
+import { codeDigits, CODE_LENGTH } from './codeDigits';
 import { BackBar, BusyCta, EntryField, EntryFrame, GlassNote, LINK_CENTER, LINK_START, ScreenColumn } from '../../P12/v3/entryKit';
 
 type Step = 'form' | 'code' | 'newpw';
+/** What the form's own check found wrong, all at once (prototype :743-:747 FB); `at` is a fresh object per press so the cursor comes back. */
+type FormBad = { mail: boolean; pw: boolean; at: object };
+const NO_BAD: FormBad = { mail: false, pw: false, at: {} };
 type Err = { key: StrKey; vars?: Record<string, string | number> } | null;
 
 const MAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const RESEND_WAIT_S = 30;
+const MIN_PW = 10;
+const FORM_COLUMN = { gap: space.s12 } as const;
 /** The errors that belong to one field and read as its hint (prototype: FB.email, FB.pw), not as a note above the form. */
 const MAIL_KEYS: StrKey[] = ['e.err.mail'];
 const PW_KEYS: StrKey[] = ['e.err.short', 'e.err.weak'];
@@ -57,6 +63,7 @@ export function EmailScreen() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Err>(null);
+  const [bad, setBad] = useState<FormBad>(NO_BAD);
   const [unverified, setUnverified] = useState(false);
   const [wait, setWait] = useState(0);
   const alive = useRef(true);
@@ -74,23 +81,25 @@ export function EmailScreen() {
     const left = Number(e.vars?.left ?? 0);
     return tr('e.code.wrong', { tries: left === 1 ? tr('e.code.left1') : tr('e.code.leftN', { n: left }) });
   };
-  const toMode = (m: EmailMode) => { a.emailForget(); setMode(m); setStep('form'); setErr(null); setCode(''); setUnverified(false); };
+  const toMode = (m: EmailMode) => { a.emailForget(); setMode(m); setStep('form'); setErr(null); setBad(NO_BAD); setCode(''); setUnverified(false); };
   const lockedCode = err?.key === 'e.code.locked' || err?.key === 'e.code.expired' || err?.key === 'e.code.stale';
   const finish = (r: EmailResult, where: 'form' | 'code') => { if (!r.ok) setErr(errOf(r, where)); };
   const withBusy = async (fn: () => Promise<void>) => {
     if (busy) return;
-    setBusy(true); setErr(null);
+    setBusy(true); setErr(null); setBad(NO_BAD);
     try { await fn(); } finally { if (alive.current) setBusy(false); }
   };
 
   const submitForm = () => withBusy(async () => {
-    if (!MAIL.test(email.trim())) { setErr({ key: 'e.err.mail' }); return; }
+    // Every wrong field is told at once; the cursor goes to the first (prototype :747).
+    const mailWrong = !MAIL.test(email.trim());
+    const pwWrong = mode === 'signup' && pw.length < MIN_PW;
+    if (mailWrong || pwWrong) { setBad({ mail: mailWrong, pw: pwWrong, at: {} }); return; }
     if (mode === 'login') {
       const r = await a.emailLogin(email.trim(), pw);
       if (!r.ok && r.code === 'UNVERIFIED') { setUnverified(true); setStep('code'); setWait(RESEND_WAIT_S); return; }
       finish(r, 'form');
     } else if (mode === 'signup') {
-      if (pw.length < 10) { setErr({ key: 'e.err.short' }); return; }
       const r = await a.emailSignup(email.trim(), pw);
       if (r.ok) { setStep('code'); setWait(RESEND_WAIT_S); } else finish(r, 'form');
     } else {
@@ -105,9 +114,9 @@ export function EmailScreen() {
   });
 
   const onCode = (v: string) => {
-    const digits = v.replace(/\D/g, '').slice(0, 6);
+    const digits = codeDigits(v);
     setCode(digits);
-    if (digits.length === 6 && !lockedCode) void submitCode(digits);
+    if (digits.length === CODE_LENGTH && !lockedCode) void submitCode(digits);
   };
 
   const resend = () => withBusy(async () => {
@@ -116,7 +125,7 @@ export function EmailScreen() {
   });
 
   const savePw = () => withBusy(async () => {
-    if (newPw.length < 10) { setErr({ key: 'e.err.short' }); return; }
+    if (newPw.length < MIN_PW) { setErr({ key: 'e.err.short' }); return; }
     const r = await a.resetConfirm(newPw);
     if (r.ok) { setNewPw(''); setPw(''); setMode('login'); setStep('form'); } else finish(r, 'form');
   });
@@ -133,11 +142,17 @@ export function EmailScreen() {
   );
 
   // One error, one place: a field's own refusal is its hint; everything else is a glass note above the form.
-  const mailBad = !!err && MAIL_KEYS.includes(err.key);
-  const pwBad = !!err && PW_KEYS.includes(err.key);
+  const serverMail = !!err && MAIL_KEYS.includes(err.key);
+  const serverPw = !!err && PW_KEYS.includes(err.key);
+  const mailBad = bad.mail || serverMail;
+  const pwBad = bad.pw || serverPw;
   const codeBad = err?.key === 'e.code.wrong';
   // The cursor goes to the field that was refused, once the call is over and it can be typed in (prototype :747, :755).
-  const answer = (bad: boolean) => (bad && !busy ? err : null);
+  const answer = (on: boolean) => (on && !busy ? err : null);
+  const mailFocus = bad.mail && !busy ? bad.at : answer(serverMail);
+  const pwFocus = bad.pw && !bad.mail && !busy ? bad.at : answer(serverPw);
+  const mailHint = bad.mail ? tr('e.err.mail') : serverMail && err ? text(err) : undefined;
+  const pwHintBad = bad.pw ? tr('e.err.short') : serverPw && err ? text(err) : undefined;
   const note = err && !mailBad && !pwBad ? <GlassNote role="alert" testID="email-error" text={text(err)} /> : null;
   const retry = err?.key === 'e.err.server';
   const cta = (label: StrKey, busyLabel: StrKey, onPress: () => void) => (busy
@@ -149,6 +164,8 @@ export function EmailScreen() {
   return (
     <EntryFrame testID="email">
       <ScreenColumn>
+        {/* .efade>*: the content is held 450 ms and fades in over 350 (:102); a step or a mode of the form begins it again. */}
+        <LateFade key={`${mode}-${step}`} style={FORM_COLUMN}>
         <BackBar label={tr('common.back')} onPress={() => { if (step === 'code') { a.emailForget(); setStep('form'); setCode(''); setErr(null); } else a.emailBack(); }} />
         <Txt v="voiceM" style={{ marginTop: space.s20 }} testID="email-title">{tr(title)}</Txt>
 
@@ -158,11 +175,11 @@ export function EmailScreen() {
             {mode === 'signup' ? body('e.signup.sub') : null}
             {mode === 'reset' ? body('e.reset.sub') : null}
             {note}
-            <EntryField label={tr('e.email')} value={email} onChangeText={setEmail} keyboard="email-address" editable={!entry.lockEmail} testID="email-field"
-              focusFor={answer(mailBad)} error={mailBad} hint={mailBad && err ? text(err) : undefined} />
+            <EntryField label={tr('e.email')} value={email} onChangeText={setEmail} keyboard="email-address" editable={!entry.lockEmail} testID="email-field" autofill="email"
+              focusFor={mailFocus} error={mailBad} hint={mailHint} />
             {mode !== 'reset' ? (
-              <EntryField label={tr('e.password')} value={pw} onChangeText={setPw} secure={!show} testID="pw-field" trailing={eye}
-                focusFor={answer(pwBad)} error={pwBad} hint={pwBad && err ? text(err) : mode === 'signup' ? tr('e.pw.hint') : undefined} />
+              <EntryField label={tr('e.password')} value={pw} onChangeText={setPw} secure={!show} testID="pw-field" autofill={mode === 'signup' ? 'new-password' : 'current-password'} trailing={eye}
+                focusFor={pwFocus} error={pwBad} hint={pwHintBad ?? (mode === 'signup' ? tr('e.pw.hint') : undefined)} />
             ) : null}
             {mode === 'login' ? <QuietButton underline testID="forgot" label={tr('e.forgot')} onPress={() => toMode('reset')} style={LINK_START} /> : null}
             {mode === 'signup' ? <Txt v="caption" tone={2}>{tr('e.signup.note')}</Txt> : null}
@@ -195,12 +212,13 @@ export function EmailScreen() {
         {step === 'newpw' ? (
           <>
             {note}
-            <EntryField label={tr('e.newpw.title')} value={newPw} onChangeText={setNewPw} secure={!show} testID="newpw-field" trailing={eye}
+            <EntryField label={tr('e.newpw.title')} value={newPw} onChangeText={setNewPw} secure={!show} testID="newpw-field" autofill="new-password" trailing={eye}
               focusFor={answer(pwBad)} error={pwBad} hint={pwBad && err ? text(err) : tr('e.pw.hint')} />
             {body('e.newpw.sub')}
             {cta('e.newpw.save', 'e.newpw.busy', () => { void savePw(); })}
           </>
         ) : null}
+        </LateFade>
       </ScreenColumn>
     </EntryFrame>
   );

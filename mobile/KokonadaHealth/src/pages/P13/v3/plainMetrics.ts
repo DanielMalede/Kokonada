@@ -38,3 +38,16 @@ export const PLAIN = {
 export function blockTop(height: number): number {
   return Math.round((PLAIN.top * height) / PLAIN.baseHeight);
 }
+
+/**
+ * Where the block stands: its window height for the top, and its bottom margin. Inside the surface (a surface frame is
+ * given) the block is laid out in the surface's own frame, which on an edge-to-edge Android runs under the navigation bar, so
+ * the margin is the prototype's 48 plus the bar's inset (SystemInsets.bottom). With no surface (the crash screen, which is
+ * drawn when the app itself failed, or any missing provider) it is the window and the prototype's 48 alone: the screen still
+ * draws, with nothing else loaded. A frame, an inset or a window that is not a finite positive number is ignored.
+ */
+export function plainBox(win: { height: number }, surface: { height: number } | null, bottomInset: number | null): { height: number; bottom: number } {
+  const good = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
+  if (surface && good(surface.height)) return { height: surface.height, bottom: PLAIN.bottom + (good(bottomInset) ? bottomInset : 0) };
+  return { height: win.height, bottom: PLAIN.bottom };
+}

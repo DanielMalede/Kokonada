@@ -28,6 +28,17 @@ async function defaultResolveProvider(userId) {
 const SERVER_ERROR = Object.freeze({ ok: false, code: 'SERVER_ERROR' });
 const RATE_LIMITED = Object.freeze({ ok: false, code: 'RATE_LIMITED' });
 
+// RA-211: the set_starts this process took, by user and reqId, for as long as their acks are replayed. A repeat whose
+// first is not here was taken by a process that has gone (a phone holds one socket): its build died with it.
+const startsHere = new Map(); // key -> expiry
+function noteStart(key) {
+  const now = Date.now();
+  for (const [k, exp] of startsHere) if (exp <= now) startsHere.delete(k);
+  const known = startsHere.has(key);
+  startsHere.set(key, now + P.PENDING_SET_TTL_S * 1000);
+  return known;
+}
+
 // One acked door: the handler's answer, or SERVER_ERROR. An event sent without an ack function is dropped: the
 // contract makes every one of these requests acked, and a reply nobody can read is work nobody asked for. A request
 // past the socket's or the user's token bucket is refused before any work (SEC-379-4). Bound to one socket's gate,
@@ -52,13 +63,25 @@ function registerSet(socket, deps = {}) {
   const acked = ackedBy(gate);
 
   socket.on('set_start', acked('set_start', async (payload) => {
+    const key = `${userId()}:${payload?.reqId}`;
+    const known = noteStart(key);
     const res = await engine.start({ userId: userId(), payload, deps: { resolveProvider } });
-    if (!res || !res.ok) return res;
-    if (res.duplicate) return { ok: true, setId: res.setId, duplicate: true };
+    if (!res || !res.ok) {
+      if (!known) startsHere.delete(key);
+      return res;
+    }
+    // A set already built (its tracks are held), playing or gone is never built again.
+    if (res.duplicate) {
+      const pending = await engine.pendingOf(userId(), res.setId);
+      // BE-807: built and not playing yet: its playlist_ready may have reached nobody, so it is sent again, after the ack.
+      const ready = engine.readyOf(pending, res.setId, payload.reqId);
+      if (ready) setImmediate(() => socket.emit('playlist_ready', ready));
+      if (known || pending?.tracks !== null) return { ok: true, setId: res.setId, duplicate: true };
+    }
     // The build reports on the v2 events under reqId; the ack does not wait for it.
     biometric.startSetGeneration(socket, { setId: res.setId, reqId: payload.reqId })
       .catch((err) => captureException(err, { scope: 'set.generate' }));
-    return { ok: true, setId: res.setId };
+    return { ok: true, setId: res.setId, ...(res.duplicate ? { duplicate: true } : {}) };
   }));
 
   socket.on('set_playing', acked('set_playing', (payload) => engine.playing({ userId: userId(), payload })));

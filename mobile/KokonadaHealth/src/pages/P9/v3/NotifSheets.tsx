@@ -5,16 +5,20 @@ import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { radius, rgba, spacing, stroke } from '../../../app/theme/pebble';
+import { useOnce } from './useOnce';
 
 export function NtfAskSheet() {
   const tr = useT();
   const a = useActions();
   const after = useApp((s) => (s.sheet?.kind === 'ntfask' ? s.sheet.after : 'none'));
+  // One question to Android at a time (UI-986): a second "continue" asked again while its dialog was up, and the answer to
+  // the second could tell "denied" over the first.
+  const once = useOnce();
   return (
     <Sheet onClose={() => a.ntfNo()} testID="ntfask-sheet">
       <Txt v="voiceS">{tr('ntfask.title')}</Txt>
       <Txt v="body" tone={2}>{tr(after === 'bg' ? 'ntfask.bg' : 'ntfask.body')}</Txt>
-      <PrimaryButton label={tr('common.continue')} onPress={() => { void a.ntfGo(); }} />
+      <PrimaryButton label={tr('common.continue')} busy={once.busy} onPress={() => { void once.run(() => a.ntfGo()); }} />
       <QuietButton label={tr('ntfask.notNow')} onPress={() => a.ntfNo()} />
     </Sheet>
   );
@@ -24,14 +28,15 @@ export function NtfSysSheet() {
   const tr = useT();
   const a = useActions();
   const { c } = useUi();
+  const once = useOnce();
   return (
-    <Sheet onClose={() => { void a.ntfAnswer('deny'); }} testID="ntfsys-sheet">
+    <Sheet onClose={() => a.ntfNo()} testID="ntfsys-sheet">
       <Txt v="caption" tone={3}>{tr('ntfsys.note')}</Txt>
       <View style={{ gap: spacing.sheet.gap, padding: spacing.dialog.gap, borderRadius: radius.note, borderWidth: stroke.hairline, borderColor: rgba(c.hairline) }}>
         <Txt v="voiceS">{tr('ntfsys.title')}</Txt>
         <View style={{ flexDirection: 'row', gap: spacing.dialog.gap }}>
-          <GlassButton label={tr('ntfsys.deny')} onPress={() => { void a.ntfAnswer('deny'); }} style={{ flex: 1 }} />
-          <GlassButton label={tr('ntfsys.allow')} onPress={() => { void a.ntfAnswer('allow'); }} style={{ flex: 1 }} />
+          <GlassButton label={tr('ntfsys.deny')} disabled={once.busy} onPress={() => { void once.run(() => a.ntfAnswer('deny')); }} style={{ flex: 1 }} />
+          <GlassButton label={tr('ntfsys.allow')} disabled={once.busy} onPress={() => { void once.run(() => a.ntfAnswer('allow')); }} style={{ flex: 1 }} />
         </View>
       </View>
     </Sheet>
@@ -42,7 +47,7 @@ export function BgIntroSheet() {
   const tr = useT();
   const a = useActions();
   return (
-    <Sheet onClose={() => a.closeSheet()} testID="bgintro-sheet">
+    <Sheet onClose={() => { void a.bgNo(); }} testID="bgintro-sheet">
       <Txt v="voiceS">{tr('bgi.title')}</Txt>
       <Txt v="body" tone={2}>{tr('bgi.body1')}</Txt>
       <Txt v="body" tone={2}>{tr('bgi.body2')}</Txt>

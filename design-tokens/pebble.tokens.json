@@ -3832,6 +3832,160 @@
               "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
             }
           }
+        },
+        "notif": {
+          "$type": "array",
+          "$value": [
+            195,
+            440,
+            0,
+            0.7
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "hcEntry": {
+          "$type": "array",
+          "$value": [
+            195,
+            170,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:900 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "remote": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:941 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "termsNo": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:941 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "crash": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:900 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "update": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:900 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "down": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:900 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
         }
       }
     },

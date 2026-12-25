@@ -45,7 +45,7 @@ class ShareModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     } else {
       val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.share", files.write(png))
       UiThreadUtil.runOnUiThread {
-        val opened = ShareSheet.open(ctx.currentActivity, uri, MIME, title)
+        val opened = ShareSheet.open(ctx.currentActivity, listOf(uri), MIME, title)
         if (!opened) work(promise) { files.wipe(); promise.resolve("failed") } else promise.resolve("ok")
       }
     }
@@ -55,7 +55,7 @@ class ShareModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
   @ReactMethod
   fun clearShared(promise: Promise) = work(promise) {
     files.wipe()
-    ExportFiles(ctx.cacheDir).wipe()
+    ExportFiles(ctx.noBackupFilesDir, ctx.cacheDir).wipe()
     promise.resolve(null)
   }
 

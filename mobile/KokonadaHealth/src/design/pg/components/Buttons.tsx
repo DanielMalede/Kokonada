@@ -46,7 +46,8 @@ function usePrimarySlot(): boolean {
 type ButtonBase = { label: string; onPress: () => void; testID?: string; accessibilityHint?: string; /** Read instead of the label. */ accessibilityLabel?: string };
 
 export type PrimaryButtonProps = ButtonBase & {
-  /** The text while the action is under way: "text with an ellipsis, no spinner". Default: the label and an ellipsis. */
+  /** The text while the action is under way: "text with an ellipsis, no spinner". Default: the label and an ellipsis. The button is
+   *  then plain glass (.cta.gs.t2 :484): the ivory says "press here", and there is nothing to press. */
   busyLabel?: string;
   busy?: boolean;
   disabled?: boolean;
@@ -60,7 +61,7 @@ export function PrimaryButton({ label, onPress, busy = false, busyLabel, disable
   const { t } = env;
   const p = t.primary;
   const shown = busy ? (busyLabel ?? `${label}\u2026`) : label;
-  const look = disabled
+  const look = busy ? null : disabled
     ? { backgroundColor: rgbaString(p.disabled.fill), borderColor: rgbaString(p.disabled.border), borderStyle: 'dashed' as const, borderWidth: BORDER_DP }
     : { backgroundColor: rgbaString(p.fill), ...shadowOf(p.shadow) };
   const pill = size === 'pill';
@@ -73,10 +74,15 @@ export function PrimaryButton({ label, onPress, busy = false, busyLabel, disable
       accessibilityHint={accessibilityHint}
       accessibilityState={{ busy, disabled }}
       disabled={disabled}
+      scaleOnPress={!busy}
+      glassRadius={busy ? PILL : undefined}
+      visualTestID={`${testID}.visual`}
       style={pill ? null : styles.primaryHit}
       visualStyle={[pill ? [styles.secondary, styles.round] : styles.primary, look]}
     >
-      <PGText step={pill ? 'label' : 'body'} weight={WEIGHT_STRONG} color={rgbaString(disabled ? p.disabled.text : p.text)}>{shown}</PGText>
+      {busy
+        ? <PGText step={pill ? 'label' : 'body'} tone={2} weight={WEIGHT_MEDIUM} style={styles.centred}>{shown}</PGText>
+        : <PGText step={pill ? 'label' : 'body'} weight={WEIGHT_STRONG} color={rgbaString(disabled ? p.disabled.text : p.text)}>{shown}</PGText>}
     </Pressable48>
   );
 }

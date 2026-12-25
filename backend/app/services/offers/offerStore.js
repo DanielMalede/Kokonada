@@ -7,7 +7,7 @@
 //   offer:user:<userId>         the user's live setId (addendum: hr_sample carries   same TTL
 //                               no setId)
 //   offer:hr:<userId>:<setId>   the latest live sample's source, time, settled flag  the source's freshness
-//                               and body word (addendum, for the cross-instance gate  window: it expires stale
+//                               and its two words (addendum, for the cross-instance gate  window: it expires stale
 //                               of an HTTP answer, "match my body now" and H-26)
 //   offer:lock:<userId>:<setId> the per-set update lock                               LOCK_MS
 //
@@ -26,7 +26,7 @@
 // `scrubUser(userId)` (BE-567, owner ruling 2026-12-22) is the health-consent withdrawal's erasure: every set state
 // of the user loses what the heart rate produced (HR_DERIVED below: the counter, the declined directions, the
 // shown / answered / closed offer ids, the body-match results that hold the body word, the start-offer flag, the
-// pending offer and the steer mark) and every live sample key goes. The rest of the set state stays, so the set
+// pending offer, the steer mark, the sources noted and the strap's warm-up) and every live sample key goes. The rest of the set state stays, so the set
 // keeps playing and a late answer is still refused CONSENT_WITHDRAWN; so does the user's live-set pointer (a set
 // id). Each set is rewritten under its own lock. Returns the count of keys it rewrote or deleted.
 //
@@ -40,7 +40,7 @@ const LOCK_WAIT_MS = 2500;
 const LOCK_RETRY_MS = 15;
 
 // What a stored live sample may hold: never `bpm`, never a reference rate.
-const SAMPLE_FIELDS = Object.freeze(['source', 'sampleAt', 'settled', 'bodyState']);
+const SAMPLE_FIELDS = Object.freeze(['source', 'sampleAt', 'settled', 'bodyState', 'baselineCompare']);
 const OFFER_KEY_KINDS = Object.freeze(['set', 'hr', 'lock']);
 
 // What scrubUser resets in a set state: every field the heart rate (an offer, its answer, a body match) wrote.
@@ -55,6 +55,8 @@ const HR_DERIVED = Object.freeze({
   closed: {},
   matches: {},
   startOffered: false,
+  hrSources: [],
+  strap: null,
 });
 const scrubbed = (st) => ({ ...st, ...JSON.parse(JSON.stringify(HR_DERIVED)) });
 
@@ -184,6 +186,14 @@ function createMemoryStore({ now = Date.now } = {}) {
         });
       }
       return touched;
+    },
+    /** RA-308: every playing set state here with the seconds it still has (index.js carries them to Redis). */
+    playing() {
+      return [...data.keys()].filter((k) => k.startsWith('offer:set:')).flatMap((k) => {
+        const st = read(k);
+        if (!st || st.status !== 'playing') return [];
+        return [{ st, ttlSec: Math.max(1, Math.ceil((data.get(k).exp - now()) / 1000)) }];
+      });
     },
     /** Test seam: the names of every live key (never a value). */
     keys() { return [...data.keys()].filter((k) => read(k) !== null); },

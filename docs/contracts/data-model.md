@@ -34,7 +34,7 @@ Lifetime: until the user deletes it, or the account is deleted. **No TTL.** (ADR
 | `kind` | String | closed: `set` \| `note` | T4 |
 | `clientId` | String | UUID v4 from the phone; idempotency key for `POST /api/moments` (H-04); unique per user | T4 |
 | `createdAt` | Date | set: the server time of `set_playing` (S-03); note: the phone's `clientAt`, clamped to ±24 h of server time | |
-| `endedAt` | Date \| null | written by `set_end` (S-07) or a server-side end | |
+| `endedAt` | Date \| null | written by `set_end` (S-07: its `at` when the server takes it, else the server time) or a server-side end | |
 | `status` | String | closed: `playing` \| `ended` | |
 | `taps` | encryptedString (JSON `[{x,y}]`, 1–3, each in [-1,1]) | the user's own taps; AAD-bound as in ADR-0005 | T4, T7 |
 | `contextKey` | String \| null | closed `contextKey` | T4 |
@@ -48,6 +48,7 @@ Lifetime: until the user deletes it, or the account is deleted. **No TTL.** (ADR
 | `offers.declinedDirs` | [String] ≤ 2 | closed `offerDir` | T4 |
 | `offers.lastShownAtTrack` | Number \| null | for the minimum gap (P-02) | |
 | `provider` | String \| null | `spotify` \| null | |
+| `tz` | encryptedString \| null | the IANA zone name the phone was in when the moment was made (`Asia/Jerusalem`), sent on `set_start` (S-01) or H-04; nothing finer than the zone. A value that is not a known zone is stored as null and never blocks a set. Lives and dies with the moment | T4, T7 |
 
 Not a field, by construction: the journal words ("במילים שלך") — they never reach the server (DEC-215); any
 heart-rate value; any skip; any track identity (that is D-04).
@@ -89,12 +90,22 @@ One row of "מה השתנה בדרך", tagged by source so a withdrawal filters 
 | `userId` | ObjectId | required | |
 | `momentId` | ObjectId | required | |
 | `src` | String | closed: `user` \| `hr` | T4 |
-| `kind` | String | `src:'user'` ⇒ `steer` only. `src:'hr'` ⇒ one of `offer_accepted`, `offer_declined`, `offer_unanswered`, `start_offer_accepted`, `start_offer_declined`, `source_lost`, `body_state` | T4 |
+| `kind` | String | `src:'user'` ⇒ `steer` only. `src:'hr'` ⇒ one of `offer_accepted`, `offer_declined`, `offer_unanswered`, `start_offer_accepted`, `start_offer_declined`, `source_lost`, `strap_settled`, `body_state`, `hr_live` | T4 |
 | `d` | Number \| null | -1 (softer) \| +1 (livelier) for `steer` and `offer_*`; null otherwise | |
 | `bodyState` | String \| null | closed `bodyState`; only on `kind:'body_state'` (the pebble's word at set start) | T4 |
+| `source` | encryptedString \| null | closed `hrSource`; required on `kind:'hr_live'`, refused on every other kind | T4, T7 |
 | `at` | Date | server time | |
 | `atTrack` | Number | index of the track the change applies from | |
 | `expiresAt` | Date \| absent | `src:'hr'`: `at + HR_ROW_RETENTION_DAYS` (P-16, 30 days); `src:'user'`: absent (lives as long as the moment) | T5 |
+
+Two kinds say where the heart rate of a set came from (MB-603, UI-883, UI-884):
+- `hr_live`: the first live sample of a playing set from each source, with its `source`. One row per source and set.
+  It is the only record behind `hrSource` and `hrUsed` (H-05, H-06), and never appears in a trail or in H-03's `shifts`.
+- `strap_settled`: the strap passed its warm-up during the set (kind and time only; once per set; only while offers
+  are on). A strap already settled at its first sample of the set writes none.
+
+Both are `src:'hr'`, so the 30 days, a withdrawal, a deleted moment and a deleted account erase them like every other
+heart-rate row. The set's live state (D-07) remembers which were written; a withdrawal's scrub resets that too.
 
 The schema validator refuses a `src:'user'` row whose `kind` is not `steer`, and any `src:'hr'` row while the
 user has no current grant (re-read at write, as BE-016's R-A does today).
@@ -182,10 +193,10 @@ withdrawal reaches every instance (closes the BE-260 class).
 
 | Key | Owner | Value | TTL |
 |---|---|---|---|
-| `set:pending:<setId>` | track 3 | `{ userId, reqId, plan: PlanSnapshot }` between `set_start` and `set_playing` | P-29 (15 min) |
-| `set:live:<setId>` | track 3 | `{ userId, status, trackIndex, lineShift, pendingShifts[] , playback }` | `setLenMin + 2 h` |
-| `offer:set:<setId>` | track 4 | `{ pending: { offerId, kind, dir, isLast, issuedAtTrack } \| null, shownCount, declinedDirs, lastShownAtTrack, answers: { <offerId>: accept } }` | `setLenMin + 2 h` |
-| `idem:<userId>:<key>` | each writer | the first response, replayed | 24 h |
+| `set:pending:<userId>:<setId>` | track 3 | `{ userId, reqId, plan: PlanSnapshot, tracks, ready? }` between `set_start` and `set_playing` (`ready`: the rest of the built `playlist_ready`, for a repeat of the `set_start`, BE-807; never aims a reading had a part in) | P-29 (15 min) |
+| `set:live:<userId>:<setId>` | track 3 | `{ userId, status, trackIndex, lineShift, pendingShifts[], hrOfferIds[], playback, boundaryAt }` (`hrOfferIds`: the heart-rate changes already applied, so none applies twice; a withdrawal erases them with the shifts, BE-806) | `setLenMin + 2 h` |
+| `offer:set:<userId>:<setId>` | track 4 | `{ pending: { offerId, kind, dir, isLast, issuedAtTrack } \| null, shownCount, declinedDirs, lastShownAtTrack, answers: { <offerId>: { accept, appliesFrom, owed?, moved? } } }` (`owed`: an accepted change not yet applied, RA-305) | `setLenMin + 2 h` |
+| `idem:<userId>:<event>:<key>` | each writer | the first response, replayed | 24 h |
 | channel `kokonada:consent` | track 4 | pub/sub: `{ userId, grantId, at }` on withdrawal | — |
 | channel `kokonada:auth` | track 6 | pub/sub: `{ userId, authEpoch, reason }` | — |
 

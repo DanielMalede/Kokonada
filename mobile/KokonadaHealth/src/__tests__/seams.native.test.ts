@@ -1,4 +1,4 @@
-// Seam SM-6 — the src/native facades (docs/contracts/native.md N-01…N-05). No native code exists yet, so every
+// Seam SM-6 — the src/native facades (docs/contracts/native.md N-01…N-05, N-12). No native code exists yet, so every
 // facade is its JS fallback: isSupported() is false, and every call resolves to a "not available" result and
 // never throws. Track 2 imports only from src/native/index.ts. The type assertions are checked by tsc.
 
@@ -14,8 +14,8 @@ const TEXTS: NotifTexts = {
 };
 
 describe('SM-6 src/native index', () => {
-  it('exports exactly the five facades', () => {
-    expect(Object.keys(Native).sort()).toEqual(['AppLock', 'Background', 'Outbox', 'Secure', 'Strap']);
+  it('exports exactly the six facades', () => {
+    expect(Object.keys(Native).sort()).toEqual(['AppLock', 'Background', 'Outbox', 'Secure', 'Signals', 'Strap']);
   });
 
   it.each([['Background', Background], ['Outbox', Outbox], ['Secure', Secure], ['AppLock', AppLock], ['Strap', Strap]])(
@@ -121,6 +121,6 @@ describe('N-05 Strap fallback', () => {
   it('associate cancels, there are no associations, disassociate resolves', async () => {
     await expect(Strap.associate()).resolves.toEqual({ cancelled: true });
     await expect(Strap.associations()).resolves.toEqual([]);
-    await expect(Strap.disassociate(7)).resolves.toBeUndefined();
+    await expect(Strap.disassociate(7)).resolves.toBe(false);
   });
 });

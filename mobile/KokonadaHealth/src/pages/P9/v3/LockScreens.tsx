@@ -12,6 +12,7 @@ import { PebbleSpace } from '../../../app/ui/Pebble';
 import { PGText } from '../../../design/pg/components/PGText';
 import { Card, CardTitle, PageScroll, Para } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
+import { useOnce } from './useOnce';
 
 export function LockPreviewScreen() {
   const tr = useT();
@@ -42,12 +43,13 @@ export function AppLockScreen() {
   const tr = useT();
   const a = useActions();
   const playing = useApp((s) => s.set.phase === 'playing');
+  const once = useOnce();
   const open = async () => {
-    const r = await a.confirmDevice('unlock');
+    const r = await once.run(() => a.confirmDevice('unlock').catch(() => 'error' as const));
     if (r === 'error') a.openSheet({ kind: 'bio', for: 'unlock' });
   };
   return (
-    <PageScroll testID="applock" top={0} footer={<PrimaryButton label={tr('applock.open')} onPress={() => { void open(); }} />}>
+    <PageScroll testID="applock" top={0} footer={<PrimaryButton label={tr('applock.open')} busy={once.busy} onPress={() => { void open(); }} />}>
       <PebbleSpace />
       <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr('applock.title')}</PGText>
       <Para style={{ textAlign: 'center' }}>{tr('applock.sub')}{playing ? ` ${tr('applock.music')}` : ''}</Para>

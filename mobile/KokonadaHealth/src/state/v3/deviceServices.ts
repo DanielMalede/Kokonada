@@ -74,7 +74,8 @@ export interface DeviceServices {
     needsLocation(): Promise<boolean>;
     requestLocation(): Promise<boolean>;
     associate(decision?: 'pick' | 'cancel'): Promise<StrapResult>;
-    forget(): Promise<void>;
+    /** False when Android kept the pairing: the strap is still this phone's. */
+    forget(): Promise<boolean>;
     /** Paired, but Android's "nearby devices" permission is off, so no reading can come. Absent: not known. */
     blocked?(): Promise<boolean>;
   };

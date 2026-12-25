@@ -28,7 +28,8 @@ export type DeviceDeps = {
     supported(): boolean;
     associate(): Promise<{ name: string } | { cancelled: true }>;
     current(): Promise<{ name: string } | null>;
-    forget(): Promise<void>;
+    /** True only when every pairing ended (RA-B17). */
+    forget(): Promise<boolean>;
     /** The Bluetooth permissions are granted (checked, never asked for here). Absent: not known. */
     nearby?(): Promise<boolean>;
   };
@@ -58,6 +59,11 @@ export type DeviceDeps = {
   onActive?(cb: () => void): () => void;
   /** SEC-378-17: the account these services belong to (its Health Connect read switch is the one a disconnect turns off). */
   account?(): string | null;
+  /**
+   * SP-8: the account GET /me named (getCurrentUserId). An old v1 session pair carries no uid, so `account` answers
+   * null for it; the switch is then written under this identity, which is the one the health-read gate reads.
+   */
+  me?(): string | null;
 };
 
 const PREFS_KEY = 'pebble.prefs.v1';
@@ -110,7 +116,7 @@ function readPrefs(raw: string | undefined): Prefs {
 export function createDeviceServices(deps: DeviceDeps): DeviceServices {
   /** SEC-378-17: this account's Health Connect read switch (healthReadGate), written here and announced at once. */
   const hcReads = (on: boolean) => {
-    const uid = deps.account?.();
+    const uid = deps.account?.() || deps.me?.() || null;
     if (!uid) return;
     deps.kv.set(hcReadKey(uid), on ? '1' : '0');
     notifyHealthReadGateChanged();
@@ -206,6 +212,10 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
       },
       granted: async () => {
         if (!deps.healthConnect) return 'none';
+        // RA-A14: reads this account turned off are not a connection, whatever Android still grants: a revoke that failed
+        // leaves the grant, and one that succeeded is applied only after an app restart (SEC-378-17).
+        const uid = deps.account?.() || deps.me?.() || null;
+        if (uid && (deps.kv.get(hcReadKey(uid)) ?? '1') !== '1') return 'none';
         try { return grantOf(await deps.healthConnect.granted()); } catch { return 'none'; }
       },
       request: async () => {
@@ -230,7 +240,7 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
       // turned off first (and the readers told): no read starts from here on, whether the revoke succeeds or not.
       disconnect: async () => {
         if (!deps.healthConnect) return false;
-
+        hcReads(false);
         try { await deps.healthConnect.revokeAll(); return true; } catch { return false; }
       },
     },

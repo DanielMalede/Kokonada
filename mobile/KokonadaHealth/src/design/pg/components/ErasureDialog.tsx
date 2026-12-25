@@ -14,10 +14,9 @@ import { glassLook } from './glassStyle';
 import { DialogCard, Scrim } from './layers';
 import { BusyBar } from './Moments';
 import { sizeSp } from '../type/typeScale';
-import { CTA_DP, OFF_OPACITY, PILL, SENTENCE_LINE, TITLE_LINE, VISUAL_PAD_Y, WEIGHT_MEDIUM } from './metrics';
+import { CTA_DP, OFF_OPACITY, PILL, SENTENCE_LINE, VISUAL_PAD_Y, WEIGHT_MEDIUM } from './metrics';
 
 const AT_REST = 1;
-const TITLE_SP = sizeSp('voice.s', AT_REST);
 const SENTENCE_SP = sizeSp('label', AT_REST);
 
 /** The two buttons stand 10 apart (the prototype's grid gap). */
@@ -54,6 +53,8 @@ export type ErasureDialogProps = {
   confirmLabel: string;
   onCancel: () => void;
   onConfirm: () => void;
+  /** Android's back while it runs: the dialog stays, and the app says why (:986). */
+  onBusy?: () => void;
   status?: 'idle' | 'busy' | 'failed';
   /** The sentence shown just above the buttons when the action failed; the row stays and the confirm button offers a retry. */
   failedText?: string;
@@ -71,14 +72,14 @@ export type ErasureDialogProps = {
   ids?: Partial<typeof IDS>;
 };
 
-export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, onCancel, onConfirm, status = 'idle', failedText, cannotRestore = ERASURE_COPY.cannotRestore, busyLabel = ERASURE_COPY.busy, retryLabel = ERASURE_COPY.retry, waitText, children, layer = true, ids }: ErasureDialogProps) {
+export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, onCancel, onConfirm, onBusy, status = 'idle', failedText, cannotRestore = ERASURE_COPY.cannotRestore, busyLabel = ERASURE_COPY.busy, retryLabel = ERASURE_COPY.retry, waitText, children, layer = true, ids }: ErasureDialogProps) {
   if (!CANNOT_RESTORE.test(cannotRestore)) throw new Error('ErasureDialog needs the line "אי אפשר לשחזר"');
   const busy = status === 'busy';
   const failed = status === 'failed';
   const id = { ...IDS, root: kind && `erasure.${kind}`, ...ids };
   // On screen for as long as it is mounted: it hides what is behind it, and the back button cancels it (not while busy).
   useModalLayer(layer, 'ErasureDialog');
-  useBackToClose(true, onCancel, busy);
+  useBackToClose(true, onCancel, busy, onBusy);
 
   const waiting = busy && waitText !== undefined;
   const pair: readonly [EqualButton, EqualButton] = [
@@ -89,7 +90,7 @@ export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, o
     <View style={styles.overlay} pointerEvents="box-none" accessibilityViewIsModal testID={id.root}>
       <Scrim testID={id.scrim} onPress={() => { if (!busy) onCancel(); }} />
       <DialogCard testID={id.panel} actionsTestID="erasure.actionBar" actions={waiting ? undefined : <EqualPair testID="erasure.actions" busy={busy} buttons={pair} />}>
-        <PGText step="voice.s" testID={id.title} accessibilityRole="header" style={[styles.start, styles.title]}>{waiting ? busyLabel : title}</PGText>
+        <PGText step="voice.s" testID={id.title} accessibilityRole="header" style={styles.start}>{waiting ? busyLabel : title}</PGText>
         {waiting ? (
           <>
             <PGText step="label" tone={2} accessibilityLiveRegion="polite" style={[styles.start, styles.sentence]}>{waitText}</PGText>
@@ -146,7 +147,6 @@ function DialogButton({ id, label, onPress, disabled, busy = false, stack, onWra
 const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
   start: { textAlign: 'left' },
-  title: { lineHeight: TITLE_SP * TITLE_LINE },
   sentence: { lineHeight: SENTENCE_SP * SENTENCE_LINE },
   centred: { textAlign: 'center' },
   actions: { gap: PAIR_GAP_DP, alignItems: 'stretch' },

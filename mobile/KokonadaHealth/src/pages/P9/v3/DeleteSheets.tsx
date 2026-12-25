@@ -31,8 +31,9 @@ export function LogoutSheet() {
     <ErasureDialog
       title={tr('logout.title')} lines={lines} cannotRestore={tr('logout.cannot')}
       confirm={tr(unsent ? 'logout.goAnyway' : 'logout.go')} cancel={tr(unsent ? 'logout.stay' : 'common.cancel')}
-      busy={busy}
-      onConfirm={() => { setBusy(true); void a.signOut(); }}
+      busy={busy} onBusy={() => a.showToast('saving.wait')}
+      // UI-981: a sign-out that throws leaves the dialog closable again; on success the screen changes under it.
+      onConfirm={() => { setBusy(true); a.signOut().catch(() => setBusy(false)); }}
       onCancel={() => a.closeSheet()}
     >
       <GlassCta label={tr('logout.export')} icon={<Glyph name="download" sizeDp={18} testID="download-glyph" />} onPress={() => a.openSheet({ kind: 'exp' })} />
@@ -65,7 +66,8 @@ export function DelDialog() {
 
   const go = async () => {
     setNote(null);
-    const r = await a.deleteAccount({ password: needsPassword ? pw : undefined, reauth: googleNote ? true : undefined });
+    // UI-981: a request that throws is a failed deletion, said as one, never an unhandled rejection with nothing on screen.
+    const r: DeleteOutcome = await a.deleteAccount({ password: needsPassword ? pw : undefined, reauth: googleNote ? true : undefined }).catch(() => 'failed' as const);
     const n = DEL_NOTE[r];
     if (n) setNote(n);
   };
@@ -73,7 +75,7 @@ export function DelDialog() {
   return (
     <ErasureDialog
       title={tr('del.title')} lines={lines} cannotRestore={tr('del.cannot')}
-      confirm={tr('del.go')} cancel={tr('common.cancel')} busy={busy} busyLabel={tr('delpend.busy')} busyText={tr('del.busySub')}
+      confirm={tr('del.go')} cancel={tr('common.cancel')} busy={busy} onBusy={() => a.showToast('saving.wait')} busyLabel={tr('delpend.busy')} busyText={tr('del.busySub')}
       failed={note ? tr(note === 'del.failed' ? 'del.failedSub' : note) : undefined} retryLabel={note === 'del.failed' ? undefined : null}
       onConfirm={() => { void go(); }} onCancel={() => a.closeSheet()}
     >
@@ -98,8 +100,8 @@ export function WdHeldDelDialog() {
   return (
     <ErasureDialog
       title={tr('wdheldel.title')} lines={[tr('wdheldel.body', { del })]} cannotRestore={tr('wdheldel.cannot')}
-      confirm={tr('wdheldel.go')} cancel={tr('common.cancel')} busy={busy} failed={failed ? tr('wdheldel.failed') : undefined}
-      onConfirm={() => { setBusy(true); setFailed(false); void a.deleteHeldNow().then((r) => { setBusy(false); if (r !== 'ok') setFailed(true); }); }}
+      confirm={tr('wdheldel.go')} cancel={tr('common.cancel')} busy={busy} onBusy={() => a.showToast('saving.wait')} failed={failed ? tr('wdheldel.failed') : undefined}
+      onConfirm={() => { setBusy(true); setFailed(false); void a.deleteHeldNow().catch(() => 'failed' as const).then((r) => { setBusy(false); if (r !== 'ok') setFailed(true); }); }}
       onCancel={() => a.closeSheet()}
     />
   );

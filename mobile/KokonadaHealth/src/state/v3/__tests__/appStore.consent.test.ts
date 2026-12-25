@@ -174,10 +174,16 @@ describe('app store — consent withdrawal (DEC-214)', () => {
     await env.s().saveMoment();
     await env.s().withdrawConsent();
     env.srv.online = true;
+    env.srv.withdrawFails = { status: 503, code: 'UNAVAILABLE' }; // it was sent, and the server did not take it
     env.s().setOnline(true);
     await flush(6);
-    const order = env.srv.log.map((l) => l.event).filter((e) => e === 'POST /api/consent/withdraw' || e === 'POST /api/moments');
-    expect(order).toEqual(['POST /api/consent/withdraw', 'POST /api/moments']);
+    const order = () => env.srv.log.map((l) => l.event).filter((e) => e === 'POST /api/consent/withdraw' || e === 'POST /api/moments');
+    expect(order()).toEqual(['POST /api/consent/withdraw']);
+    expect([env.s().withdrawPending, env.s().pendingMoments.length]).toEqual(['g0', 1]);
+    env.srv.withdrawFails = null;
+    await env.s().flushPending();
+    expect(order()).toEqual(['POST /api/consent/withdraw', 'POST /api/consent/withdraw', 'POST /api/moments']);
+    expect([env.s().withdrawPending, env.s().pendingMoments.length]).toEqual([null, 0]);
   });
 });
 

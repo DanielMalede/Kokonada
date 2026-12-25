@@ -18,6 +18,8 @@ describe('without the native module', () => {
     await expect(Outbox.list()).resolves.toEqual([]);
     await expect(Outbox.takeUnreadable()).resolves.toEqual([]);
     await expect(Outbox.eraseTokenExpiry('acc-1')).resolves.toBeNull();
+    await expect(Outbox.cancel('acc-1', 'idem-1')).resolves.toBe(false);
+    await expect(Outbox.deletionConfirmed('acc-1', 'idem-1')).resolves.toBe(false);
   });
 });
 
@@ -79,6 +81,16 @@ describe('with the native module', () => {
     (mod.enqueue as jest.Mock).mockResolvedValueOnce({ queued: true });
     await expect(Outbox.enqueue(D)).resolves.toEqual({ queued: true });
     expect(mod.enqueue).toHaveBeenLastCalledWith(D); // the item goes through as given
+  });
+
+  it('cancel and deletionConfirmed: a module that rejects never says "cancelled" or "deleted"', async () => {
+    const { mod, s, broken } = fakeOutbox();
+    install('KokonadaOutbox', mod);
+    s.items.push({ kind: 'account_delete', id: 'd1', accountId: 'acc-1', state: 'queued' });
+    s.confirmed.push('acc-1 d1');
+    broken.on = true;
+    await expect(Outbox.cancel('acc-1', 'd1')).resolves.toBe(false);
+    await expect(Outbox.deletionConfirmed('acc-1', 'd1')).resolves.toBe(false);
   });
 
   it('forgetAccount answers the module\'s boolean, and false when it is missing or rejects', async () => {

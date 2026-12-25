@@ -11,6 +11,7 @@ import { Field } from '../../../app/ui/forms';
 
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
+import { useOnce } from './useOnce';
 
 const when = (iso: string | null | undefined, lang: 'he' | 'en') =>
   iso ? new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : '';
@@ -65,12 +66,15 @@ export function PwChgSheet() {
   const [showNew, setShowNew] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<StrKey | null>(null);
-  const go = async () => {
+  // One change at a time (UI-988): two taps inside a frame sent the current password twice (two wrong ones lock sooner), and
+  // a request that threw left the button busy with nothing said.
+  const once = useOnce();
+  const go = () => once.run(async () => {
     setBusy(true); setErr(null);
-    const r = await a.changePassword(cur, next);
+    const r = await a.changePassword(cur, next).catch(() => 'failed' as const);
     setBusy(false);
     setErr(r === 'wrong' ? 'pwchg.err.wrong' : r === 'short' ? 'pwchg.err.short' : r === 'weak' ? 'pwchg.err.weak' : r === 'offline' ? 'pwchg.err.offline' : r === 'locked' ? 'del.pwLocked' : r === 'failed' ? 'e.err.server' : null);
-  };
+  });
   return (
     <Sheet onClose={() => a.closeSheet()} testID="pwchg-sheet">
       <SheetHead title={tr('pwchg.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
@@ -95,19 +99,20 @@ export function EmChgSheet() {
   const [step, setStep] = useState<'form' | 'code'>('form');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<StrKey | null>(null);
-  const send = async () => {
+  const once = useOnce();
+  const send = () => once.run(async () => {
     setBusy(true); setErr(null);
-    const r = await a.requestEmailChange(cur, mail.trim());
+    const r = await a.requestEmailChange(cur, mail.trim()).catch(() => 'failed' as const);
     setBusy(false);
     if (r === 'sent') setStep('code');
     else setErr(r === 'wrong' ? 'emchg.err.pw' : r === 'mail' ? 'emchg.err.mail' : r === 'same' ? 'emchg.err.same' : r === 'offline' ? 'emchg.err.offline' : r === 'locked' ? 'del.pwLocked' : r === 'failed' ? 'e.err.server' : null);
-  };
-  const confirm = async () => {
+  });
+  const confirm = () => once.run(async () => {
     setBusy(true); setErr(null);
-    const r = await a.confirmEmailChange(code);
+    const r = await a.confirmEmailChange(code).catch(() => 'failed' as const);
     setBusy(false);
     if (r !== 'ok') setErr(r === 'offline' ? 'emchg.err.offline' : 'emchg.err.code');
-  };
+  });
   return (
     <Sheet onClose={() => a.closeSheet()} testID="emchg-sheet">
       <SheetHead title={tr('emchg.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
@@ -141,13 +146,14 @@ export function BioSheet({ reason }: { reason: 'exp' | 'unlock' | 'lockon' | 'lo
   const tr = useT();
   const a = useActions();
   const [failed, setFailed] = useState(false);
-  const retry = async () => { setFailed(false); const r = await a.confirmDevice(reason); if (r === 'error') setFailed(true); };
+  const once = useOnce();
+  const retry = () => once.run(async () => { setFailed(false); const r = await a.confirmDevice(reason).catch(() => 'error' as const); if (r === 'error') setFailed(true); });
   return (
     <Sheet onClose={() => a.closeSheet()} testID="bio-sheet">
       <Txt v="voiceS">{tr(BIO[reason])}</Txt>
       <Txt v="body" tone={2}>{tr('bio.prompt')}</Txt>
       {failed ? <Txt v="label" live testID="bio-failed">{tr('bio.failed')}</Txt> : null}
-      <PrimaryButton label={tr('bio.retry')} onPress={() => { void retry(); }} />
+      <PrimaryButton label={tr('bio.retry')} busy={once.busy} onPress={() => { void retry(); }} />
       <QuietButton label={tr('bio.cancel')} onPress={() => a.closeSheet()} />
     </Sheet>
   );

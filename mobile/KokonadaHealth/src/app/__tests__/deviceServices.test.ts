@@ -43,7 +43,7 @@ function env(over: Partial<DeviceDeps> = {}) {
       supported: () => state.strapSupported,
       associate: async () => (state.strapName ? { name: state.strapName } : { cancelled: true as const }),
       current: async () => (state.strapName ? { name: state.strapName } : null),
-      forget: async () => { state.strapName = null; },
+      forget: async () => { state.strapName = null; return true; },
     },
     notifications: { check: async () => state.notifOn, request: async () => { state.notifOn = state.notifAnswer; return state.notifOn; }, openSettings: async () => { state.settings += 1; } },
     location: { has: async () => state.locationOk, request: async () => { state.locationOk = true; return true; } },
@@ -315,11 +315,34 @@ describe('MB-480: Health Connect bound to the phone (heart rate and resting hear
       expect(healthReadAllowed('u-b')).toBe(true); // another account's switch is its own
     });
 
+    it('SP-8: a session with no uid (an old v1 pair) turns off the switch of the account /me named, never nothing', async () => {
+      const { hc, deps } = hcFake(3);
+      hc.granted = new Set(['HeartRate', 'RestingHeartRate']);
+      const e = env({ healthConnect: deps, account: () => null, me: () => 'u-me' });
+      configureHealthReadGate({ kv: { getString: (k) => e.kv.get(k) ?? null } });
+      expect(healthReadAllowed('u-me')).toBe(true);
+      expect(await e.d.healthConnect.disconnect()).toBe(true);
+      expect(healthReadAllowed('u-me')).toBe(false);
+      hc.answer = ['HeartRate'];
+      expect(await e.d.healthConnect.request()).toBe('partial');
+      expect(healthReadAllowed('u-me')).toBe(true);
+    });
+
     it('a revoke that fails leaves the reads off', async () => {
       const { hc, e } = setup();
       hc.revokeFails = true;
       expect(await e.d.healthConnect.disconnect()).toBe(false);
       expect(healthReadAllowed('u-a')).toBe(false);
+    });
+
+    it('RA-A14: reads that are off are not shown as a connection, though the grant is still there; a new grant is', async () => {
+      const { hc, e } = setup();
+      hc.revokeFails = true;
+      expect(await e.d.healthConnect.granted()).toBe('all');
+      await e.d.healthConnect.disconnect();
+      expect([hc.granted.size, await e.d.healthConnect.granted()]).toEqual([2, 'none']);
+      await e.d.healthConnect.request();
+      expect(await e.d.healthConnect.granted()).toBe('all');
     });
 
     it('only a new grant turns them on again; a refusal or a failed request does not', async () => {
@@ -394,7 +417,7 @@ describe('device services — what the JS build cannot do yet', () => {
     expect(await e.d.strap.associate()).toBe('cancelled');
     e.state.strapName = 'HRM-Pro';
     expect(await e.d.strap.associate()).toEqual({ name: 'HRM-Pro' });
-    await e.d.strap.forget();
+    expect(await e.d.strap.forget()).toBe(true);
     expect(await e.d.strap.current()).toBeNull();
   });
 

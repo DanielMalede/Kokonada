@@ -47,6 +47,8 @@ class InstallationTest {
   }
 
   private val nonce = "eyJuIjoiYWJjIiwiZSI6MTc5OTk5OTk5OX0.c2lnLV8"
+  private val account = "google:117"
+  private val text = "kokonada:installation:v2\nsign_in\ngoogle:117\n$nonce"
   private val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
   // SubjectPublicKeyInfo of an uncompressed point on the named curve prime256v1: this header, then 64 bytes.
@@ -63,11 +65,11 @@ class InstallationTest {
     }
   }
 
-  @Test fun signsTheNoncesOwnText_overAP256KeyAsSpkiDer_inPlainBase64() {
-    val s = Installation(Vault()).sign(nonce)
+  @Test fun signsThePurposeTheAccountAndTheNonce_overAP256KeyAsSpkiDer_inPlainBase64() {
+    val s = Installation(Vault()).sign("sign_in", account, nonce)
     assertTrue(uuid.matches(s.installationId))
-    assertTrue(verifies(s, nonce))
-    assertFalse(verifies(s, "$nonce "))
+    assertTrue(verifies(s, text))
+    for (other in listOf(nonce, "$text ", text.replace("sign_in", "erase_token"), text.replace(":117", ":118"))) assertFalse(other, verifies(s, other))
     val spki = Base64.getDecoder().decode(s.publicKey)
     assertEquals(spkiHeader, hexStart(spki))
     assertEquals(91, spki.size)
@@ -75,10 +77,16 @@ class InstallationTest {
     for (text in listOf(s.publicKey, s.sig)) assertTrue(text, Regex("[A-Za-z0-9+/]+={0,2}").matches(text))
   }
 
+  @Test fun eachPurposeTheServerKnowsIsSignedAsItself() {
+    for (p in listOf("sign_in", "erase_token", "sign_out_others")) {
+      assertTrue(p, verifies(Installation(Vault()).sign(p, account, nonce), "kokonada:installation:v2\n$p\n$account\n$nonce"))
+    }
+  }
+
   @Test fun theSamePhoneKeepsItsIdAndKey_acrossStarts() {
     val vault = Vault()
-    val first = Installation(vault).sign(nonce)
-    val later = Installation(vault).sign("another")
+    val first = Installation(vault).sign("sign_in", account, nonce)
+    val later = Installation(vault).sign("sign_in", account, "another")
     assertEquals(first.installationId to first.publicKey, later.installationId to later.publicKey)
     assertEquals(first.installationId, Installation(vault).id())
     assertEquals(1, vault.made.size)
@@ -86,38 +94,38 @@ class InstallationTest {
 
   @Test fun afterAWipe_theIdAndTheKeyAreBothNew() {
     val vault = Vault()
-    val first = Installation(vault).sign(nonce)
+    val first = Installation(vault).sign("sign_in", account, nonce)
     vault.keys.clear()
     assertNull(Installation(vault).id())
-    val second = Installation(vault).sign(nonce)
+    val second = Installation(vault).sign("sign_in", account, nonce)
     assertNotEquals(first.installationId, second.installationId)
     assertNotEquals(first.publicKey, second.publicKey)
   }
 
   @Test fun anEntryWhoseKeyIsGone_isReplacedWithItsId_neverPairedWithAnotherKey() {
     val vault = Vault()
-    val first = Installation(vault).sign(nonce)
+    val first = Installation(vault).sign("sign_in", account, nonce)
     vault.keys.keys.toList().forEach { vault.keys[it] = null }
-    val second = Installation(vault).sign(nonce)
+    val second = Installation(vault).sign("sign_in", account, nonce)
     assertNotEquals(first.installationId, second.installationId)
     assertEquals(1, vault.keys.size)
   }
 
   @Test fun aStoreThatCannotBeReadNow_failsAndChangesNothing() {
     val vault = Vault()
-    val first = Installation(vault).sign(nonce)
+    val first = Installation(vault).sign("sign_in", account, nonce)
     vault.busy = true
-    assertThrows(GeneralSecurityException::class.java) { Installation(vault).sign(nonce) }
+    assertThrows(GeneralSecurityException::class.java) { Installation(vault).sign("sign_in", account, nonce) }
     vault.busy = false
-    assertEquals(first.installationId, Installation(vault).sign(nonce).installationId)
+    assertEquals(first.installationId, Installation(vault).sign("sign_in", account, nonce).installationId)
   }
 
   @Test fun strongBoxIsUsedWhenThePhoneHasOne_andFallsBackCleanly() {
     val good = Vault(strongBox = true)
-    Installation(good).sign(nonce)
+    Installation(good).sign("sign_in", account, nonce)
     assertEquals(listOf(true), good.made)
     val bad = Vault(strongBox = true).apply { strongBoxFails = true }
-    assertTrue(verifies(Installation(bad).sign(nonce), nonce))
+    assertTrue(verifies(Installation(bad).sign("sign_in", account, nonce), text))
     assertEquals(listOf(true, false), bad.made)
     assertEquals(1, bad.keys.size)
   }
@@ -126,13 +134,18 @@ class InstallationTest {
     val vault = Vault()
     vault.create("kokonada.outbox.v1", false)
     vault.create(Installation.ALIAS_PREFIX + "not-a-uuid", false)
-    assertTrue(uuid.matches(Installation(vault).sign(nonce).installationId))
+    assertTrue(uuid.matches(Installation(vault).sign("sign_in", account, nonce).installationId))
     assertTrue("kokonada.outbox.v1" in vault.keys)
   }
 
-  @Test fun onlyWhatTheServersNonceCanBeIsSigned() {
+  @Test fun onlyAKnownPurposeAnAccountAndANonceAreSigned_andNoPartCanAddALine() {
     val vault = Vault()
-    for (bad in listOf("", "x".repeat(257))) assertThrows(IllegalArgumentException::class.java) { Installation(vault).sign(bad) }
+    val bad = listOf(
+      Triple("sign_in", account, ""), Triple("sign_in", account, "x".repeat(257)), Triple("sign_in", account, "a\nb"),
+      Triple("sign_in", "", nonce), Triple("sign_in", "x".repeat(321), nonce), Triple("sign_in", "google:1\n2", nonce),
+      Triple("", account, nonce), Triple("delete", account, nonce),
+    )
+    for ((p, a, n) in bad) assertThrows(IllegalArgumentException::class.java) { Installation(vault).sign(p, a, n) }
     assertEquals(0, vault.made.size)
   }
 
@@ -142,10 +155,11 @@ class InstallationTest {
     assertEquals(64, Installation.modelName("x".repeat(80)).length)
   }
 
-  /** Signed by this class; backend/tests/auth.installationNative.test.js takes the same file through devices.js. */
+  /** backend/tests/auth.installationNative.test.js checks that the filed signature is over the filed text, and takes it through devices.js. */
   @Test fun theFileTheServersOwnTestReads_hasTheFormatThisClassMakes() {
     val o = JSONObject(File("../../../../backend/tests/fixtures/installation-native.json").readText())
-    val fresh = Installation(Vault()).sign(nonce)
+    val fresh = Installation(Vault()).sign("sign_in", account, nonce)
+    assertEquals(o.getString("text"), Installation.message(o.getString("purpose"), o.getString("account"), "<nonce>"))
     val filedKey = Base64.getDecoder().decode(o.getString("publicKey"))
     assertEquals(fresh.publicKey.length, o.getString("publicKey").length)
     assertEquals(spkiHeader, hexStart(filedKey))

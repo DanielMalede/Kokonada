@@ -5,19 +5,22 @@
 // played; the AI disclosure closes the page. Heart rate never shapes a set (DEC-208); the AI service gets only taps,
 // context and styles (DEC-215). Opened from the playing screen or from a moment in the archive; the back bar goes there.
 import React, { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { BackBar, GlassButton, GlassPanel, Note, Row, RowGroup, ScreenFrame, SectionHead, Txt, useUi } from '../../../app/ui/primitives';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { trailKey } from '../../../state/v3/trailCopy';
-import { moodColors, rgba, space, radius } from '../../../app/theme/pebble';
+import { rgba, space, radius } from '../../../app/theme/pebble';
 import type { MomentDetail, PlanSnapshot } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
+import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SpotifyMark } from '../../P3/v3/SpotifyMark';
-import { curveKey, samplePath, VIEW_H, VIEW_W } from './energyCurve';
+import { curveKey, dashSpans, samplePath, VIEW_H, VIEW_W } from './energyCurve';
+import { bidiIsolate } from '../../../design/pg/type/typeScale';
+import { accentFill } from '../../accentFill';
 import { rangesOf } from './ranges';
 import { PlayedList } from '../../P8/v3/PlayedList';
 import { pm } from '../../pageMetrics';
@@ -37,9 +40,9 @@ export type Shift = { d: -1 | 1; t: number };
  *  With changes along the way the rest is faint, the part up to the first change solid, and what follows each change dashed
  *  and moved a little toward softer or livelier (prototype LINEP, L1248: 6 units each, at most 16). */
 export function EnergyCurve({ dir, soft, shifts }: { dir: PlanSnapshot['dir']; soft: boolean; shifts: Shift[] }) {
-  const { c, theme, rtl } = useUi();
-  const taps = useApp((s) => s.taps);
-  const accent = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'].a;
+  const { c, rtl } = useUi();
+  // The accent the screen wears now, as the avatar and the pebble do (L700, `data-accstroke`).
+  const accent = usePG().palette.a;
   const [w, setW] = useState(VIEW_W);
   const pts = samplePath(curveKey(dir, soft), 12);
   const sorted = [...shifts].sort((x, y) => x.t - y.t);
@@ -48,15 +51,22 @@ export function EnergyCurve({ dir, soft, shifts }: { dir: PlanSnapshot['dir']; s
   const py = (y: number) => (y / VIEW_H) * 64;
   const stroke = 3;
   const frac = (x: number) => (296 - x) / 292;
+  // A piece of the line from sample i to i + 1. A dashed stretch is cut inside the piece by the rhythm of the whole path (7 on, 6 off, from the path's start,
+  // with the round ends of the prototype's stroke), so a long piece still shows its dashes; a solid one is one stroke.
   const seg = (i: number, key: string, opacity: number, dy: number, dashed: boolean, cum: number) => {
     const p0 = pts[i];
     const q = pts[i + 1];
-    if (dashed && cum % 13 >= 7) return null;
     const [x0, y0, x1, y1] = [px(p0.x), py(p0.y + dy), px(q.x), py(q.y + dy)];
     const len = Math.hypot(x1 - x0, y1 - y0);
-    return (
-      <View key={key} testID="energy-seg" style={{ position: 'absolute', left: (x0 + x1) / 2 - len / 2 - 0.5, top: (y0 + y1) / 2 - stroke / 2, width: len + 1, height: stroke, borderRadius: stroke / 2, backgroundColor: accent, opacity, transform: [{ rotate: `${Math.atan2(y1 - y0, x1 - x0)}rad` }] }} />
-    );
+    const angle = Math.atan2(y1 - y0, x1 - x0);
+    const piece = (k: string, f0: number, f1: number, grow: number) => {
+      const l = (f1 - f0) * len + grow;
+      const mx = x0 + (x1 - x0) * ((f0 + f1) / 2);
+      const my = y0 + (y1 - y0) * ((f0 + f1) / 2);
+      return <View key={k} testID="energy-seg" style={{ position: 'absolute', left: mx - l / 2, top: my - stroke / 2, width: l, height: stroke, borderRadius: stroke / 2, backgroundColor: accent, opacity, transform: [{ rotate: `${angle}rad` }] }} />;
+    };
+    if (!dashed) return piece(key, 0, 1, 1);
+    return dashSpans(cum, Math.hypot(q.x - p0.x, q.y - p0.y)).map(([f0, f1], j) => piece(`${key}.${j}`, f0, f1, stroke));
   };
   // The offset of each stretch after a change: +6 for softer, -6 for livelier, kept within 16.
   let off = 0;
@@ -82,9 +92,9 @@ export function EnergyCurve({ dir, soft, shifts }: { dir: PlanSnapshot['dir']; s
   );
 }
 
-function Built({ d }: { d: MomentDetail }) {
+function Built({ d, warm }: { d: MomentDetail; warm: boolean }) {
   const tr = useT();
-  const hr = d.trail.some((r) => r.src === 'hr');
+  const hr = d.trail.some((r) => r.src === 'hr') || !!d.hrSource;
   const n = d.taps.length;
   const last = n ? d.taps[n - 1] : null;
   const points = last
@@ -99,8 +109,11 @@ function Built({ d }: { d: MomentDetail }) {
           <>
             <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{tr('rcpt.hrNoChange')}</Txt>
             <Txt v="caption" tone={3} style={{ marginTop: space.s2 }}>{tr('rcpt.hrRows')}</Txt>
+            {/* L545: where the heart-rate rows came from; the moment carries it only with a current health grant, otherwise nothing is named. */}
+            {d.hrSource ? <Txt v="caption" tone={3} testID="rcpt-source" style={{ marginTop: space.s2 }}>{tr('rcpt.source', { src: tr(`bodyScr.source.${d.hrSource}` as StrKey) })}</Txt> : null}
           </>
         ) : n ? <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{tr('rcpt.noBody')}</Txt> : null}
+        {warm ? <Txt v="label" tone={2} testID="rcpt-warm" style={{ lineHeight: pm.n21 }}>{tr('rcpt.head.bleWarm')}</Txt> : null}
         <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{d.contextKey ? tr('rcpt.activity', { ctx: tr(`ctx.${d.contextKey}` as StrKey) }) : tr('rcpt.noActivity')}</Txt>
       </GlassPanel>
     </>
@@ -108,10 +121,13 @@ function Built({ d }: { d: MomentDetail }) {
 }
 
 /** One value of "what we asked": its name and value on a row, a 5dp bar under it (the tempo's range filled, the ceiling's rest striped). */
+/** The stripe of the ceiling (L546: 5 dp of ink, 5 of nothing). */
+const STRIPE = 5;
+const STRIPE_PERIOD = 10;
 function ValueBar({ name, value, fill, cap, testID }: { name: string; value: string; fill?: [number, number]; cap?: number; testID: string }) {
-  const { c, theme } = useUi();
-  const taps = useApp((s) => s.taps);
-  const accent = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'].a;
+  const { c } = useUi();
+  const { palette } = usePG();
+  const { width: screenW } = useWindowDimensions();
   return (
     <View testID={testID}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -119,10 +135,13 @@ function ValueBar({ name, value, fill, cap, testID }: { name: string; value: str
         <Txt v="label" tone={2}>{value}</Txt>
       </View>
       <View style={{ height: 5, borderRadius: radius.pill, backgroundColor: rgba(c.hairline), marginTop: pm.n6, overflow: 'visible' }}>
-        {fill ? <View testID={`${testID}.fill`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${fill[0]}%`, width: `${fill[1] - fill[0]}%`, borderRadius: radius.pill, backgroundColor: accent }} /> : null}
+        {fill ? <View testID={`${testID}.fill`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${fill[0]}%`, width: `${fill[1] - fill[0]}%`, borderRadius: radius.pill, ...accentFill(palette) }} /> : null}
         {cap ? (
           <>
-            <View testID={`${testID}.stripes`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${cap}%`, end: 0, backgroundColor: rgba(c.text3), opacity: 0.7 }} />
+            {/* L546: the ceiling's rest is a 5 on / 5 off stripe in the third ink at .7, not a block. The bar is never wider than the screen. */}
+            <View testID={`${testID}.stripes`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${cap}%`, end: 0, flexDirection: 'row', overflow: 'hidden', opacity: 0.7, direction: 'ltr' }}>
+              {Array.from({ length: Math.ceil(screenW / STRIPE_PERIOD) }, (_, i) => <View key={i} testID={`${testID}.stripe`} style={{ width: STRIPE, marginEnd: STRIPE, backgroundColor: rgba(c.text3) }} />)}
+            </View>
             <View testID={`${testID}.marker`} style={{ position: 'absolute', top: -4, bottom: -4, start: `${cap}%`, width: 2, backgroundColor: rgba(c.text1) }} />
           </>
         ) : null}
@@ -146,7 +165,7 @@ function Asked({ d }: { d: MomentDetail }) {
           <Txt v="label" tone={2} style={{ flexShrink: 1, textAlign: 'right' }}>{styles}</Txt>
         </View>
         <Txt v="caption" tone={2}>{tr('rcpt.ranges.note')}</Txt>
-        <ValueBar testID="val-tempo" name={tr('rcpt.val.tempo')} value={`${r.tempo.lo}–${r.tempo.hi} BPM`} fill={[r.tempo.fillFrom, r.tempo.fillTo]} />
+        <ValueBar testID="val-tempo" name={tr('rcpt.val.tempo')} value={bidiIsolate(`${r.tempo.lo}–${r.tempo.hi} BPM`)} fill={[r.tempo.fillFrom, r.tempo.fillTo]} />
         <ValueBar testID="val-energy" name={tr('rcpt.val.energy')} value={tr('rcpt.val.capTo', { n: r.cap })} cap={r.cap} />
         <ValueBar testID="val-acoustic" name={tr('rcpt.val.acoustic')} value={tr(`rcpt.val.${r.acoustic}` as StrKey)} />
       </GlassPanel>
@@ -248,10 +267,12 @@ function Goes() {
 export function ReceiptScreen() {
   const tr = useT();
   const a = useActions();
-  const { receipt, detail, online, liveMoment, phase } = useApp(useShallow((s) => ({ receipt: s.receipt, detail: s.momentDetail, online: s.online, liveMoment: s.set.momentId, phase: s.set.phase })));
+  const { bleWarm, receipt, detail, online, liveMoment, phase } = useApp(useShallow((s) => ({ bleWarm: s.bleWarm, receipt: s.receipt, detail: s.momentDetail, online: s.online, liveMoment: s.set.momentId, phase: s.set.phase })));
+  // The strap is still settling in the set this receipt belongs to (L1244 says it in the head, L545 again in section 1).
+  const warm = !!detail && bleWarm && phase === 'playing' && liveMoment === detail.momentId;
   const ready = receipt.state === 'ready' && detail;
   const head: StrKey | null = detail
-    ? ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
+    ? warm ? 'rcpt.head.bleWarm' : ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
     : null;
   return (
     <ScreenFrame testID="receipt">
@@ -274,7 +295,7 @@ export function ReceiptScreen() {
               <Txt v="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr('aireport.title')}</Txt>
             </Pressable>
           </GlassPanel>
-          <Built d={detail} />
+          <Built d={detail} warm={warm} />
           <Asked d={detail} />
           <Going d={detail} />
           <Changed d={detail} />

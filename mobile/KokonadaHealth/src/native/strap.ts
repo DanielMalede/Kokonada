@@ -10,7 +10,7 @@ export type StrapAssociation = { associationId: number; address: string; name: s
 type Native = {
   associate(): Promise<StrapAssociation | { cancelled: true }>;
   associations(): Promise<StrapAssociation[]>;
-  disassociate(associationId: number): Promise<void>;
+  disassociate(associationId: number): Promise<boolean>;
 };
 
 const mod = () => nativeModule<Native>('KokonadaStrap');
@@ -34,7 +34,12 @@ export async function associations(): Promise<StrapAssociation[]> {
   return Array.isArray(r) ? r : [];
 }
 
-export async function disassociate(associationId: number): Promise<void> {
+/**
+ * True when the strap is no longer associated with this phone, false when it still is, or when there is no module or it
+ * failed (RA-B11: the app never says "forgotten" while the phone may still connect to the strap).
+ */
+export async function disassociate(associationId: number): Promise<boolean> {
   const m = mod();
-  if (m) await call(async () => { await m.disassociate(associationId); }, undefined);
+  if (!m) return false;
+  return (await call(() => m.disassociate(associationId), false)) === true;
 }

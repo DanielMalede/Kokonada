@@ -42,6 +42,14 @@ describe('signedInOf', () => {
     expect(signedInOf(w.session, w.users)).toEqual({ key: before?.key, accountId: UID, email: 'a@example.com', name: 'D' });
   });
 
+  it('UI-886: the versions of the terms and the policy in the details go along; the key does not move with them', async () => {
+    const w = world();
+    await w.signIn(UID);
+    const before = signedInOf(w.session, w.users);
+    w.users.getState().setUser({ ...user(UID), terms: { version: 2 }, policy: { version: 3 } });
+    expect(signedInOf(w.session, w.users)).toEqual({ ...before, legal: { terms: 2, termsAccepted: null, policy: 3 } });
+  });
+
   it('a v1 pair names nobody: it waits for the identity', async () => {
     const w = world();
     await w.session.setSession({ access: 'a1', refresh: 'r1' });

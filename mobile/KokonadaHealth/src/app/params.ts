@@ -13,6 +13,8 @@ export const PAUSE_END_MIN = 15;
  * two songs. PROPOSED number.
  */
 export const EXT_NOTE_MS = 1_500;
+/** RA-B19: a pause Spotify did not answer in time is still the person's own when it is heard within this. PROPOSED number. */
+export const LATE_PAUSE_MS = 15_000;
 /** RA-2: the waits before set_playing is sent again (same setId, S-03 is idempotent by setId); then the set failed. */
 export const SET_PLAYING_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
 /** RA-17: a build with no playlist_ready or playlist_error by then has failed as a timeout (the points are kept). */

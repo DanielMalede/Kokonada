@@ -225,6 +225,19 @@ describe('body — the sentence and the line under it (L715-L716)', () => {
     expect(all).not.toContain('קרוב לבסיס שלך');
   });
 
+  it('with a baseline the line says how the heart rate stands against it (L715), in the prototype words; with no fresh sample it says nothing of the kind', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'quiet', estimate: true, source: 'health_connect', sampleAt: iso(2 * 60_000) }, restingHr: null, baseline: { bpm: 58, days: 9, compare: 'slightly_above' } };
+    const r = await open(h);
+    expect(texts(r.root)).toContain(he('bodyScr.base.slightlyAbove'));
+    expect(texts(r.root)).not.toContain(he('bodyScr.base.none'));
+    const h2 = await harness({ granted: true });
+    h2.srv.pulse = { body: { bodyState: 'quiet', estimate: true, source: 'health_connect', sampleAt: iso(2 * 60_000) }, restingHr: null, baseline: { bpm: 58, days: 9, compare: null } };
+    const r2 = await open(h2);
+    expect(texts(r2.root)).not.toContain(he('bodyScr.base.none'));
+    expect(texts(r2.root)).toContain(he('bodyScr.confidence'));
+  });
+
   it('each state has its own sentence, and none of them names HRV', async () => {
     const h = await harness({ granted: true });
     h.srv.pulse = { body: { bodyState: 'slowed', estimate: true, source: 'health_connect', sampleAt: iso(2 * 60_000) }, restingHr: null };

@@ -15,11 +15,13 @@ import { render, act, type R } from './rt';
 
 export const flush = async (n = 3) => { for (let i = 0; i < n; i++) await act(() => new Promise((r) => setTimeout(r, 0))); };
 
-export async function harness(opts: FakeOptions & { granted?: boolean; boot?: boolean } = {}) {
+export async function harness(opts: FakeOptions & { granted?: boolean; boot?: boolean; installed?: boolean | null } = {}) {
   const srv = new FakeServer(opts);
   if (opts.granted) srv.consent.grantId = 'g0';
   const player = new FakePlayer();
   const device = new FakeDevice();
+  // The Spotify app is on the phone unless a test says otherwise: the board's strip (boardSpotify.ts) reads it, and a phone without it cannot play.
+  device.sp.installed = opts.installed === undefined ? true : opts.installed;
   const store: AppStore = createAppStore({
     set: new SetClient(srv.socket), plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
     moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'device-1'),

@@ -4,7 +4,8 @@ import com.kokonadahealth.outbox.HttpSpec
 import java.net.URLEncoder
 import org.json.JSONObject
 
-data class AnswerOutcome(val result: String, val appliesFrom: String?)
+/** `applied` is false only when the server says the set did not take the accepted change (S-11): no track is named then. */
+data class AnswerOutcome(val result: String, val appliesFrom: String?, val applied: Boolean = true)
 
 /**
  * H-20 and H-21 from the notification (the socket may be dead, architect F5). The offer token (`typ:'offer'`,
@@ -27,9 +28,12 @@ object OfferHttp {
 
   /** 200 ok (with appliesFrom when the server says), 410 expired, 409 consent, anything else (or no answer) error. */
   fun answerOutcome(status: Int, body: String?): AnswerOutcome = when (status) {
-    in 200..299 -> AnswerOutcome("ok", body?.let { runCatching { JSONObject(it) }.getOrNull() }?.let {
-      if (it.isNull("appliesFrom")) null else it.optString("appliesFrom").takeIf { a -> a == "next" || a == "after_next" }
-    })
+    in 200..299 -> {
+      val json = body?.let { runCatching { JSONObject(it) }.getOrNull() }
+      val applied = json?.optBoolean("applied", true) ?: true
+      val from = if (json == null || !applied || json.isNull("appliesFrom")) null else json.optString("appliesFrom")
+      AnswerOutcome("ok", from?.takeIf { it == "next" || it == "after_next" }, applied)
+    }
     410 -> AnswerOutcome("expired", null)
     409 -> AnswerOutcome("consent", null)
     else -> AnswerOutcome("error", null)

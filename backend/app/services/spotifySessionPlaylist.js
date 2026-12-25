@@ -70,7 +70,7 @@ async function replaceTracks(user, playlistId, uris) {
       .put(
         `${BASE_API}/playlists/${encodeURIComponent(playlistId)}/items`,
         { uris: uris.slice(0, MAX_URIS) },
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${token}` }, timeout: CALL_TIMEOUT_MS },
       )
       .catch((e) => tagOp('PUT /playlists/{id}/items', e));
   }, WRITE_SCOPE);

@@ -47,8 +47,9 @@ function makeWorld() {
     mirrors: new Map(),
     mirrorCalls: 0,
     afterAppend: null,
-    async appendRow(row) {
-      this.rows.push({ ...row, at: new Date(clock) });
+    async appendRow(row) { // one row per key in a moment, as momentRepo keeps it (RA-304)
+      const there = row.key && this.rows.some((r) => r.key === row.key && r.momentId === row.momentId);
+      if (!there) this.rows.push({ ...row, at: new Date(clock) });
       const hook = this.afterAppend;
       if (hook) { this.afterAppend = null; await hook(); }
     },
@@ -97,6 +98,7 @@ async function shownOffer(w, a, sock) {
   await feed(w, a, 70 + HR_TRIGGER.k + 10, 3);
   const cand = sock.got.filter((g) => g.event === 'offer_candidate').at(-1).payload;
   await a.shown({ userId: U, setId: SET, offerId: cand.offerId, surface: 'card' });
+  w.momentRepo.rows = []; // the set's own hr_live row (MB-603), lawful until the withdrawal: only a late row may show below
   return cand;
 }
 
@@ -157,6 +159,7 @@ describe('matchBodyNow(): a withdrawal between the grant read and the lock', () 
     await a.onSetPlaying({ userId: U, setId: SET, plan: { consentGrantId: G1, setLenMin: 40, dir: 'auto' } });
     await a.onPlayback({ userId: U, setId: SET, state: 'playing' });
     await feed(w, a, 105, 3); // a brisk body: the match moves the music
+    w.momentRepo.rows = []; // as in shownOffer
     w.hooks.afterSample = withdrawVia(w, b); // after the grant and sample reads, before the lock
 
     const r = await a.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'm1' });
@@ -190,4 +193,18 @@ test('S3: the counters are mirrored through the owner-scoped form, never a bare 
   const sock = w.socket();
   await shownOffer(w, a, sock);
   expect(w.momentRepo.mirrors.get(`${U}:${SET}`)).toEqual({ shownCount: 1, declinedDirs: [], lastShownAtTrack: 0 });
+});
+
+test('RA-304: a second accept while the first is still writing leaves one row', async () => {
+  const w = makeWorld();
+  const a = w.instance();
+  const sock = w.socket();
+  const cand = await shownOffer(w, a, sock);
+  const accept = (surface, idemKey) => a.answer({ userId: U, setId: SET, offerId: cand.offerId, accept: true, surface, idemKey });
+  let second;
+  w.momentRepo.afterAppend = async () => { second = await accept('card', 'k2'); }; // after the row, before the change is closed
+  await accept('lock', 'k1');
+  expect(second).toMatchObject({ ok: true, accept: true, duplicate: true });
+  expect(w.momentRepo.rows.filter((r) => r.kind === 'offer_accepted')).toHaveLength(1);
+  expect(new Set(hrShifts(w).map((s) => s.offerId)).size).toBe(1); // however often it is sent, one id: the set applies it once
 });

@@ -47,6 +47,9 @@
       <!-- The set's service and its notification receiver belong to the real app (N-01). -->
       <service android:name=".background.SetService" tools:node="remove" />
       <receiver android:name=".background.OfferActionReceiver" tools:node="remove" />
+      <!-- The lab shares nothing (no account, no picture of a moment): the provider that hands a file to another app is the
+           real app's (MB-560). assertManifests.mjs refuses it here. -->
+      <provider android:name=".share.ShareFileProvider" tools:node="remove" />
 
       <!-- The only way in: an explicit intent with launch arguments (adb or the capture harness).
            No VIEW / BROWSABLE filter, so no link can open it. -->

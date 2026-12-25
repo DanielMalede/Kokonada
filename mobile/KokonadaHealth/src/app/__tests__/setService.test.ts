@@ -124,37 +124,53 @@ describe('starting the service', () => {
     expect(env.bg.mod.startSetService).not.toHaveBeenCalled();
   });
 
-  it('does not start without a grant, without the server\'s token or while the app is not visible', async () => {
-    const noGrant = setup();
-    await noGrant.s().boot();
-    ready(noGrant);
-    noGrant.store.setState({ grantId: null });
-    mount(noGrant);
-    await playing(noGrant);
+  it('does not start without a grant', async () => {
+    const env = setup();
+    await env.s().boot();
+    ready(env);
+    env.store.setState({ grantId: null });
+    mount(env);
+    await playing(env);
     await flush();
-    expect(noGrant.bg.mod.startSetService).not.toHaveBeenCalled();
+    expect(env.bg.mod.startSetService).not.toHaveBeenCalled();
+  });
 
-    uninstallAll();
-    const noToken = setup({ hrOffers: false });
-    await noToken.s().boot();
-    ready(noToken);
-    mount(noToken);
-    await playing(noToken);
+  it('does not start for a set the server gave no token, with offers on and everything else in place', async () => {
+    const env = setup();
+    env.srv.noOfferToken = true; // the grant came after the set was planned
+    await env.s().boot();
+    ready(env);
+    mount(env);
+    await playing(env);
     await flush();
-    expect(noToken.bg.mod.startSetService).not.toHaveBeenCalled();
+    // Nothing else holds it back: the flag, the grant, the setting, the strap and the visible app are all there.
+    expect([env.s().features.hrOffers, env.s().grantId, env.s().device.prefs.bgOffers, env.s().device.strap.name, env.vis.current(), env.s().player.playing])
+      .toEqual([true, 'g1', true, 'HRM-Pro', 'active', true]);
+    expect(env.bg.mod.startSetService).not.toHaveBeenCalled();
+  });
 
-    uninstallAll();
-    const behind = setup();
-    await behind.s().boot();
-    ready(behind);
-    behind.vis.set('background');
-    mount(behind);
-    await playing(behind);
+  it('does not start while the server\'s offers flag is off', async () => {
+    const env = setup({ hrOffers: false });
+    await env.s().boot();
+    ready(env);
+    mount(env);
+    await playing(env);
     await flush();
-    expect(behind.bg.mod.startSetService).not.toHaveBeenCalled();
-    behind.vis.set('active');
+    expect(env.bg.mod.startSetService).not.toHaveBeenCalled();
+  });
+
+  it('does not start while the app is not visible, and starts once on the return', async () => {
+    const env = setup();
+    await env.s().boot();
+    ready(env);
+    env.vis.set('background');
+    mount(env);
+    await playing(env);
     await flush();
-    expect(behind.bg.mod.startSetService).toHaveBeenCalledTimes(1);
+    expect(env.bg.mod.startSetService).not.toHaveBeenCalled();
+    env.vis.set('active');
+    await flush();
+    expect(env.bg.mod.startSetService).toHaveBeenCalledTimes(1);
   });
 
   it('a refused start is not retried in a loop; the next return to the app tries again', async () => {
@@ -348,6 +364,17 @@ describe('offers with the screen off', () => {
     expect(sent()).toBe(0);
   });
 
+  it('BE-805: a notification accept the set did not take draws no change and no row', async () => {
+    const env = setup();
+    const offerId = await withOffer(env);
+    emit('offerAnswered', { offerId, accept: true, surface: 'lock', result: 'ok', applied: false });
+    await flush();
+    expect(env.s().set.offer).toBeNull();
+    expect(env.s().set.offersShown).toBe(1);
+    expect(env.s().set.shifts).toEqual([]);
+    expect(env.s().set.trail).toEqual([]);
+  });
+
   it('a "keep" from the notification is a decline in the store, once', async () => {
     const env = setup();
     const offerId = await withOffer(env, 'livelier');
@@ -410,5 +437,52 @@ describe('offers with the screen off', () => {
     expect(env.s().set.offer).toBeNull();
     expect(env.srv.log.filter((l) => l.event === 'offer_answer')).toHaveLength(1);
     expect(offerId).toBeTruthy();
+  });
+});
+
+describe('RA-B15 (MB-729): the strap that came back brings the service back', () => {
+  const lostStrap = async (reason: 'system' | 'strap_never_connected') => {
+    const env = setup();
+    await env.s().boot();
+    ready(env);
+    const seen = (at: number) => env.store.setState((st) => ({ device: { ...st.device, strapSeenAt: at } }));
+    if (reason === 'system') seen(1_000_000);
+    mount(env);
+    await playing(env);
+    await flush();
+    env.bg.s.running = false;
+    emit('serviceStopped', { reason });
+    await flush();
+    return { env, seen };
+  };
+
+  it.each(['system', 'strap_never_connected'] as const)('%s: the first new reading starts it again, in the open app', async (reason) => {
+    const { env, seen } = await lostStrap(reason);
+    expect(env.bg.mod.startSetService).toHaveBeenCalledTimes(1);
+    seen(1_040_000);
+    await flush();
+    expect([env.bg.mod.startSetService.mock.calls.length, env.bg.s.running]).toEqual([2, true]);
+    seen(1_041_000);
+    await flush();
+    expect(env.bg.mod.startSetService).toHaveBeenCalledTimes(2);
+  });
+
+  it('control: no new reading, the last one told again a moment off, or an app out of sight: no start', async () => {
+    const { env, seen } = await lostStrap('system');
+    seen(1_000_004);
+    env.store.setState({ online: true });
+    await flush();
+    expect(env.bg.mod.startSetService).toHaveBeenCalledTimes(1);
+    env.vis.set('background');
+    seen(1_040_000);
+    await flush();
+    expect(env.bg.mod.startSetService).toHaveBeenCalledTimes(1);
+  });
+
+  it('a start Android refused is not tried again at each reading', async () => {
+    const { env, seen } = await lostStrap('system');
+    env.bg.s.foreground = false;
+    for (const at of [1_040_000, 1_041_500, 1_043_000]) { seen(at); await flush(); }
+    expect(env.bg.mod.startSetService).toHaveBeenCalledTimes(2);
   });
 });

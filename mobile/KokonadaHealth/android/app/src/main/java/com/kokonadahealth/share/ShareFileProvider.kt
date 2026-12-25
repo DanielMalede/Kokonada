@@ -7,12 +7,12 @@ import androidx.core.content.FileProvider
 import kotlin.concurrent.thread
 
 /**
- * Serves the one picture in cache/share and the one export in cache/export to the app the person picked
+ * Serves the one picture in cache/share and the two files of an export in cache/export to the app the person picked
  * (res/xml/share_paths.xml allows nothing else). A class of our own, so its manifest entry can never merge with a
  * library's FileProvider.
  *
- * It also keeps the one-hour rule of [ShareFiles] and [ExportFiles]. Android creates it with every start of the process, before any
- * activity, so the rule holds even when JS never touches the share module.
+ * It also keeps the time limits of [ShareFiles] and [ExportFiles]. Android creates it with every start of the process, before any
+ * activity, so they hold even when JS never touches the share module.
  */
 class ShareFileProvider : FileProvider() {
   override fun onCreate(): Boolean {
@@ -23,10 +23,11 @@ class ShareFileProvider : FileProvider() {
 
   private object OnResume : Application.ActivityLifecycleCallbacks {
     override fun onActivityResumed(activity: Activity) {
-      val cache = activity.applicationContext.cacheDir
+      val app = activity.applicationContext
       thread(name = "kokonada-share-wipe", isDaemon = true) {
-        runCatching { ShareFiles(cache).wipeStale() }
-        runCatching { ExportFiles(cache).wipeStale() }
+        runCatching { ShareFiles(app.cacheDir).wipeStale() }
+        runCatching { ExportFiles(app.noBackupFilesDir, app.cacheDir).wipeStale() }
+        runCatching { PickedFolder.saving(app).recover() }
       }
     }
 

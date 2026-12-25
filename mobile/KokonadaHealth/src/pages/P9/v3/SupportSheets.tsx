@@ -9,6 +9,7 @@ import { Dialog } from '../../../app/ui/forms';
 import { Group, Row } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
+import { useOnce } from './useOnce';
 
 export function SupportSheet() {
   const tr = useT();
@@ -30,12 +31,13 @@ export function RightsSheet() {
   const tr = useT();
   const a = useActions();
   const go = (screen: 'vault') => a.go(screen);
+  const copy = useOnce();
   return (
     <Sheet onClose={() => a.closeSheet()} testID="rights-sheet">
       <SheetHead title={tr('rights.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
       <Txt v="body" tone={2}>{tr('rights.sentTo')} {tr('support.address')}{tr('rights.within')}</Txt>
       <Group testID="group-rights">
-        <Row chevron title={tr('rights.copy')} sub={tr('rights.copy.sub')} onPress={() => { void a.exportAll().then((r) => { if (r === 'reauth_needed') a.openSheet({ kind: 'expauth', then: 'export' }); else if (r !== 'stepup') a.openSheet({ kind: 'exp' }); }); }} />
+        <Row chevron title={tr('rights.copy')} sub={tr('rights.copy.sub')} onPress={() => { void copy.run(() => a.exportAll()).then((r) => { if (r === undefined) return; if (r === 'reauth_needed') a.openSheet({ kind: 'expauth', then: 'export' }); else if (r !== 'stepup') a.openSheet({ kind: 'exp' }); }); }} />
         <Row title={tr('rights.fix')} sub={tr('rights.fix.sub')} />
         <Row chevron title={tr('rights.restrict')} sub={tr('rights.restrict.sub')} onPress={() => { void a.writeSupport('rights'); }} />
         <Row chevron title={tr('rights.withdraw')} sub={tr('rights.withdraw.sub')} onPress={() => go('vault')} />
@@ -70,7 +72,7 @@ export function TermsChgSheet() {
   const tr = useT();
   const a = useActions();
   return (
-    <Sheet onClose={() => undefined} testID="termschg-sheet">
+    <Sheet testID="termschg-sheet">
       <Txt v="voiceS">{tr('termschg.title')}</Txt>
       <Txt v="body" tone={2}>{tr('termschg.body')}</Txt>
       <QuietButton label={tr('termschg.read')} onPress={() => a.openDoc('terms')} />
@@ -106,9 +108,11 @@ export function AiReportSheet({ sentence }: { sentence: string }) {
   const a = useActions();
   const [kind, setKind] = useState<'offensive' | 'untrue' | 'other' | null>(null);
   const [note, setNote] = useState<StrKey | null>(null);
+  const once = useOnce();
   const send = async () => {
     if (!kind) return;
-    const r = await a.reportSentence(kind, sentence);
+    const r = await once.run(() => a.reportSentence(kind, sentence).catch(() => 'failed' as const));
+    if (r === undefined) return;
     setNote(r === 'unavailable' ? 'aireport.unavailable' : r === 'failed' ? 'e.err.offline' : null);
   };
   return (
@@ -119,7 +123,7 @@ export function AiReportSheet({ sentence }: { sentence: string }) {
         {KINDS.map(([k, label]) => <GlassButton key={k} label={tr(label)} selected={kind === k} onPress={() => setKind(k)} />)}
       </View>
       {note ? <Txt v="label" live testID="aireport-note">{tr(note)}</Txt> : null}
-      <PrimaryButton label={tr('aireport.send')} disabled={!kind} onPress={() => { void send(); }} />
+      <PrimaryButton label={tr('aireport.send')} disabled={!kind} busy={once.busy} onPress={() => { void send(); }} />
     </Sheet>
   );
 }

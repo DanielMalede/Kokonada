@@ -5,7 +5,7 @@
 // a 48 target, 14 px words and the underlined link), Google's official button image (its own size, dark by night, light by day), the two email
 // glass buttons side by side (50 high), the privacy link. Errors and nags sit above the terms line, as glass notes and a 12 px line.
 // The Google button is Google's official image (assets/brand/google), never redrawn (orchestrator ruling 6, 2026-12-23).
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, Txt, useUi } from '../../../app/ui/primitives';
@@ -56,12 +56,18 @@ export function SignInScreen() {
   const [busy, setBusy] = useState(false);
   const y = useProtoY();
 
+  // One Google sign-in at a time (UI-987): a second tap inside the frame before "busy" drew opened a second account picker,
+  // and a sign-in that threw left the button spinning with nothing said.
+  const inFlight = useRef(false);
   const google = async () => {
+    if (inFlight.current) return;
     setErr(null);
     if (!terms) { setNag('si.terms.nagLogin'); return; }
     setNag(null);
+    inFlight.current = true;
     setBusy(true);
-    const r = await a.signInGoogle(true);
+    const r = await a.signInGoogle(true).catch((): GoogleResult => 'unknown');
+    inFlight.current = false;
     setBusy(false);
     if (r !== 'ok') setErr(ERR[r] ?? 'si.err.generic');
   };

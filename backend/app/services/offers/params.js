@@ -68,6 +68,10 @@ const LOCAL_IDLE_EVICT_S = 600;
 // per `windowMs`; a refused request is not counted (the playbackEvent limiter's rule).
 const OFFER_SOCKET_RATE = Object.freeze({ max: 10, windowMs: 10_000 });
 
+// RA-305, RA-310: the sample path runs about once a second, so what failed on it (an owed change, the baseline read)
+// is tried again at most this often (ms).
+const RETRY_AFTER_MS = 10_000;
+
 module.exports = Object.freeze({
   OFFER_MAX_PER_SET,
   OFFER_MIN_GAP_TRACKS,
@@ -90,4 +94,5 @@ module.exports = Object.freeze({
   SOURCE_SWEEP_S,
   LOCAL_IDLE_EVICT_S,
   OFFER_SOCKET_RATE,
+  RETRY_AFTER_MS,
 });

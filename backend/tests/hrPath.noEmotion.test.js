@@ -63,10 +63,12 @@ describe('H-26 · /api/pulse/state carries the body block, never a state', () =>
     lastNightSleep: { deep: 80, light: 200, rem: 90, date: new Date() },
   };
 
-  test('only body and restingHr, with closed body words', () => {
+  test('only body, restingHr and baseline, with closed words', () => {
     const body = { bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: '2026-12-17T10:00:00.000Z' };
-    const dto = toPulseStateDTO(profile, { body, restingHr: { bpm: 58, source: 'health_connect', at: '2026-12-16T06:00:00.000Z' } });
-    expect(Object.keys(dto).sort()).toEqual(['body', 'restingHr']);
+    const dto = toPulseStateDTO(profile, { body: { ...body, baseline: { bpm: 64, days: 12, compare: 'near', domain: 'stress', stateId: 'x' } }, restingHr: { bpm: 58, source: 'health_connect', at: '2026-12-16T06:00:00.000Z' } });
+    // `baseline` is H-26's later decision: the person's own usual pulse and a closed word of distance, never a state.
+    expect(Object.keys(dto).sort()).toEqual(['baseline', 'body', 'restingHr']);
+    expect(dto.baseline).toEqual({ bpm: 64, days: 12, compare: 'near' });
     expect(dto.body).toEqual(body); // every closed word passes through as given
     expect(BODY_WORDS).toContain(dto.body.bodyState);
     expect(dto.body.estimate).toBe(true);
@@ -76,9 +78,9 @@ describe('H-26 · /api/pulse/state carries the body block, never a state', () =>
     }
   });
 
-  test('no body and no resting rate: a null word, still an estimate, and a null resting block', () => {
+  test('no body and no resting rate: a null word, still an estimate, and null resting and baseline blocks', () => {
     const dto = toPulseStateDTO(profile, {});
-    expect(dto).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null });
+    expect(dto).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null, baseline: null });
   });
 
   test('each of the five closed words reaches the wire', () => {
@@ -91,5 +93,12 @@ describe('H-26 · /api/pulse/state carries the body block, never a state', () =>
   test('a body word outside the closed set never reaches the wire', () => {
     const dto = toPulseStateDTO(profile, { body: { bodyState: 'acute-stress', estimate: true, source: 'ble_strap', sampleAt: null } });
     expect(dto.body.bodyState).toBeNull();
+  });
+
+  test('the baseline says only its four closed words of distance; any other word is null', () => {
+    expect([...VOCAB.baselineCompare].sort()).toEqual(['above', 'below', 'near', 'slightly_above']);
+    const compareOf = (compare) => toPulseStateDTO(profile, { body: { baseline: { bpm: 64, days: 12, compare } } }).baseline.compare;
+    for (const word of VOCAB.baselineCompare) expect(compareOf(word)).toBe(word);
+    for (const word of ['stressed', 'acute-stress', 'anxious', '', null]) expect(compareOf(word)).toBeNull();
   });
 });

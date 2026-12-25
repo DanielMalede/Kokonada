@@ -9,8 +9,7 @@ export const SPACE = { s0: SCALE[0], s2: SCALE[1], s4: SCALE[2], s8: SCALE[3], s
 export const GAP_DP = PEBBLE.spacing.commonGapDp;
 /** The wide side padding of a note, a status bar and a plate (.note, .offl, .aib: 14). */
 export const NOTE_PAD_X_DP = 14;
-/** A serif title on more than one line stands on 1.25, a sentence under it on 1.55. */
-export const TITLE_LINE = 1.25;
+/** The sentence under a dialog's title (14 on 1.55). */
 export const SENTENCE_LINE = 1.55;
 export const RING_DP = PEBBLE.components.selectedState.ringWidthDp;
 export const PILL = PEBBLE.radius.pill;

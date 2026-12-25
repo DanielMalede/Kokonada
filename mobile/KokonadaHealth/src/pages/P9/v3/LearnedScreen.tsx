@@ -26,7 +26,7 @@ function Tile({ text, live, testID, line = 1.5 }: { text: string; live?: boolean
 export function LearnedScreen() {
   const tr = useT();
   const a = useActions();
-  const { learned, online, serverDown, minor } = useApp(useShallow((s) => ({ learned: s.learned, online: s.online, serverDown: s.serverDown, minor: s.minor })));
+  const { learned, online, serverDown } = useApp(useShallow((s) => ({ learned: s.learned, online: s.online, serverDown: s.serverDown })));
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const reachable = online && !serverDown;
@@ -58,7 +58,7 @@ export function LearnedScreen() {
           </Group>
         ) : null}
         <PGText step="caption" tone={3} style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>
-          {tr(minor ? 'learned.keepMinor' : 'learned.keep')} {tr('learned.rowsNote')}
+          {tr('learned.keep')} {tr('learned.rowsNote')}
         </PGText>
         {learned.state === 'list' ? <GlassCta testID="learned-reset" label={tr('learned.resetAll')} disabled={!reachable} onPress={() => setConfirm(true)} /> : null}
       </PageScroll>
@@ -69,7 +69,7 @@ export function LearnedScreen() {
           cannotRestore={tr('lrnreset.body')}
           confirm={tr('lrnreset.go')}
           cancel={tr('common.cancel')}
-          busy={busy}
+          busy={busy} onBusy={() => a.showToast('saving.wait')}
           onConfirm={() => { void reset(); }}
           onCancel={() => setConfirm(false)}
         />

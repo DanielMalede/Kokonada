@@ -52,6 +52,12 @@ export type MachineState = {
    * one of them later with no set live, it is paused once. Any other track reported first lets it go.
    */
   abandoned: string[] | null;
+  /** MB-596: the Spotify app was closed while this set played; until a song is started again its own reports count for nothing. */
+  gone: boolean;
+  /** Spotify was closed while the set was paused already (a call): nothing is claimed, but what a new Spotify holds is not our song. */
+  away: boolean;
+  /** MB-597: the sound does not come from this phone (soundPlace.ts). */
+  elsewhere: boolean;
   ops: Record<number, Op>;
 };
 
@@ -69,6 +75,9 @@ export type MachineEvent =
   /** A command's answer: playUri for a start, pause/resume for a call. */
   | { type: 'answer'; startId?: number; ref?: number; ok: boolean; error?: unknown }
   | { type: 'timeout'; startId: number }
+  /** The Spotify app was closed: while the set played and this phone fell silent, or while the set was paused. */
+  | { type: 'gone' }
+  | { type: 'elsewhere'; on: boolean }
   | { type: 'read'; startId: number; st: Report | null };
 
 export type Effect =
@@ -84,7 +93,7 @@ export type Effect =
 
 export const initialState = (): MachineState => ({
   disposed: false, uris: [], index: -1, playing: false, msToTrackEnd: 0, actual: null, noTrack: false, start: null, lastStartId: 0,
-  playRef: null, lastOutside: null, abandoned: null, ops: {},
+  playRef: null, lastOutside: null, abandoned: null, gone: false, away: false, elsewhere: false, ops: {},
 });
 
 /** The queue is live: a position of the set is the current one. */
@@ -92,7 +101,8 @@ export const live = (s: MachineState) => s.index >= 0 && s.index < s.uris.length
 
 /** The current song could not be started (nothing of the set is Spotify's current track), or Spotify has no track. */
 const silent = (s: MachineState) => live(s) && !s.start && !s.playing && (s.actual === null || s.noTrack);
-export const soundOf = (s: MachineState): PlayerSound => (s.disposed ? 'ok' : s.start ? 'loading' : silent(s) ? 'stopped' : 'ok');
+export const soundOf = (s: MachineState): PlayerSound =>
+  (s.disposed ? 'ok' : s.start ? 'loading' : !live(s) ? 'ok' : s.gone ? 'closed' : silent(s) ? 'stopped' : s.elsewhere && s.playing ? 'elsewhere' : 'ok');
 
 export function step(prev: MachineState, e: MachineEvent, heardMs: number): [MachineState, Effect[]] {
   const s: MachineState = { ...prev, ops: { ...prev.ops }, start: prev.start ? { ...prev.start, waiters: [...prev.start.waiters] } : null };
@@ -120,6 +130,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
 
   const begin = (i: number, cause: BoundaryCauseOrNull, ref?: number) => {
     supersede();
+    s.gone = false; s.away = false;
     if (i >= s.uris.length) {
       // Past the last track: the set is over; Spotify is paused so its autoplay does not run on.
       s.index = s.uris.length; s.playing = false; s.actual = null;
@@ -202,7 +213,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       // With no set live nor starting there is nothing of ours to resume: after a stop no command makes a sound.
       if (!live(s) && !s.start) { settle(e.ref); break; }
       // Nothing of ours is Spotify's current track: a bare resume would play whatever it had before. The song is started again.
-      if (silent(s)) { begin(s.index, null, e.ref); break; }
+      if (silent(s) || s.away) { begin(s.index, null, e.ref); break; }
       s.ops[e.ref] = { kind: 'resume' };
       fx.push({ kind: 'link', ref: e.ref });
       break;
@@ -210,7 +221,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       if (s.start) s.abandoned = s.uris; // its track may still start after this (RA-41)
       supersede();
       if (s.playRef !== null) { settle(s.playRef, false); s.playRef = null; }
-      s.uris = []; s.index = -1; s.playing = false; s.actual = null; s.lastOutside = null;
+      s.uris = []; s.index = -1; s.playing = false; s.actual = null; s.lastOutside = null; s.gone = false; s.away = false;
       emit(null); // at once: a play that comes while the pause is out owns the player from then on (RA-36)
       // A pause or resume still out ends here: its late answer (a resume after the stop) changes nothing.
       Object.keys(s.ops).forEach((k) => settle(Number(k)));
@@ -280,6 +291,17 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       if (heard(e.st, st)) succeed(e.st!.trackUri!); else fail();
       break;
     }
+    case 'gone':
+      if (!live(s) || s.start) break;
+      if (!s.playing) { s.away = true; break; } // the pause has its own cause; "continue" starts the song again
+      // Music that went on from another device did not stop with this phone's Spotify.
+      if (s.elsewhere) break;
+      s.gone = true; s.playing = false; s.actual = null;
+      emit(null);
+      break;
+    case 'elsewhere':
+      s.elsewhere = e.on;
+      break;
     case 'report': {
       const r = e.st;
       if (typeof r.positionMs === 'number' && typeof r.durationMs === 'number') s.msToTrackEnd = Math.max(0, r.durationMs - r.positionMs);
@@ -301,6 +323,16 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
           else if (!r.isPaused) { s.abandoned = null; fx.push({ kind: 'pause' }); }
         }
         break;
+      }
+      if (s.gone) {
+        // Spotify, started again by its own service, tells whatever it held before: only our song playing is the set again.
+        if (r.isPaused || r.trackUri !== s.uris[s.index]) break;
+        s.gone = false;
+      }
+      if (s.away) {
+        // Back with our own song: it goes on from where it was. Anything else is not this set's, and no boundary.
+        if (r.trackUri !== (s.actual ?? s.uris[s.index])) break;
+        s.away = false;
       }
       s.noTrack = !r.trackUri;
       if (!r.trackUri) {

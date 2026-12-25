@@ -20,7 +20,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const mockStore = new Map();
 const mockRedis = {
-  async set(k, v) { mockStore.set(k, v); return 'OK'; },
+  async set(k, v, ...opts) { if (opts.includes('NX') && mockStore.has(k)) return null; mockStore.set(k, v); return 'OK'; },
   async get(k) { return mockStore.has(k) ? mockStore.get(k) : null; },
 };
 jest.mock('../app/config/redis', () => ({ getRedis: () => mockRedis, connectRedis: async () => {}, createConnection: () => null }));
@@ -30,6 +30,9 @@ jest.mock('google-auth-library', () => ({ OAuth2Client: jest.fn().mockImplementa
 
 const User = require('../app/models/User');
 const RefreshToken = require('../app/models/RefreshToken');
+const Device = require('../app/models/Device');
+const devices = require('../app/services/auth/devices');
+const { newPhone, signedInstallation } = require('./helpers/installationProof');
 const tokenService = require('../app/services/auth/tokenService');
 const { createAuthRouter } = require('../app/routes/auth');
 const { createSocketServer } = require('../app/sockets/index');
@@ -70,6 +73,7 @@ beforeEach(async () => {
   mockStore.clear();
   await User.deleteMany({});
   await RefreshToken.deleteMany({});
+  await Device.deleteMany({});
   user = await User.create({ ssoProvider: 'google', ssoId: `sso-${crypto.randomUUID()}`, email: 'two@example.test' });
 });
 
@@ -95,16 +99,21 @@ const waitFor = async (pred, ms = 5000) => {
 
 describe('H-42 · POST /api/auth/sessions/revoke-others', () => {
   it('the other phone is signed out everywhere it holds a credential; this phone gets a new session', async () => {
-    const a = await tokenService.issueSession(uid(), { ep: 0, did: 'inst-a' });
+    const phone = newPhone();
+    const did = phone.installationId;
+    await Device.create({ userId: user._id, installationId: did, publicKey: phone.publicKey, firstSeenAt: new Date() });
+    await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: did } });
+    const installation = signedInstallation(phone, { nonce: (await devices.issueNonce()).nonce, purpose: 'sign_out_others', account: `user:${uid()}` });
+    const a = await tokenService.issueSession(uid(), { ep: 0, did });
     const b = await tokenService.issueSession(uid(), { ep: 0, did: 'inst-b' });
     const sockA = await openSocket(a.token);
     const sockB = await openSocket(b.token);
 
-    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(a.token)).send({ reason: 'user' });
+    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(a.token)).send({ reason: 'user', installation });
     expect(res.status).toBe(200);
     expect(res.body).toEqual(expect.objectContaining({ token: expect.any(String), refreshToken: expect.stringMatching(/^krt_/) }));
     expect(res.body.user).toEqual(expect.objectContaining({ id: uid() }));
-    expect(jwt.decode(res.body.token)).toMatchObject({ typ: 'access', ep: 1, did: 'inst-a' });
+    expect(jwt.decode(res.body.token)).toMatchObject({ typ: 'access', ep: 1, did });
     expect((await User.findById(user._id).lean()).authEpoch).toBe(1);
 
     // The other phone: auth_revoked, then the socket closes; its refresh answers SESSION_REVOKED (R-33).

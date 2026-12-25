@@ -23,6 +23,11 @@ const CONCURRENCY = 4;
 // requests still open are cancelled and what was answered is returned (complete: false); with nothing answered it is
 // SPOTIFY_UNAVAILABLE.
 const DEADLINE_MS = 12_000;
+// RA-312: the token refresh (and a second one after a 401) is not a request of runAll, so its wait is not under runAll's
+// deadline: a token endpoint that never answers would cost its own timeout twice before any request. The whole lookup is
+// raced against one timer that ends it a moment after the deadline (runAll itself ends at the deadline, so a partial answer
+// is never cut short by this one).
+const DEADLINE_GRACE_MS = 500;
 const ID_RE = /^[A-Za-z0-9]{22}$/;
 
 // BE-747 (RA-210): a user's looks are budgeted in TRACKS, not in looks: 20 looks of 50 would be 1000 requests on the
@@ -63,10 +68,16 @@ async function fetchTitles(user, ids) {
 
   const startedAt = Date.now();
   let run;
+  let overall;
   try {
-    run = await spotify.withFreshToken(user, (token) => runAll(token, wanted, Math.max(1, DEADLINE_MS - (Date.now() - startedAt))));
+    const work = spotify.withFreshToken(user, (token) => runAll(token, wanted, Math.max(1, DEADLINE_MS - (Date.now() - startedAt))));
+    work.catch(() => {}); // when the timer wins, a late failure of the abandoned work is not an unhandled rejection
+    const cutOff = new Promise((_resolve, reject) => { overall = setTimeout(() => reject(closedError('SPOTIFY_UNAVAILABLE')), DEADLINE_MS + DEADLINE_GRACE_MS); });
+    run = await Promise.race([work, cutOff]);
   } catch (err) {
     throw classify(err);
+  } finally {
+    clearTimeout(overall);
   }
   const { answers, failed, rateLimited, refused, timedOut } = run;
   const answered = [...answers.values()].some((a) => a.title !== null);
@@ -104,7 +115,7 @@ async function runAll(token, ids, budgetMs) {
   };
   let timer;
   const deadline = new Promise((resolve) => {
-    timer = setTimeout(() => { state.timedOut = true; resolve(); }, budgetMs);
+    timer = setTimeout(() => { state.timedOut = true; cancel.abort(); resolve(); }, budgetMs);
   });
   try {
     await Promise.race([Promise.all(Array.from({ length: Math.min(CONCURRENCY, ids.length) }, worker)), deadline]);
@@ -124,4 +135,4 @@ function classify(err) {
   return closedError('SPOTIFY_UNAVAILABLE');
 }
 
-module.exports = { fetchTitles, PAGE_DEFAULT, PAGE_MAX, CONCURRENCY, DEADLINE_MS, BUDGET_TRACKS, _resetBudget };
+module.exports = { fetchTitles, PAGE_DEFAULT, PAGE_MAX, CONCURRENCY, DEADLINE_MS, DEADLINE_GRACE_MS, BUDGET_TRACKS, _resetBudget };

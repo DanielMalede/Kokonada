@@ -16,10 +16,10 @@ import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { AvatarButton } from '../../P3/v3/PageAvatar';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { rgbaString } from '../../../design/pg/color/colour';
-import type { PulseStateV3 } from '../../../net/wire';
+import type { BaselineCompare, PulseStateV3 } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { pm } from '../../pageMetrics';
-import { MiniLayer, MiniRoom } from '../../MiniOver';
+import { MiniLayer, useMiniExtra, useMiniShown } from '../../MiniOver';
 import { useSecureScreen } from '../../../native/secureScreen';
 
 const MIN = 60_000;
@@ -90,11 +90,19 @@ function StatusLine({ pulse, lost, syncing }: { pulse: { data: PulseStateV3 | nu
   return <View accessibilityLiveRegion="polite" testID="body-status" style={{ minHeight: 18 }}>{line}</View>;
 }
 
-/** The line under the sentence (prototype data-bs, L716): too old to compare, Health Connect no longer updating, or no personal baseline yet
- *  (`bodyReading().baseline` is null: the state computes none, so the line never compares to one). Says nothing the data cannot back. */
-export function lineUnder(p: { old: boolean; lost: boolean; hours: number | null }): { key: StrKey; n?: number } {
+/** The line under the sentence (prototype data-bs, L715-L716): too old to compare, Health Connect no longer updating, no personal baseline yet,
+ *  or how the heart rate stands against the person's own baseline (near, a little above, above: the prototype's words). A baseline with no
+ *  fresh sample, and a heart rate below it (no words in the prototype), draw no sentence. Says nothing the data cannot back. */
+export function lineUnder(p: { old: boolean; lost: boolean; hours: number | null; baseline: { compare: BaselineCompare | null } | null }): { key: StrKey | null; n?: number } {
   if (p.old) return { key: 'bodyScr.base.old' };
-  return p.lost && p.hours !== null ? { key: 'bodyScr.base.hcStale', n: p.hours } : { key: 'bodyScr.base.none' };
+  if (p.lost && p.hours !== null) return { key: 'bodyScr.base.hcStale', n: p.hours };
+  if (!p.baseline) return { key: 'bodyScr.base.none' };
+  switch (p.baseline.compare) {
+    case 'near': return { key: 'bodyScr.base.near' };
+    case 'above': return { key: 'bodyScr.base.above' };
+    case 'slightly_above': return { key: 'bodyScr.base.slightlyAbove' };
+    default: return { key: null };
+  }
 }
 
 /** The reading: the sentence that names the state, the line under it with how sure (the data's age), the resting heart rate and the sources. */
@@ -107,7 +115,9 @@ function Reading({ data, sources, reading, lost }: { data: PulseStateV3; sources
   const rest = data.restingHr;
   const restAge = rest ? ageOf(rest.at, Date.now()).when : null;
   const hours = when?.key === 'bodyScr.age.hours' ? when.n ?? null : null;
-  const under = lineUnder({ old, lost, hours });
+  // The state's reading carries the server's baseline (H-26, MB-667); without a reading the screen's own pulse block is the same field.
+  const baseline = reading ? reading.baseline : (data.baseline ?? null);
+  const under = lineUnder({ old, lost, hours, baseline });
   const low = reading ? reading.confidence === 'low' : old || when?.key === 'bodyScr.age.hours' || when?.key === 'bodyScr.age.day';
   return (
     <View style={{ gap: pm.n10 }}>
@@ -115,7 +125,7 @@ function Reading({ data, sources, reading, lost }: { data: PulseStateV3; sources
         <View testID="body-reading" style={{ alignItems: 'center', gap: space.s2, paddingHorizontal: space.s12 }}>
           <Txt v="caption" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.estimate')}{data.body.source ? ` · ${tr(`bodyScr.source.${data.body.source}` as StrKey)}` : ''}</Txt>
           <Txt v="voiceS" testID="body-sentence" style={{ textAlign: 'center', lineHeight: pm.n30 }}>{tr(old ? 'bodyScr.head.old' : (`bodyScr.head.${word}` as StrKey))}</Txt>
-          <Txt v="label" tone={2} testID="body-line" style={{ textAlign: 'center' }}>{tr(under.key, under.n === undefined ? undefined : { n: under.n })} {tr('bodyScr.confidence')} <Txt v="label" tone={2} bold style={{ fontWeight: '500' }}>{tr(low ? 'bodyScr.conf.low' : 'bodyScr.conf.mid')}</Txt></Txt>
+          <Txt v="label" tone={2} testID="body-line" style={{ textAlign: 'center' }}>{under.key ? `${tr(under.key, under.n === undefined ? undefined : { n: under.n })} ` : ''}{tr('bodyScr.confidence')} <Txt v="label" tone={2} bold style={{ fontWeight: '500' }}>{tr(low ? 'bodyScr.conf.low' : 'bodyScr.conf.mid')}</Txt></Txt>
         </View>
       ) : <Txt v="voiceS" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.noReading')}</Txt>}
       <View style={{ flexDirection: 'row', gap: pm.n10 }}>
@@ -123,7 +133,7 @@ function Reading({ data, sources, reading, lost }: { data: PulseStateV3; sources
           <GlassPanel usage="tiles" radius={20} testID="tile-resting" style={{ flex: 1, paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
             <Txt v="caption" tone={2}>{tr('bodyScr.restHr')}</Txt>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: pm.n6 }}>
-              <PGText step="voice.s" numeric>{String(rest.bpm)}</PGText>
+              <PGText step="title" weight={400} numeric testID="resting-number" style={{ fontSize: pm.n24, lineHeight: pm.n28p8 }}>{String(rest.bpm)}</PGText>
               <Txt v="caption" tone={2}>{tr('bodyScr.bpm')}</Txt>
             </View>
             <Txt v="caption" tone={2}>{tr(`bodyScr.source.${rest.source}` as StrKey)}</Txt>
@@ -178,6 +188,8 @@ function BodySkeleton() {
 }
 
 export function BodyScreen() {
+  const miniShown = useMiniShown();
+  const [miniExtra, setMiniHeight] = useMiniExtra();
   useSecureScreen();
   const tr = useT();
   const a = useActions();
@@ -209,7 +221,7 @@ export function BodyScreen() {
   if (!consent) {
     return (
       <View style={{ flex: 1 }}>
-      <ScreenFrame testID="body">
+      <ScreenFrame testID="body" miniShown={miniShown} miniExtra={miniExtra}>
         <TitleRow refreshLabel="" onRefresh={() => undefined} disabled showRefresh={false} />
         <PebbleSpace />
         <View style={{ alignItems: 'center', gap: pm.n6, paddingHorizontal: pm.n14 }}>
@@ -222,9 +234,8 @@ export function BodyScreen() {
           </GlassPanel>
         ) : <View style={{ alignSelf: 'center', width: 210 }}><PrimaryButton label={tr('bodyScr.connect')} onPress={() => a.openConsent('body')} /></View>}
         <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4 }}>{tr('bodyScr.notMedical')}</Txt>
-        <MiniRoom />
       </ScreenFrame>
-      <MiniLayer />
+      <MiniLayer onHeight={setMiniHeight} />
       </View>
     );
   }
@@ -233,19 +244,18 @@ export function BodyScreen() {
   if (loading && !pulse.data) {
     return (
       <View style={{ flex: 1 }}>
-        <ScreenFrame testID="body">
+        <ScreenFrame testID="body" miniShown={miniShown} miniExtra={miniExtra}>
           <TitleRow refreshLabel={tr('bodyScr.syncing')} disabled onRefresh={() => undefined} showRefresh />
           <BodySkeleton />
-          <MiniRoom />
         </ScreenFrame>
-        <MiniLayer />
+        <MiniLayer onHeight={setMiniHeight} />
       </View>
     );
   }
 
   return (
     <View style={{ flex: 1 }}>
-    <ScreenFrame testID="body">
+    <ScreenFrame testID="body" miniShown={miniShown} miniExtra={miniExtra}>
       <TitleRow refreshLabel={tr(loading ? 'bodyScr.syncing' : 'bodyScr.refresh')} disabled={loading} onRefresh={() => { void refresh(); }} showRefresh />
       <StatusLine pulse={pulse} lost={lost} syncing={loading} />
       <PebbleReading bpm={reading?.bpm ?? null} dash={reading?.age === 'old'} word={word ? tr(`body.${word}` as StrKey) : null} />
@@ -255,9 +265,8 @@ export function BodyScreen() {
       {done && pulse.state === 'ready' ? <Txt v="label" tone={2} live>{tr('bodyScr.updatedDone')}</Txt> : null}
       <Notice text={aiNoticeKeys(word).map((k) => tr(k)).join(' ')} />
       <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4, paddingHorizontal: space.s8 }}>{tr('bodyScr.notMedical')}</Txt>
-      <MiniRoom />
     </ScreenFrame>
-    <MiniLayer />
+    <MiniLayer onHeight={setMiniHeight} />
     </View>
   );
 }

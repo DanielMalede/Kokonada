@@ -5,14 +5,17 @@
 //
 // The report button and its note are drawn only when `onReport` is given: today there is no support address (owner
 // decision), so the boundary passes none and the screen shows "reopen" alone.
-import React from 'react';
+import React, { useContext } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
 import { themes, rgba, type ThemeName } from '../../../app/theme/pebble';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { fontFace } from '../../../design/v2/typeface/faces';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { t, type Lang } from '../../../i18n/v3/t';
-import { PLAIN, blockTop } from './plainMetrics';
+import { useSurfaceFrame } from '../../../design/pg/surface/surfaceFrame';
+import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
+import { PLAIN, blockTop, plainBox } from './plainMetrics';
+import { CrashEntrance } from './CrashEntrance';
 
 /** The pebble's place in the prototype's frame (SCN.crash, :900): x 195, y 300, radius 84. */
 const PEBBLE_AT = { x: 195, y: 300, r: 84, frameWidth: 390 } as const;
@@ -47,7 +50,10 @@ export type CrashScreenProps = {
 
 export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebble = true }: CrashScreenProps) {
   const window = useWindowDimensions();
-  const { width, height } = frame ?? window;
+  const surface = useSurfaceFrame(); // null when the app failed above the surface: then the window, as before
+  const insets = useContext(SystemInsetsContext);
+  const { width, height } = frame ?? (surface && surface.height > 0 ? { width: surface.width, height: surface.height } : window);
+  const { bottom } = frame ? { bottom: PLAIN.bottom } : plainBox(window, surface, insets?.bottom ?? null);
   const c = themes[theme];
   const direction = lang === 'he' ? 'rtl' : 'ltr';
   const text = (size: number, line: number, color: string, weight = 400, family = 'Heebo'): TextStyle => ({
@@ -56,8 +62,9 @@ export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebb
 
   return (
     <View testID="crash" style={[styles.fill, { backgroundColor: c.ground, direction }]}>
+      <CrashEntrance>
       {pebble ? <PlainPebble theme={theme} width={width} height={height} /> : null}
-      <View testID="crash-block" style={{ position: 'absolute', top: blockTop(height), bottom: PLAIN.bottom, left: PLAIN.inset, right: PLAIN.inset }}>
+      <View testID="crash-block" style={{ position: 'absolute', top: blockTop(height), bottom, left: PLAIN.inset, right: PLAIN.inset }}>
         <ScrollView style={styles.fill} fadingEdgeLength={{ start: 0, end: PLAIN.fadeBottom }}
           contentContainerStyle={{ paddingTop: PLAIN.scrollPadTop, paddingBottom: PLAIN.scrollTail, gap: PLAIN.scrollGap }}>
           <Text testID="crash-title" accessibilityRole="header" allowFontScaling maxFontSizeMultiplier={VOICE_CAP}
@@ -83,6 +90,7 @@ export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebb
           ) : null}
         </View>
       </View>
+      </CrashEntrance>
     </View>
   );
 }

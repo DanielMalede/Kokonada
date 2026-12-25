@@ -139,11 +139,13 @@ async function replaySocketLane(opts) {
     throw new RangeError(`sim/replay: lane must be 'stream', 'watch' or 'direct' (got ${lane})`);
   }
 
-  registerBiometricHandler(socket);
-  socket._trigger('live_mode', { enabled: liveMode });
-
   const events = run.socket.events.slice(0, Number.isFinite(maxEvents) ? maxEvents : undefined);
   let prevAtMs = events.length ? events[0].atMs : 0;
+  // The push gate (BE-781) reads the replay's own clock, the one that moves with the events, never the machine's: hours of
+  // readings delivered in a moment would otherwise be one burst. Production's gate reads Date.now().
+  let replayNow = prevAtMs;
+  registerBiometricHandler(socket, { now: () => replayNow });
+  socket._trigger('live_mode', { enabled: liveMode });
   let delivered = 0;
 
   for (const ev of events) {
@@ -152,6 +154,7 @@ async function replaySocketLane(opts) {
       await flush();
     }
     prevAtMs = Math.max(prevAtMs, ev.atMs);
+    replayNow = prevAtMs;
 
     const simNow = injectSimTime ? { now: ev.atMs } : null;
     if (lane === 'stream') {

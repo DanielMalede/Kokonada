@@ -17,6 +17,7 @@ import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 import { Card, CardTitle, GlassCta, Group, LinkButton, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip, Tile, TileRow } from './kit';
 import { AgeWithdrawDialog } from './AgeWithdraw';
+import { useOnce } from './useOnce';
 import { useHealthCardStates } from './stateBridge';
 import { BackBar, Glyph } from '../../../app/ui/primitives';
 
@@ -28,8 +29,10 @@ const KEPT: Array<[StrKey, StrKey]> = [
 export function VaultScreen() {
   const tr = useT();
   const a = useActions();
-  const { grantId, withdrawPending, session, minor, wdHeld, lang } = useApp(useShallow((s) => ({
-    grantId: s.grantId, withdrawPending: s.withdrawPending, session: s.session, minor: s.minor, wdHeld: s.wdHeld, lang: s.lang,
+  // The withdrawal still owed to the server: one send at a time (UI-986); a second press sent the same grant twice.
+  const retry = useOnce();
+  const { grantId, withdrawPending, tries, since, needsLogin, bgNote, session, minor, wdHeld, lang } = useApp(useShallow((s) => ({
+    grantId: s.grantId, withdrawPending: s.withdrawPending, tries: s.withdrawTries, since: s.withdrawSince, needsLogin: s.withdrawNeedsLogin, bgNote: s.bgNote, session: s.session, minor: s.minor, wdHeld: s.wdHeld, lang: s.lang,
   })));
   const { hc, strap } = useHealthCardStates();
   const [ageOpen, setAgeOpen] = useState(false);
@@ -52,6 +55,8 @@ export function VaultScreen() {
       <BackBar label={tr('nav.you')} onPress={() => a.back()} />
       <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr('vault.title')}</PGText>
 
+      {bgNote && !grantId ? <Card testID="vault-wd-finished"><Para live line={1.5}>{tr('vault.c.finished', { at: when(bgNote) })}</Para></Card> : null}
+
       {wdHeld ? (
         <Card testID="vault-wdheld">
           <CardTitle>{tr('vault.wdh.title')}</CardTitle>
@@ -66,11 +71,14 @@ export function VaultScreen() {
           <View style={{ flex: 1 }}><CardTitle>{tr('vault.consent')}</CardTitle></View>
           <StatusChip testID="vault-consent-state" dot={state === 'active'} text={tr(state === 'active' ? 'vault.c.active' : state === 'device' ? 'vault.c.withdrawnDevice' : state === 'done' ? 'vault.c.withdrawn' : 'vault.c.none')} />
         </View>
-        {state === 'device' ? <Para live>{tr('vault.c.pending')}</Para> : null}
-        {state === 'device' ? <GlassCta label={tr('vault.c.retry')} onPress={() => { void a.withdrawConsent(); }} /> : null}
-        <Para>{tr(state === 'active' ? 'vault.c.immediate' : 'vault.c.anytime')}</Para>
-        <GlassCta label={tr(state === 'active' ? 'vault.c.withdraw' : 'vault.c.give')} onPress={() => a.go('consent')} />
-        <LinkButton label={tr('doc.what')} onPress={() => a.openDoc('what')} />
+        {/* L603: it waits for a sign-in; or how many tries since when (the plain line before a second try); L604: its one button. */}
+        {state === 'device' ? <Para live>{needsLogin ? tr('vault.c.pendingLogin') : tries > 1 && since ? tr('vault.c.pendingTries', { n: tries, since: when(since) }) : tr('vault.c.pending')}</Para> : null}
+        {state === 'device' && needsLogin ? <GlassCta testID="vault-wd-login" label={tr(session?.kind === 'email' ? 'si.email.login' : 'notme2.google.go')} onPress={() => a.relogin()} /> : null}
+        {state === 'device' && !needsLogin ? <GlassCta testID="vault-wd-retry" label={tr('vault.c.retry')} disabled={retry.busy} onPress={() => { void retry.run(() => a.withdrawConsent()); }} /> : null}
+        {/* While a withdrawal waits for the server the card says only that (prototype L602-604): no "anytime" line, no "give" button; the retry above is the one action. */}
+        {state !== 'device' ? <Para>{tr(state === 'active' ? 'vault.c.immediate' : 'vault.c.anytime')}</Para> : null}
+        {state !== 'device' ? <GlassCta testID="vault-consent-cta" label={tr(state === 'active' ? 'vault.c.withdraw' : 'vault.c.give')} onPress={() => a.go('consent')} /> : null}
+        {state !== 'device' ? <LinkButton label={tr('doc.what')} onPress={() => a.openDoc('what')} /> : null}
       </Card>
 
       <TileRow testID="vault-hc">
@@ -109,7 +117,7 @@ export function VaultScreen() {
       <Card testID="vault-kept" gap={space.s8}>
         <CardTitle>{tr('vault.kept')}</CardTitle>
         {KEPT.map(([k, f]) => <PairRow key={k} label={tr(k)} value={tr(f)} />)}
-        <PairRow label={tr('vault.k.tuning')} value={tr(minor ? 'vault.k.tuningMinor' : 'vault.k.tuningFor')} />
+        <PairRow label={tr('vault.k.tuning')} value={tr('vault.k.tuningFor')} />
         <PairRow label={tr('vault.k.baseline')} value={tr('vault.k.baselineFor')} />
         {minor ? <PairRow label={tr('vault.k.turn18')} value={tr('vault.k.turn18For')} /> : null}
         <Para line={1.55}>{tr('vault.encrypted')}</Para>
