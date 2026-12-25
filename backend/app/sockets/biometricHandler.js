@@ -50,7 +50,7 @@ const { Types: { ObjectId } } = require('mongoose');
 const setBus = require('../services/set/setBus');
 const setEngine = require('../services/set/setEngine');
 const setParams = require('../services/set/params');
-const { socketGate } = require('../services/set/rateLimit');
+const { socketGate, _resetUsers } = require('../services/set/rateLimit');
 const features = require('../config/features');
 const { publicPlan } = require('../services/set/planSnapshot');
 const { isVocab } = require('../contracts/wire');
@@ -362,9 +362,18 @@ function emptyPlaylistError(user, reqId, genericMessage) {
 const PLAYLIST_ERROR_REASONS = Object.freeze([
   'TIMEOUT', 'USER_NOT_FOUND', 'NO_PROVIDER', 'TOKEN_REFRESH_FAILED', 'EMPTY', 'NO_PLAYABLE_PROVIDER', 'GENERIC', 'NO_HEART_RATE',
   'PROVIDER_DOWN', // BE-860: Spotify fails everyone; it alone carries retryAfterSec
+  'RATE_LIMITED', // BE-624: this account asked for more builds than its budget (P-46), or flooded the door
 ]);
 const PROGRESS_CODES = Object.freeze(['IN_FLIGHT', 'WARMING_UP', 'LIBRARY_BUILDING', 'ASSEMBLING']);
 const providerDownError = (reqId, { retryAfterSec }) => ({ reqId, reason: 'PROVIDER_DOWN', message: 'The music service is not answering right now — try again later', retryAfterSec });
+const tooManyError = (reqId) => ({ reqId, reason: 'RATE_LIMITED', message: 'Too many requests in a row — please try again in a minute' });
+
+// BE-624 (P-46): the app's Spotify quota is one for everyone, so what one account may make it search is bounded. One budget per
+// account, over all its sockets and every event that builds, taken here in the process: it needs no Redis, so an outage never lifts it.
+function takeSearchBuild(state, userId) {
+  state.searchGate ??= socketGate({ socketRate: setParams.SEARCH_BUILD_RATE, userRate: setParams.SEARCH_BUILD_RATE });
+  return state.searchGate.take(`search:${userId}`);
+}
 const EMPTY_MESSAGE = 'Could not build a playlist from the current sources — try again';
 
 // A corpus discovery candidate is playable on the YouTube path only when it already carries a
@@ -562,7 +571,7 @@ function heartDiscoveryPort({ userId, musicProfile, bandTargets }) {
 // heart-triggered run, sent now when the user opens the session. Fire-and-forget from `live_mode`;
 // never throws, and a failure logs a fixed line (no user id, no genre, no error text).
 //
-// Bounded (resilience RA-1, round 2): no socket event is rate limited, so every Live edge and every
+// Bounded (resilience RA-1, round 2): live_mode has no rate limit of its own, so every Live edge and every
 // socket connecting in Live calls this. One refresh per user runs at a time in this process (the
 // in-flight map: a second call gets the running one), and one per user per
 // DISCOVERY_REFRESH_FLOOR_MS across sockets and processes (claimDiscoveryRefresh, recorded before any
@@ -796,6 +805,7 @@ function clearTimer(state) {
 function _resetDebounceState() {
   for (const state of debounceMap.values()) clearTimer(state);
   debounceMap.clear();
+  _resetUsers(); // the budgets of the accounts too
 }
 
 /**
@@ -860,7 +870,9 @@ async function attachSessionContext(socket, payload) {
     const sessionPlaylist = require('../services/spotifySessionPlaylist');
     const hasScope = (user.spotifyScopes || '').includes('playlist-modify-private');
     console.warn(`[sessionPlaylist] attaching tracks=${uris.length} playlist-modify-private=${hasScope}`);
-    const { contextUri } = await sessionPlaylist.writeSessionPlaylist(user, uris);
+    // BE-882: in turn with the rewrite after a press, which writes the same playlist.
+    const { contextUri } = await require('../services/set/tailPlaylist')
+      .inTurn(user._id ?? socket.data.user._id, () => sessionPlaylist.writeSessionPlaylist(user, uris));
     console.warn(`[sessionPlaylist] context attached tracks=${uris.length}`);
     return { ...payload, contextUri };
   } catch (e) {
@@ -1126,6 +1138,13 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const provider = playbackProvider || resolveMusicProvider(user);
     if (!provider) {
       emit('playlist_error', { message: 'No music provider connected', reqId, reason: 'NO_PROVIDER' });
+      return;
+    }
+
+    // BE-624: counted here, where the build is about to search, so a request that joined another or met a library still being
+    // built costs nothing. The phone hears it as "busy" and asks again by itself.
+    if (trigger === 'emotion' && !takeSearchBuild(state, userId)) {
+      emit('playlist_error', tooManyError(reqId));
       return;
     }
 
@@ -1548,7 +1567,9 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       const params = buildMoodParams(runTaps, musicProfile, { styles: set?.plan?.styles ?? [], excludeStyles: set?.plan?.excludeStyles ?? [], context: set ? set.contextKey : null });
       if (!params || typeof fetchTracks !== 'function') return null;
       const query = toDiscoveryQuery(params);
-      const deadlineAt = startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - MOOD_BUILD_RESERVE_MS;
+      // BE-905: no later than the step's own budget either (the model's time is already spent, so this is the same second budget again at most):
+      // a warming-up profile's 180 s ceiling is the phone's own give-up time, and a hung Spotify must not be allowed to run to it.
+      const deadlineAt = Math.min(Date.now() + AI_BUDGET_MS, startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - MOOD_BUILD_RESERVE_MS);
       console.warn(`[generate] model step failed — building from the mood's own parameters, ${Math.max(0, Math.round((deadlineAt - Date.now()) / 1000))}s left reqId=${reqId}`);
       let tracks;
       try {
@@ -1622,6 +1643,10 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // RA-22: the refresh is one more Spotify request, so a cut of IT goes through the same helper as the first
       // fetch's (it pauses Spotify discovery only if its own request was pending for a full call timeout).
       // RA-105: a run that was superseded asks Spotify nothing, and what it fetched is dropped.
+      // RA-329 (BE-669): the selection waits for the account's ledger writes still running (BE-899), up to 3 s. That wait is capped at half of what
+      // is left of the generation's wall clock, so a slow Redis after a hung model cannot spend the time the selection, the translation and the
+      // emit still need (the 3 s kept for them in a mood-only build equals the ledger's own ceiling).
+      ledgerWaitMs: Math.max(0, Math.floor((startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - Date.now()) / 2)),
       refreshDiscovery: makeRefreshDiscovery({
         fetchTracks,
         params: aiResult.params, query: aiResult.query, deadlineAt: discoveryDeadlineAt,
@@ -2275,7 +2300,13 @@ function registerBiometricHandler(socket, deps = {}) {
   // sends it, so it is accepted and ignored for one release (socket.md).
   socket.on('live_mode', () => {});
 
+  // BE-624: the two v2 doors take from one bucket at the set doors' own rates, before anything is read. A refused
+  // emotion_update has no answer in the contract and nobody waits for one; a refused request_playlist is told so.
+  const v2Gate = socketGate({ socketRate: setParams.SOCKET_RATE, userRate: setParams.USER_RATE, ...(typeof deps.now === 'function' ? { now: deps.now } : {}) });
+  const v2Open = () => v2Gate.take(`v2:${socket?.data?.user?._id}`);
+
   socket.on('emotion_update', (payload) => {
+    if (!v2Open()) return;
     const { taps, activity, mode } = _admitEmotionUpdate(payload);
     const state = getState(socketId);
     state.lastEmotionTaps = taps;
@@ -2291,6 +2322,7 @@ function registerBiometricHandler(socket, deps = {}) {
   // socket; Socket.IO preserves per-socket order so the cache is set first.
   socket.on('request_playlist', (payload) => {
     const { mode, reqId } = _admitRequest(payload);
+    if (!v2Open()) { socket.emit('playlist_error', tooManyError(reqId)); return; }
     const state = getState(socketId);
     if (mode) state.lastMode = mode;
     if (reqId !== undefined) state.lastReqId = reqId;

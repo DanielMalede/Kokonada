@@ -33,6 +33,8 @@ let stop;
 let asked;
 let model; // how the model answers: '500' | '429' | 'never' | 'ok'
 let spotifyEmpty;
+let spotifyHung; // BE-905: a search that never answers
+let hungModelAnswer; // the resolver of the one model request a 'hung' model holds
 beforeAll(async () => {
   stop = await startMongo('kokonada_model_down');
   vectorIndex.use({ queryNear: async () => [], getMany: async () => new Map() });
@@ -44,13 +46,16 @@ beforeEach(() => {
   spotify._resetProcessState();
   tailReserve.install();
   S.phones();
+  // The automock keeps its calls from one test to the next: without this the control below counted every earlier test's model request (15 of them,
+  // 3 failures x 5 tests, one request each since LLM_MAX_RETRIES is 0, plus its own: 16), not what the one build asked.
+  axios.post.mockReset(); axios.get.mockReset(); axios.put.mockReset();
   axios.put.mockImplementation(async () => ({ data: {} }));
-  asked = []; model = '500'; spotifyEmpty = false;
+  asked = []; model = '500'; spotifyEmpty = false; spotifyHung = false; hungModelAnswer = null;
   for (const m of ['log', 'warn', 'error', 'info']) jest.spyOn(console, m).mockImplementation(() => {});
   axios.post.mockImplementation(async () => {
     if (model === '500') throw httpError(500);
     if (model === '429') throw httpError(429);
-    if (model === 'never') return new Promise(() => {});
+    if (model === 'never') return new Promise((resolve) => { hungModelAnswer = resolve; }); // held: a test may answer it late
     return { data: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ target_bpm: 100, target_energy: 0.5, target_valence: 0.5, target_acousticness: 0.4, seed_artists: [], seed_genres: ['jazz'], mood_keywords: ['warm'], tempo_category: 'active' }) } }], usage: {} } };
   });
   axios.get.mockImplementation(async (url, { params = {} } = {}) => {
@@ -63,13 +68,14 @@ beforeEach(() => {
     }
     if (path === '/search' && params.type === 'playlist') {
       asked.push({ kind: 'search', q: params.q, params });
+      if (spotifyHung) return new Promise(() => {});
       return { data: { playlists: { items: spotifyEmpty ? [] : [{ id: params.q.replace(/ /g, '_'), owner: { id: 'x' } }] } } };
     }
     if (path === '/artists') return { data: { artists: String(params.ids).split(',').map((id) => ({ id, genres: Number(/(\d+)$/.exec(id)?.[1] ?? 0) % 2 ? ['heavy metal'] : ['ambient'] })) } };
     return { data: { tracks: { items: [] } } };
   });
 });
-afterEach(async () => { await S.drain(); await tailReserve._drain(); handler._resetDebounceState(); jest.restoreAllMocks(); delete process.env.GENERATION_AI_BUDGET_MS; delete process.env.VECTOR_DISCOVERY; });
+afterEach(async () => { await S.drain(); await tailReserve._drain(); handler._resetDebounceState(); jest.restoreAllMocks(); delete process.env.GENERATION_AI_BUDGET_MS; delete process.env.GENERATION_TIMEOUT_MS; delete process.env.VECTOR_DISCOVERY; require('../app/services/ledger/pendingWrites')._forget(); });
 
 const until = async (fn, ms = 20000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 10)); } };
 let n = 0;
@@ -84,8 +90,9 @@ async function freshUser() {
 }
 const settle = (emitted) => until(() => emitted.some(([ev]) => ev === 'playlist_ready' || ev === 'playlist_error'));
 
-async function buildSet({ styles = [], excludeStyles = [], variety = 'middle' } = {}) {
+async function buildSet({ styles = [], excludeStyles = [], variety = 'middle', onUser = null } = {}) {
   const userId = await freshUser();
+  if (onUser) onUser(userId);
   const s = await engine.start({ userId, payload: { v: 3, reqId: ++n, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.35, y: 0.25 }], contextKey: null, lang: 'he' }, deps: { resolveProvider: async () => 'spotify' } });
   expect(s.ok).toBe(true);
   await live.update(engine.keyOf.pending(userId, s.setId), (p) => ({ ...p, plan: { ...p.plan, variety, styles, excludeStyles } }), 900);
@@ -171,11 +178,56 @@ test('the model answers: the build is the one it always was (the control: the sa
   expect(searchesOf()).toEqual(['deep focus', 'instrumental study', 'concentration', 'focus flow']);
 });
 
+// RA-327: the model is hung, the set is built without it, and THEN the model answers: its answer sends Spotify nothing. The model's request is
+// held and answered by the test itself, after the set is out (the earlier version never answered, so it could not tell a late answer from no answer).
 test('the hung model answers late: it sends Spotify nothing (one build, one set of requests)', async () => {
   model = 'never';
   process.env.GENERATION_AI_BUDGET_MS = '300';
-  await buildSet();
+  const r = await buildSet();
+  expect(r.ready.tracks).toHaveLength(50);
   const before = asked.length;
-  await new Promise((r) => setTimeout(r, 400));
-  expect(asked.length).toBe(before);
+  expect(typeof hungModelAnswer).toBe('function'); // the model was asked and is still holding its request
+  hungModelAnswer({ data: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ target_bpm: 100, target_energy: 0.5, target_valence: 0.5, target_acousticness: 0.4, seed_artists: [], seed_genres: ['jazz'], mood_keywords: ['late'], tempo_category: 'active' }) } }], usage: {} } });
+  await new Promise((done) => setTimeout(done, 400));
+  expect(asked.length).toBe(before); // nothing was asked of Spotify by the late answer
+  expect(searchesOf()).toEqual(['deep focus', 'instrumental study', 'concentration', 'focus flow']);
+});
+
+// RA-328: an ordinary error AFTER discovery began is Spotify's, not the model's: no second search starts from the mood's own words (it would repeat
+// the same failure and double P-36's count). The model answers, the one Spotify discovery call fails with a 500, and it was called once.
+test('the model answers and Spotify fails: one discovery call, no second search from the mood\'s own words', async () => {
+  model = 'ok';
+  const send = jest.spyOn(spotify, 'fetchVibeDiscovery').mockRejectedValue(httpError(500));
+  await buildSet();
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(searchesOf()).toEqual([]); // the mood-only build asked nothing of Spotify either
+});
+
+// RA-329: a slow Redis (the account's ledger writes still running) and a hung model together. The selection waits for those writes up to 3 s, and a
+// mood-only build keeps 3 s for it: without the cap on that wait the two add up to the 30 s wall clock (here a 3.5 s one, so the test is fast).
+test('a hung model and a ledger write that never ends: the set still arrives inside the wall clock (the ledger wait is capped at the time left)', async () => {
+  model = 'never';
+  process.env.GENERATION_AI_BUDGET_MS = '400';
+  process.env.GENERATION_TIMEOUT_MS = '3500';
+  const writes = require('../app/services/ledger/pendingWrites');
+  const t0 = Date.now();
+  const r = await buildSet({ onUser: (userId) => writes.track(userId, new Promise(() => {})) });
+  expect(r.error).toBeUndefined();
+  expect(r.ready.tracks).toHaveLength(50);
+  expect(Date.now() - t0).toBeLessThan(3400);
+});
+
+// BE-905: the mood-only build runs inside the step's own budget, not the 180 s of a warming-up profile (the phone gives up at 180 s). Every profile
+// here is a just-built one, so it IS warming up: the model fails at once and Spotify's search never answers; the person gets the honest answer at
+// the step's budget, not 3 minutes on.
+test('a warming-up profile, a model error and a hung Spotify: cut at the step\'s budget, with today\'s honest error', async () => {
+  model = '500';
+  spotifyHung = true;
+  process.env.GENERATION_AI_BUDGET_MS = '600';
+  const t0 = Date.now();
+  const r = await buildSet();
+  expect(r.ready).toBeUndefined();
+  expect(r.error).toMatchObject({ reason: 'EMPTY' });
+  expect(Date.now() - t0).toBeLessThan(5000);
 });

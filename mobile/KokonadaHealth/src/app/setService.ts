@@ -230,7 +230,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
     Background.addListener('offerAnswered', (e) => {
       const o = current(e.offerId);
       if (!o) return;
-      if (e.result === 'ok') apply({ type: 'offer_answered', offerId: o.offerId, accept: e.accept, applied: e.applied });
+      if (e.result === 'ok') apply({ type: 'offer_answered', offerId: o.offerId, accept: e.accept, applied: e.applied, changed: e.changed });
       else if (e.result === 'expired') apply({ type: 'offer_cleared', offerId: o.offerId });
       // 'consent' and 'error': the server's own word (a withdrawal event) or the card decides; nothing is guessed here.
     }),

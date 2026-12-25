@@ -29,11 +29,12 @@ function track(userId, p) {
 }
 
 // null when nothing of this account is being written (the caller then reads at once, with no extra tick and no timer).
-function waitFor(userId) {
+// `maxMs` (RA-329): a caller with a wall clock to keep may cap the ceiling at the time it can spare; it can only shorten it.
+function waitFor(userId, maxMs = null) {
   const mine = userId ? writing.get(String(userId)) : null;
   if (!mine || !mine.size) return null;
   let timer;
-  const ceiling = new Promise((resolve) => { timer = setTimeout(resolve, waitMs); if (timer.unref) timer.unref(); });
+  const ceiling = new Promise((resolve) => { timer = setTimeout(resolve, Number.isFinite(maxMs) ? Math.max(0, Math.min(waitMs, maxMs)) : waitMs); if (timer.unref) timer.unref(); });
   return Promise.race([Promise.allSettled([...mine]), ceiling]).finally(() => clearTimeout(timer));
 }
 

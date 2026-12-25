@@ -4,7 +4,7 @@
 import React from 'react';
 import { accountMount, act, byTestId, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { flat, press, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
-import { ErasureDialog, GlassButton, Glyph, Note, PrimaryButton, QuietButton, SheetHead } from '../../../../app/ui/primitives';
+import { ErasureDialog, GlassButton, Glyph, Note, PrimaryButton, QuietButton, SheetHead, Txt } from '../../../../app/ui/primitives';
 import { Field } from '../../../../app/ui/forms';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 import { DelPendScreen } from '../DelPendScreen';
@@ -97,9 +97,68 @@ describe('sign-out with things not sent: the prototype\'s dialog (L931-941, UI-1
   };
   const REPORT = { momentId: 'm1', sentenceKey: 'rcpt.head.up', reason: 'wrong', lang: 'he' };
 
-  it('a queued sentence report is named in the list, and the line about the requests still owed is there', async () => {
+  // MB-841: each line says only what the code does (H-53: the server takes these requests only from a signed-in session).
+  const WD = { withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00.000Z' };
+  const DELETE = { pendingDeletes: [{ momentId: 'm1' }] };
+  const FORGET = { pendingForgets: ['tap.low'] };
+  const SPOTIFY = { spotifyOwed: '2026-12-01T10:00:00.000Z' }; // MB-843: the disconnect that waits for a connection
+
+  it('the words are the ones that are true: only a withdrawal goes on its own; a deletion and a forget wait for the next sign-in here; a report is deleted', () => {
+    expect(he('logout.pendingWd')).toContain('יישלח לבד כשהחיבור יחזור, גם בלי להיכנס שוב');
+    expect(he('logout.pendingMoment')).toBe('מחיקת רגע: תישלח רק אחרי כניסה חוזרת לחשבון הזה בטלפון הזה. אם האפליקציה תימחק לפני כן, הרגע יישאר בחשבון.');
+    expect(he('logout.pendingForget')).toBe('בקשה לשכוח משהו שנלמד: תישלח רק אחרי כניסה חוזרת לחשבון הזה בטלפון הזה. אם האפליקציה תימחק לפני כן, מה שנלמד יישאר בחשבון.');
+    expect(he('logout.pendingReport')).toBe('דיווח על משפט שעוד לא נשלח: יציאה עכשיו תמחק אותו, והוא לא יישלח.');
+    expect(he('logout.unsentSite')).toBe('אפשר לבקש מחיקה גם באתר: [כתובת דף המחיקה].');
+    expect(he('logout.pendingSpotify')).toBe('ניתוק Spotify: יישלח רק אחרי כניסה חוזרת לחשבון הזה בטלפון הזה. עד אז Spotify נשארת מחוברת לחשבון.');
+  });
+
+  it('a withdrawal alone: its line, and the line that the phone keeps one permission and nothing else; "sign out"', async () => {
+    const { d } = await open(WD);
+    expect(d().lines).toEqual([he('logout.body'), he('logout.pendingWd'), he('logout.unsentSub')]);
+    expect(d().confirm).toBe(he('logout.go'));
+  });
+
+  it('a moment deletion alone: kept for the next sign-in, so the line about one permission is not said; the website line is; "sign out"', async () => {
+    const { d } = await open(DELETE);
+    expect(d().lines).toEqual([he('logout.body'), he('logout.pendingMoment'), he('logout.unsentSite')]);
+    expect(d().confirm).toBe(he('logout.go'));
+  });
+
+  it('a forget alone: the same shape', async () => {
+    const { d } = await open(FORGET);
+    expect(d().lines).toEqual([he('logout.body'), he('logout.pendingForget'), he('logout.unsentSite')]);
+    expect(d().confirm).toBe(he('logout.go'));
+  });
+
+  it('a Spotify disconnect alone is named, and it is a request: the title says so; nothing is said of the website (it deletes accounts, not links) or of one permission; "sign out"', async () => {
+    const { d } = await open(SPOTIFY);
+    expect([d().title, d().lines, d().confirm]).toEqual([he('logout.unsent'), [he('logout.body'), he('logout.pendingSpotify')], he('logout.go')]);
+  });
+
+  it('a withdrawal with a Spotify disconnect: the phone keeps more than one thing, so the one-permission line is not said; the website sentence is', async () => {
+    const { d } = await open({ ...WD, ...SPOTIFY });
+    expect(d().lines).toEqual([he('logout.body'), he('logout.pendingWd'), he('logout.pendingSpotify'), he('logout.unsentSite')]);
+  });
+
+  it('a deletion with a Spotify disconnect: both, and the website sentence once', async () => {
+    const { d } = await open({ ...DELETE, ...SPOTIFY });
+    expect(d().lines).toEqual([he('logout.body'), he('logout.pendingMoment'), he('logout.pendingSpotify'), he('logout.unsentSite')]);
+  });
+
+  it('a sentence report alone: it is deleted by signing out, nothing else is said about requests, and the button says "anyway"', async () => {
     const { d } = await open({ pendingReports: [REPORT] });
-    expect([d().title, d().lines]).toEqual([he('logout.unsent'), expect.arrayContaining([he('logout.pendingReport'), he('logout.unsentSub')])]);
+    expect([d().title, d().lines, d().confirm]).toEqual([he('logout.unsent'), [he('logout.body'), he('logout.pendingReport')], he('logout.goAnyway')]);
+  });
+
+  it('moments that never went up alone: they are deleted from the phone, and the button says "anyway"', async () => {
+    const { d } = await open({ pendingMoments: [{}] });
+    expect([d().lines, d().confirm]).toEqual([[he('logout.body'), he('logout.unsentMoments1')], he('logout.goAnyway')]);
+  });
+
+  it('all together: every line, the website line and not the one-permission line, and "anyway"', async () => {
+    const { d } = await open({ ...WD, ...DELETE, ...FORGET, ...SPOTIFY, pendingReports: [REPORT], pendingMoments: [{}, {}] });
+    expect(d().lines).toEqual([he('logout.body'), he('logout.unsentMomentsN', { n: 2 }), he('logout.pendingWd'), he('logout.pendingMoment'), he('logout.pendingForget'), he('logout.pendingSpotify'), he('logout.pendingReport'), he('logout.unsentSite')]);
+    expect(d().confirm).toBe(he('logout.goAnyway'));
   });
 
   it('no export offer sits in it: it is the list and the two buttons (L938-939)', async () => {
@@ -107,11 +166,13 @@ describe('sign-out with things not sent: the prototype\'s dialog (L931-941, UI-1
     expect(r.root.findAllByType(Glyph).filter((g) => g.props.name === 'download')).toHaveLength(0);
   });
 
-  it('"sign out anyway" is only for moments that were not uploaded; for requests the button says "sign out"', async () => {
+  it('"sign out anyway" is for what the sign-out loses (moments, a report); for requests that are kept the button says "sign out"', async () => {
     const reports = await open({ pendingReports: [REPORT] });
-    expect([reports.d().confirm, reports.d().cancel]).toEqual([he('logout.go'), he('logout.stay')]);
+    expect([reports.d().confirm, reports.d().cancel]).toEqual([he('logout.goAnyway'), he('logout.stay')]);
     const moments = await open({ pendingMoments: [{}] });
     expect([moments.d().confirm, moments.d().cancel]).toEqual([he('logout.goAnyway'), he('logout.stay')]);
+    const kept = await open({ pendingDeletes: [{ momentId: 'm1' }] });
+    expect(kept.d().confirm).toBe(he('logout.go'));
   });
 
   it('with nothing unsent the question and its export offer stay as they were', async () => {
@@ -154,14 +215,14 @@ describe('an account deleted from elsewhere (L934-936, UI-1152)', () => {
   it('"the deletion was not by me" opens support, and no other support button is added', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
-    h.s().endedRemotely('deleted');
+    h.s().endedRemotely('account_deleted');
     const r = await h.mount(<RemoteScreen />);
     expect(byTestId(r.root, 'remote-support')).toHaveLength(0);
     await press(r.root, he('remote.deleted.notme'));
     expect(h.s().sheet).toEqual({ kind: 'support' });
   });
 
-  it.each(['signed_out', 'other_phone'] as const)('%s has no support button either: the prototype draws the screen without one', async (kind) => {
+  it.each(['signed_out_everywhere', 'other_phone'] as const)('%s has no support button either: the prototype draws the screen without one', async (kind) => {
     const h = await accountMount();
     h.signIn(GOOGLE);
     h.s().endedRemotely(kind);
@@ -189,5 +250,125 @@ describe('two dialogs whose buttons share the row equally (L944, L1011, UI-1153)
     const solid = r.root.findAllByType(PrimaryButton)[0];
     expect(flat(solid.parent!).flex).toBe(1);
     expect(solid.props.disabled).toBe(true);
+  });
+});
+
+describe('the terms-change sheet cannot be swiped away, so it has no handle (L946, UI-1160)', () => {
+  const frame = (root: Node, sheet: string, part: string) => root.findAll((n: Node) => n.props.testID === `${sheet}-frame.${part}` && typeof n.type === 'string');
+
+  it('no handle, and the area where a finger would pull has no responder; a sheet that can close keeps both', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().openSheet({ kind: 'termschg' } as never);
+    const terms = (await h.mount(<Blank />)).root;
+    expect(frame(terms, 'termschg-sheet', 'handle')).toHaveLength(0);
+    expect(frame(terms, 'termschg-sheet', 'dragArea')[0].props.onResponderGrant).toBeUndefined();
+    await act(async () => { h.s().openSheet({ kind: 'support' }); });
+    expect(frame(terms, 'support-sheet', 'handle')).toHaveLength(1);
+    expect(frame(terms, 'support-sheet', 'dragArea')[0].props.onResponderGrant).toBeDefined();
+  });
+});
+
+describe('the code fields are Field \`code\`, the failures are alerts, and the new-password and email fields say what they are (UI-1160)', () => {
+  const field = (root: Node, id: string) => root.findAllByType(Field).filter((f) => f.props.testID === id)[0];
+  const typeInto = async (root: Node, id: string, v: string) => {
+    const input = root.findAll((n: Node) => n.props.testID === id && typeof n.props.onChangeText === 'function')[0];
+    await act(async () => { input.props.onChangeText(v); });
+  };
+  const alerts = (root: Node) => root.findAllByType(Note).map((n) => [n.props.testID, n.props.alert]);
+  const emailAccount = async () => {
+    const h = await accountMount({ emailAccounts: true });
+    h.signIn({ id: 'u1', kind: 'email', email: 'me@example.com', newPhoneUntil: null });
+    return h;
+  };
+
+  it('the step-up code: the digits only, six at most, from any keyboard, and the sentence under it is read with it', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.store.setState({ sheet: { kind: 'stepup', back: { kind: 'exp' } }, stepUp: { action: 'export', sent: true, sendErr: null, err: null, busy: false } } as never);
+    const r = await h.mount(<Blank />);
+    const f = () => field(r.root, 'stepup-code');
+    expect([f().props.code, f().props.description]).toEqual([true, he('su.code.hint')]);
+    expect([f().props.keyboard, f().props.maxLength]).toEqual([undefined, undefined]);
+    await typeInto(r.root, 'stepup-code', '٣١٢ab45-6789');
+    expect(f().props.value).toBe('312456');
+  });
+
+  it('the new address\'s code is the same field: digits only, six at most', async () => {
+    const h = await emailAccount();
+    h.s().openSheet({ kind: 'emchg' });
+    jest.spyOn(h.s(), 'requestEmailChange').mockResolvedValue('sent' as never);
+    const r = await h.mount(<Blank />);
+    await typeInto(r.root, 'em-current', 'a password');
+    await typeInto(r.root, 'em-new', 'new@example.com');
+    await act(async () => { r.root.findAllByType(PrimaryButton)[0].props.onPress(); });
+    await flushAll();
+    const f = () => field(r.root, 'em-code');
+    expect([f().props.code, f().props.keyboard, f().props.maxLength]).toEqual([true, undefined, undefined]);
+    await typeInto(r.root, 'em-code', '12 34 56 78');
+    expect(f().props.value).toBe('123456');
+  });
+
+  it('the new address says it is an address, and the new password that it is a new one', async () => {
+    const h = await emailAccount();
+    h.s().openSheet({ kind: 'emchg' });
+    const em = (await h.mount(<Blank />)).root;
+    expect([field(em, 'em-new').props.autofill, field(em, 'em-current').props.autofill]).toEqual(['email', undefined]);
+    h.s().openSheet({ kind: 'pwchg' });
+    await flushAll();
+    expect([field(em, 'pw-new').props.autofill, field(em, 'pw-current').props.autofill]).toEqual(['new-password', undefined]); // a secure field is the current password unless it says otherwise
+  });
+
+  it('no code could be sent, and a dead code, are alerts', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.store.setState({ sheet: { kind: 'stepup', back: { kind: 'exp' } }, stepUp: { action: 'export', sent: false, sendErr: 'offline', err: null, busy: false } } as never);
+    const r = (await h.mount(<Blank />)).root;
+    expect(alerts(r)).toEqual([['stepup-send-note', true]]);
+    await act(() => h.store.setState({ stepUp: { action: 'export', sent: true, sendErr: null, err: { key: 'su.err.expired' }, busy: false } } as never));
+    expect(alerts(r)).toEqual([['stepup-dead', true]]);
+  });
+
+  it('Google\'s refusal is an alert', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.store.setState({ googleLink: { busy: false, err: 'taken' } } as never);
+    h.s().openSheet({ kind: 'glinkacct' });
+    expect(alerts((await h.mount(<Blank />)).root)).toEqual([['glink-error', true]]);
+  });
+
+  it('a refused password change that belongs to no field is an alert at the top', async () => {
+    const h = await emailAccount();
+    h.s().openSheet({ kind: 'pwchg' });
+    jest.spyOn(h.s(), 'changePassword').mockResolvedValue('offline' as never);
+    const r = (await h.mount(<Blank />)).root;
+    await typeInto(r, 'pw-current', 'old');
+    await typeInto(r, 'pw-new', 'a brand new sentence');
+    await act(async () => { r.findAllByType(PrimaryButton)[0].props.onPress(); });
+    await flushAll();
+    expect(alerts(r)).toEqual([['pwchg-error', true]]);
+  });
+
+  it('a refused address change that belongs to no field is an alert at the top', async () => {
+    const h = await emailAccount();
+    h.s().openSheet({ kind: 'emchg' });
+    jest.spyOn(h.s(), 'requestEmailChange').mockResolvedValue('offline' as never);
+    const r = (await h.mount(<Blank />)).root;
+    await typeInto(r, 'em-current', 'old');
+    await typeInto(r, 'em-new', 'new@example.com');
+    await act(async () => { r.findAllByType(PrimaryButton)[0].props.onPress(); });
+    await flushAll();
+    expect(alerts(r)).toEqual([['emchg-error', true]]);
+  });
+
+  it('the phone\'s own confirmation that did not complete is told at once', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().openSheet({ kind: 'bio', for: 'exp' });
+    jest.spyOn(h.s(), 'confirmDevice').mockResolvedValue('error' as never);
+    const r = (await h.mount(<Blank />)).root;
+    await act(async () => { r.findAllByType(PrimaryButton)[0].props.onPress(); });
+    await flushAll();
+    expect(r.findAllByType(Txt).filter((x) => x.props.testID === 'bio-failed').map((x) => [x.props.live, x.props.alert])).toEqual([['assertive', true]]);
   });
 });

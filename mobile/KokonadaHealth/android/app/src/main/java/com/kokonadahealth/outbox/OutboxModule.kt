@@ -105,8 +105,8 @@ class OutboxModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
   }
 
   /**
-   * RA-17: the unreadable reports (an account id, or `*`) made while no React instance could hear the event, each
-   * handed over once. JS calls it when it attaches, and after each outboxUnreadable event.
+   * RA-17, MB-432: the signed-in account's unreadable reports (its id, or `*`) made while no React instance could hear the
+   * event, each handed over once; none while signed out. JS calls it when it attaches, and after each outboxUnreadable event.
    */
   @ReactMethod
   fun takeUnreadable(promise: Promise) {

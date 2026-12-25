@@ -43,7 +43,7 @@ const keysOf = (o, prefix = '') => Object.entries(o).flatMap(([k, v]) => (
 ));
 
 describe('the account block of the export covers the User model', () => {
-  const full = new User({ ssoProvider: 'google', ssoId: 'g-1', email: 'a@example.test', _id: new mongoose.Types.ObjectId() });
+  const full = new User({ ssoProvider: 'google', ssoId: 'g-1', email: 'a@example.test', _id: new mongoose.Types.ObjectId(), createdAt: new Date('2026-12-20T18:30:00.000Z') }); // an unsaved document has no createdAt; the account's has
   const exported = new Set(keysOf(JSON.parse(JSON.stringify(_publicProfile(full))))); // as the phone receives it: nested objects plain, a date a string
   // A top-level path of a nested object (`entitlements`, `watchToken`) is covered by its own dotted paths.
   const schemaPaths = Object.keys(User.schema.paths);

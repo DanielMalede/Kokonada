@@ -44,7 +44,8 @@ type Start = {
   waiters: number[];
 };
 
-type Op = { kind: 'pause' } | { kind: 'resume' } | { kind: 'stop' };
+/** `again`: the stop's pause failed once; the link is opened again and the pause is asked for a second and last time (MB-498). */
+type Op = { kind: 'pause' } | { kind: 'resume' } | { kind: 'stop'; again?: true };
 
 export type MachineState = {
   disposed: boolean;
@@ -71,6 +72,11 @@ export type MachineState = {
    * one of them later with no set live, it is paused once. Any other track reported first lets it go.
    */
   abandoned: string[] | null;
+  /**
+   * MB-498: the songs of a set that was stopped while Spotify had one of them, until it is known that Spotify paused: its answer, a
+   * report of it paused or on something else, or a new start. While it is held, a stop whose pause fails is not a stop.
+   */
+  stopping: string[] | null;
   /** MB-596: the Spotify app was closed while this set played; until a song is started again its own reports count for nothing. */
   gone: boolean;
   /** Spotify was closed while the set was paused already (a call): nothing is claimed, but what a new Spotify holds is not our song. */
@@ -120,7 +126,7 @@ export type MachineEvent = { at?: number } & (
   | { type: 'stop'; ref: number }
   | { type: 'dispose' }
   | { type: 'report'; st: Report }
-  /** The link opened (or not) for a start, or for a resume. */
+  /** The link opened (or not) for a start, for a resume, or for a stop's second pause. */
   | { type: 'linked'; startId?: number; ref?: number; ok: boolean }
   /** A command's answer: playUri for a start, pause/resume for a call. */
   | { type: 'answer'; startId?: number; ref?: number; ok: boolean; error?: unknown }
@@ -148,7 +154,7 @@ export type Effect =
 
 export const initialState = (): MachineState => ({
   disposed: false, uris: [], index: -1, playing: false, msToTrackEnd: 0, actual: null, noTrack: false, start: null, lastStartId: 0,
-  playRef: null, lastOutside: null, abandoned: null, gone: false, away: false, elsewhere: false, ops: {},
+  playRef: null, lastOutside: null, abandoned: null, stopping: null, gone: false, away: false, elsewhere: false, ops: {},
   context: null, clock: null, seen: null, left: null, saw: null, dropped: [], replaced: false, alone: true,
   ending: null, lastEnding: 0, theirs: false, held: false,
 });
@@ -240,7 +246,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       if (ref !== undefined) settle(ref);
       return;
     }
-    s.theirs = false;
+    s.theirs = false; s.stopping = null;
     s.lastStartId += 1;
     s.start = {
       id: s.lastStartId, i, uri: s.uris[i], from: s.actual, cause, phase: 'linking', byIndex: s.context !== null && (!s.replaced || s.alone), before: s.seen,
@@ -355,6 +361,10 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       fx.push({ kind: 'link', ref: e.ref });
       break;
     case 'stop': {
+      // MB-498: a song of ours may be on in Spotify, unless Spotify is closed or nothing was ever asked of it. A stop before this one
+      // that is still not carried out stays so.
+      if (s.gone || s.away) s.stopping = null;
+      else if (live(s) || (s.start && s.start.phase !== 'linking')) s.stopping = [...s.uris, ...s.dropped, ...(s.actual ? [s.actual] : [])];
       if (s.start) s.abandoned = s.uris; // its track may still start after this (RA-41)
       supersede();
       if (s.playRef !== null) { settle(s.playRef, false); s.playRef = null; }
@@ -364,7 +374,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       // A pause or resume still out ends here: its late answer (a resume after the stop) changes nothing.
       Object.keys(s.ops).forEach((k) => settle(Number(k)));
       s.ops = {};
-      if (s.theirs) { settle(e.ref); break; }
+      if (s.theirs) { s.stopping = null; settle(e.ref); break; }
       s.ops[e.ref] = { kind: 'stop' };
       fx.push({ kind: 'pause', ref: e.ref });
       break;
@@ -372,20 +382,26 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
     case 'dispose': {
       // RA-26: a track this adapter started (or is starting) is still Spotify's current one: it is paused once, so an
       // old account's set does not play on under the next one. Then nothing more (RA-44).
-      const ours = !!s.start || (live(s) && !s.theirs);
+      const ours = !!s.start || (live(s) && !s.theirs) || s.stopping !== null;
       supersede();
       if (s.playRef !== null) { settle(s.playRef, false); s.playRef = null; }
       Object.keys(s.ops).forEach((k) => settle(Number(k)));
       s.ops = {};
       if (ours) fx.push({ kind: 'pause' });
       s.disposed = true;
-      s.uris = []; s.index = -1; s.playing = false; s.actual = null; s.abandoned = null;
+      s.uris = []; s.index = -1; s.playing = false; s.actual = null; s.abandoned = null; s.stopping = null;
       break;
     }
     case 'linked': {
       if (e.ref !== undefined) {
         const op = s.ops[e.ref];
         if (op?.kind === 'resume') fx.push({ kind: 'resume', ref: e.ref }); // as before: resumed whatever the link said
+        if (op?.kind === 'stop') {
+          // Paused meanwhile, or a new set owns the player: a second pause would only stop that one.
+          if (!s.stopping) { delete s.ops[e.ref]; settle(e.ref); }
+          else if (!e.ok) { delete s.ops[e.ref]; settle(e.ref, undefined, new Error('Spotify could not be reached to pause')); }
+          else fx.push({ kind: 'pause', ref: e.ref });
+        }
         break;
       }
       const st = s.start;
@@ -405,7 +421,10 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
         delete s.ops[e.ref];
         if (op.kind === 'pause' && (e.ok || !s.playing)) s.held = true;
         if (op.kind === 'stop') {
-          settle(e.ref); // its state was emitted when it was asked for
+          // Its state was emitted when it was asked for. Whether the music stopped is told by the promise alone (MB-498).
+          if (e.ok || !s.stopping) { s.stopping = null; settle(e.ref); }
+          else if (!op.again) { s.ops[e.ref] = { kind: 'stop', again: true }; fx.push({ kind: 'link', ref: e.ref }); }
+          else settle(e.ref, undefined, e.error ?? new Error('player command failed'));
         } else if (!e.ok) {
           settle(e.ref, undefined, e.error ?? new Error('player command failed'));
         } else if (op.kind === 'resume' && s.away) {
@@ -483,6 +502,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       }
       if (st) break; // still opening the link: nothing of this start can be reported yet
       if (!live(s)) {
+        if (s.stopping && (r.isPaused || !r.trackUri || !s.stopping.includes(r.trackUri))) s.stopping = null;
         // RA-41: a start that was given up began after all, with no set live: paused once.
         if (s.abandoned && r.trackUri) {
           if (!s.abandoned.includes(r.trackUri)) s.abandoned = null;

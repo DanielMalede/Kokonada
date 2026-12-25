@@ -72,7 +72,8 @@ export type SetEvent =
   | { type: 'offer_candidate'; offer: Omit<PendingOffer, 'shown'> }
   | { type: 'offer_shown'; offerId: string; isLast: boolean }
   /** `applied: false` (S-11, S-13, H-21): accepted, and the set did not take the change. */
-  | { type: 'offer_answered'; offerId: string; accept: boolean; applied?: boolean }
+  /** `changed` (S-11, S-13, H-21; BE-869): the accepted change brought other songs. Only `true` draws the change on the line; false or absent claims nothing of the songs. */
+  | { type: 'offer_answered'; offerId: string; accept: boolean; applied?: boolean; changed?: boolean }
   | { type: 'offer_withdrawn'; offerId: string; reason: OfferWithdrawnReason }
   /** RA-19: the phone's own clearing of an offer the server refused (OFFER_EXPIRED); not one of S-12's reasons. */
   | { type: 'offer_cleared'; offerId: string }
@@ -219,7 +220,7 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
       const trail = capRow(base, rows);
       if (e.accept) {
         const shift: Shift | null = d === null ? null : { d, src: 'hr', atTrack: s.trackIndex };
-        return { ...base, shifts: shift ? s.shifts.concat(shift) : s.shifts, trail, accepted: s.accepted.concat({ offerId: o.offerId, row, shift }) };
+        return { ...base, shifts: shift && e.changed === true ? s.shifts.concat(shift) : s.shifts, trail, accepted: s.accepted.concat({ offerId: o.offerId, row, shift }) };
       }
       return { ...base, trail, blockedDirs: addBlock(s.blockedDirs, o.dir) };
     }

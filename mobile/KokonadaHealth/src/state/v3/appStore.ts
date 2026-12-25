@@ -1049,6 +1049,7 @@ export function createAppStore(svc: AppServices): AppStore {
       // A consent given or withdrawn while the answer was out is newer than the answer.
       if (disposed || get().grantId !== grantId || get().withdrawPending !== withdrawPending) return;
       setS(consentOf(r, withdrawPending));
+      dropWithoutGrant();
       noteWithdraw({});
       takeLive();
       if (get().grantId) void safe(svc.health?.changed() ?? Promise.resolve(), undefined);
@@ -1137,6 +1138,14 @@ export function createAppStore(svc: AppServices): AppStore {
         ...(pendingReports.length ? { reports: pendingReports } : {}),
       }));
     };
+    /** BE-876, MB-845: a heart-rate trace waiting here goes with the consent, wherever the withdrawal was made. */
+    const dropHealthReports = () => {
+      if (!get().pendingReports.some((x) => HEALTH_TELLING_SENTENCES[x.sentenceKey])) return;
+      setS((st) => ({ pendingReports: st.pendingReports.filter((x) => !HEALTH_TELLING_SENTENCES[x.sentenceKey]) }));
+      keepPending();
+    };
+    /** The same once the consent is known to be withdrawn, or never given; a consent not read yet decides nothing. */
+    const dropWithoutGrant = () => { if (!get().grantId && ['withdrawn', 'none'].includes(get().consentRecord)) dropHealthReports(); };
     /** RA-5: this account's offline queue from the encrypted store, merged with what the store holds. */
     const loadPending = () => {
       const id = accountId();
@@ -1157,6 +1166,7 @@ export function createAppStore(svc: AppServices): AppStore {
           pendingDeletes: st.pendingDeletes.concat((q.deletes ?? []).filter((d) => !st.pendingDeletes.some((x) => x.momentId === d.momentId))),
           pendingReports: st.pendingReports.concat((q.reports ?? []).filter((r) => !st.pendingReports.some((x) => sameReport(x, r)))).slice(0, REPORTS_HELD_MAX),
         }));
+        dropWithoutGrant();
       } catch { /* unreadable: kept as it is, never sent half */ }
     };
     /** UI-1110, MB-799: the marks of the moments saved offline, and what was known of the consent, go with the sign-out; what is
@@ -1366,6 +1376,7 @@ export function createAppStore(svc: AppServices): AppStore {
       }
       // BE-848: last, the sentence reports (H-13). The server keeps one per sentence, so a repeat is safe.
       for (const p of get().pendingReports) {
+        if (!get().grantId && HEALTH_TELLING_SENTENCES[p.sentenceKey]) continue; // MB-845: it goes up only under a consent this phone holds
         if (p.notBefore !== undefined && p.notBefore > now().getTime()) break; // the server asked to wait (429): the others wait too
         const r = await svc.moments.report(p.momentId, { sentenceKey: p.sentenceKey, reason: p.reason, lang: p.lang });
         if (over() || unanswered(r)) return;
@@ -1589,6 +1600,9 @@ export function createAppStore(svc: AppServices): AppStore {
       try { await fn(); return true; } catch { toast('play.noControl'); return false; }
     };
 
+    /** MB-498: a stop that Spotify did not carry out is told: the music may still be on under a screen that says it ended. */
+    const stopMusic = async (): Promise<void> => { await playerDid(() => svc.player.stop()); };
+
     const reloadPlan = async () => {
       const r = await svc.plan.get();
       if (r.ok) { missed.delete('plan'); setS({ nextPlan: r.data }); return; }
@@ -1665,7 +1679,7 @@ export function createAppStore(svc: AppServices): AppStore {
       if (!ack.ok) {
         dispatch({ type: 'play_failed', setId, failure: 'server' });
         earlyOffer = null;
-        await safe(svc.player.stop(), undefined);
+        await within(safe(svc.player.stop(), undefined), STOP_WAIT_MS, () => undefined);
         // RA-21: no answer is not "not taken": a set_playing the server took is ended (a refusal leaves nothing to end).
         if (ack.code === 'CLIENT_TIMEOUT' || ack.code === 'DISCONNECTED') await endLeftSet(setId, before);
         else rememberSet(before);
@@ -1803,17 +1817,26 @@ export function createAppStore(svc: AppServices): AppStore {
     let latePause: { setId: string; until: number } | null = null;
 
     /** The set whose songs can be replaced, and the last change of them taken (S-20 `rev`). */
-    let tailOn: { setId: string; rev: number } | null = null;
+    let tailOn: { setId: string; rev: number; names: Record<string, SongNames> } | null = null;
+    type SongNames = Pick<AppState['tracks'][number], 'title' | 'artist' | 'art'>;
+    /** MB-848: the server's later answers may carry a song without its names (H-03, after a long pause): those this set had by its id. */
+    const named = (tracks: ReadonlyArray<Omit<SetTail['tracks'][number], 'art'> & { art?: string | null }>, names: Record<string, SongNames>): AppState['tracks'] => tracks.map((t) => {
+      const held = t.id ? names[t.id] : undefined;
+      const own: SongNames = { title: t.title ?? held?.title ?? null, artist: t.artist ?? held?.artist ?? null, art: t.art ?? held?.art ?? null };
+      if (t.id) names[t.id] = own;
+      return { id: t.id, uri: t.uri, ...own };
+    });
     /** S-20: the songs after the current one are now these. The player says from which place it took them, and the screen shows the same. */
     const takeTail = async (setId: string, t: SetTail | null): Promise<void> => {
       const on = tailOn;
       if (!t || !on || on.setId !== setId || get().set.setId !== setId || t.rev <= on.rev || endingAt) return;
       const before = on.rev;
       on.rev = t.rev;
+      const tracks = named(t.tracks, on.names);
       const first = await safe(svc.player.replaceTail?.(t.fromIndex, t.tracks.map((x) => x.uri)) ?? Promise.resolve(null), null);
       if (first === null) { if (on.rev === t.rev) on.rev = before; return; } // nothing plays: H-03 tells it again
       if (get().set.setId !== setId) return;
-      setS((s) => ({ tracks: s.tracks.slice(0, first).concat(t.tracks.slice(first - t.fromIndex)) }));
+      setS((s) => ({ tracks: s.tracks.slice(0, first).concat(tracks.slice(first - t.fromIndex)) }));
     };
 
     /**
@@ -1906,7 +1929,7 @@ export function createAppStore(svc: AppServices): AppStore {
         // RA-29: only when no newer set owns the player (its own play started it); a late answer never stops it.
         if (now.setId !== setId) {
           const newer = !!now.setId && (now.phase === 'ready' || now.phase === 'playing');
-          if (!newer) void svc.player.stop();
+          if (!newer) void safe(svc.player.stop(), undefined);
           return;
         }
         musicFor = setId; // RA-20: leaving this set while it is still 'ready' stops this music
@@ -1944,8 +1967,8 @@ export function createAppStore(svc: AppServices): AppStore {
         dispatch({ type: 'ready', reqId: e.reqId, setId: e.setId, plan: e.plan });
         const st = get().set;
         if (st.phase !== 'ready' || st.setId !== e.setId) return;
-        setS({ tracks: e.tracks.map((t) => ({ id: t.id, uri: t.uri, title: t.title, artist: t.artist, art: t.art ?? null })) });
-        if (tailOn?.setId !== e.setId) tailOn = { setId: e.setId, rev: 0 };
+        if (tailOn?.setId !== e.setId) tailOn = { setId: e.setId, rev: 0, names: {} };
+        setS({ tracks: named(e.tracks, tailOn.names) });
         playlistOf = e.contextUri ? { setId: e.setId, uri: e.contextUri } : null;
         // L977: a set that became ready behind another app (or after a lost connection) waits for the press.
         if (away || waits) { setS({ genReady: true }); return; }
@@ -1959,7 +1982,7 @@ export function createAppStore(svc: AppServices): AppStore {
         clearPause();
         dispatch({ type: 'ended_by_server', reason: e.reason });
         rememberSet(null);
-        void safe(svc.player.stop(), undefined);
+        void stopMusic();
       },
       offerCandidate: (e) => {
         const s = get();
@@ -1971,7 +1994,7 @@ export function createAppStore(svc: AppServices): AppStore {
       offerWithdrawn: (e) => dispatch({ type: 'offer_withdrawn', offerId: e.offerId, reason: e.reason }),
       offerAnswered: (e) => {
         const was = get().set;
-        dispatch({ type: 'offer_answered', offerId: e.offerId, accept: e.accept, applied: e.applied });
+        dispatch({ type: 'offer_answered', offerId: e.offerId, accept: e.accept, applied: e.applied, changed: e.changed });
         // BE-805: the accepted change did not happen (S-13), and this phone's screen just changed for it: it says so.
         if (e.accept && e.applied === false && get().set !== was) toast(isStartOffer(was, e.offerId) ? 'offer.toast.startNo' : 'offer.toast.notApplied');
       },
@@ -1988,6 +2011,7 @@ export function createAppStore(svc: AppServices): AppStore {
         noteWithdraw({});
         void safe(svc.stopHealth?.() ?? Promise.resolve(), undefined);
         clearHr();
+        dropHealthReports();
         if (!had) return;
         // Withdrawn on another phone (L1011): what the body said about the moments is gone, reading stops here too.
         setS((st) => ({
@@ -2217,6 +2241,7 @@ export function createAppStore(svc: AppServices): AppStore {
           serverDown: plan.ok ? line !== lineBefore && get().serverDown : reconnected || (plan.status !== undefined && plan.status < 500) ? get().serverDown : true,
           ready: true,
         });
+        dropWithoutGrant();
         noteWithdraw({});
         if (!plan.ok) { noteWait(plan); if (!get().nextPlan) missed.add('plan'); }
         // P: the server gave no answer (a 5xx, or nothing at all) while the phone believes it has a connection.
@@ -2580,7 +2605,7 @@ export function createAppStore(svc: AppServices): AppStore {
         let stopped: Promise<void> | null = null;
         if (reason !== 'completed') {
           endingAt = s.player;
-          stopped = safe(svc.player.stop(), undefined);
+          stopped = stopMusic();
         }
         if (!reachable()) {
           // MB-839: nobody will answer, so the set is over here at once; its end is owed with its time, and sent when the line is back.
@@ -2604,7 +2629,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (last && last.index < 0) setS({ player: last });
         dispatch({ type: 'ended', fitAsk: ack.ok ? ack.fitAsk : false });
         if (ack.ok) rememberSet(null);
-        await stopped;
+        if (stopped) await within(stopped, STOP_WAIT_MS, () => undefined); // its second try goes on by itself (MB-498)
       },
 
       async endOrphan() {
@@ -2711,9 +2736,12 @@ export function createAppStore(svc: AppServices): AppStore {
           toastRefused(setId, ack.code, 'lock.continues');
           return;
         }
-        dispatch({ type: 'offer_answered', offerId: o.offerId, accept: ack.accept, applied: ack.applied });
+        dispatch({ type: 'offer_answered', offerId: o.offerId, accept: ack.accept, applied: ack.applied, changed: ack.changed });
         const start = o.dir === 'slower_rise';
         if (ack.accept && ack.applied === false) toast(start ? 'offer.toast.startNo' : 'offer.toast.notApplied'); // BE-805
+        // BE-869: the songs are said to change only when the server says they do; `false` says what is true, and no word says nothing of them.
+        else if (ack.accept && ack.changed === false) toast('steer.toast.kept');
+        else if (ack.accept && ack.changed !== true) toast('offer.toast.accepted');
         // MB-762: from the song after the next one, unless that song came while the answer was on its way.
         else if (ack.accept) toast(start ? 'offer.toast.startOk' : ack.appliesFrom === 'after_next' && get().set.trackIndex === s.set.trackIndex ? 'offer.toast.later' : 'offer.toast.ok');
         else toast(start ? 'offer.toast.startNo' : o.isLast ? 'offer.toast.noLast' : 'offer.toast.no');
@@ -2887,10 +2915,7 @@ export function createAppStore(svc: AppServices): AppStore {
           closeWords();
           setS({ grantId: null, bodyState: null, liveHr: null, withdrawPending: g, pulse: { state: 'idle', data: null } });
           clearHr();
-          if (get().pendingReports.some((x) => HEALTH_TELLING_SENTENCES[x.sentenceKey])) { // BE-876: a heart-rate trace waiting here goes too
-            setS((s0) => ({ pendingReports: s0.pendingReports.filter((x) => !HEALTH_TELLING_SENTENCES[x.sentenceKey]) }));
-            keepPending();
-          }
+          dropHealthReports();
           void safe(svc.stopHealth?.() ?? Promise.resolve(), undefined);
           if (!g) return 'done';
           if (!waited) noteWithdraw({ ...NO_WITHDRAW_NOTES, withdrawSince: now().toISOString() }); // MB-826: dated by the press, not by a send
@@ -2961,7 +2986,7 @@ export function createAppStore(svc: AppServices): AppStore {
           if (st.set.momentId === momentId) {
             dispatch({ type: 'reset' });
             setS({ taps: [] });
-            await svc.player.stop();
+            await within(stopMusic(), STOP_WAIT_MS, () => undefined);
           }
         };
         if (!reachable()) {
@@ -3087,7 +3112,7 @@ export function createAppStore(svc: AppServices): AppStore {
         // The music stops now and a set playing from it ends (prototype A.spotoff).
         const st = get().set;
         clearPause();
-        await safe(svc.player.stop(), undefined);
+        await within(safe(svc.player.stop(), undefined), STOP_WAIT_MS, () => undefined);
         if ((st.phase === 'playing' || st.phase === 'ready') && st.setId) {
           const end = sendEnd(st.setId, 'user_stopped');
           if (r === 'done') await end; // with no connection it is owed, like the disconnect
@@ -3336,6 +3361,7 @@ export function createAppStore(svc: AppServices): AppStore {
           dispatch({ type: 'reset' });
           closeWords();
           wordsBox = null;
+          tailOn = null; // the names of its songs are this person's too
           momentsRead += 1;
           arrived.clear();
           forgetPrefs();
@@ -3358,7 +3384,7 @@ export function createAppStore(svc: AppServices): AppStore {
           // An owed withdrawal is not forgotten here: it stays in the encrypted store for its account (SEC-378-2).
           // The on-phone settings and the Spotify disconnect time are the account's (SEC-378-5).
           // RA-A6: the player is told to stop first, and is not waited for past its limit: nothing it does holds up the erasing.
-          const stopped = safe((async () => svc.player.stop())(), undefined);
+          const stopped = stopMusic(); // Spotify that did not pause is told, also after the sign-out (MB-498)
           await safe((async () => svc.device?.clearLocal())(), undefined);
           await within(stopped, STOP_WAIT_MS, () => undefined);
           setS({ player: NO_PLAYER, playClock: NO_CLOCK });

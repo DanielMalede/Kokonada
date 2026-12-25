@@ -63,7 +63,9 @@ function runOrder(seed: number, length: number): void {
     let paused = false;
     fx.forEach((f: Effect) => {
       if (wasDisposed && f.kind !== 'settle') fail(`an effect after dispose: ${f.kind}`);
-      if (stopped && (f.kind === 'playUri' || f.kind === 'resume' || f.kind === 'link')) fail(`a ${f.kind} after a stop`);
+      if (stopped && (f.kind === 'playUri' || f.kind === 'resume' || (f.kind === 'link' && f.startId !== undefined))) fail(`a ${f.kind} after a stop`);
+      // MB-498: a stop's second pause never falls on a set that was started since.
+      if (e.type === 'linked' && e.ref !== undefined && f.kind === 'pause' && (live(s) || s.start)) fail('the second pause of a stop over a new set');
       if (stopped && f.kind === 'playAt') fail('a playAt after a stop');
       switch (f.kind) {
         case 'link':

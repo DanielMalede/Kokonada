@@ -33,11 +33,18 @@ describe('chips and pills to a screen reader', () => {
   it('a note that carries a failure is told at once as an alert; any other waits its turn', () => {
     const said = (el: React.ReactElement) => byTestId(mount(el).root, 'n.words').props;
     expect(said(<Note testID="n" alert>לא נשמר.</Note>)).toMatchObject({ accessibilityLiveRegion: 'assertive', accessibilityRole: 'alert' });
-    expect(said(<Note testID="n">נשמר.</Note>)).toMatchObject({ accessibilityLiveRegion: 'polite', accessibilityRole: undefined });
+    const waits = said(<Note testID="n">נשמר.</Note>);
+    expect(waits.accessibilityLiveRegion).toBe('polite');
+    expect(waits.accessibilityRole).toBeUndefined();
   });
 });
 
 describe('small looks', () => {
+  it('a chip that cannot be chosen is at the prototype\'s .4 (:1232)', () => {
+    const { root } = mount(<Chip label="x" multi disabled selected={false} onPress={noop} testID="c" />);
+    expect(root.findAll((n) => typeof n.type === 'string' && flat(n.props.style).opacity === 0.4).length).toBeGreaterThan(0);
+  });
+
   it.each(['night', 'day'] as const)('%s: a step that is not chosen is the prototype\'s dark blue (.step5 i :141: --s2 has no day value)', (theme) => {
     const { root } = mount(<StepBar steps={5} value={2} onChange={noop} accessibilityLabel="גיוון" />, { theme });
     const dots = byTestId(root, 'stepBar.0.dot').findAll((n) => typeof n.type === 'string' && flat(n.props.style).backgroundColor === SW.STEP_OFF);

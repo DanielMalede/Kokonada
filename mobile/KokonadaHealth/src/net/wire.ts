@@ -115,8 +115,12 @@ export type OfferShownAck = { ok: true; counted: true; isLast: boolean; duplicat
 
 // S-11 offer_answer (client → server, acked): JS answers from the card; the other surfaces answer over H-21.
 export type OfferAnswerPayload = { v: WireVersion; setId: string; offerId: string; accept: boolean; surface: 'card'; idemKey: string; msToTrackEnd?: number };
-/** Only on an accept whose change the set did not take (the line's limit, or the set ended); absent otherwise. */
-export type NotApplied = { applied?: false };
+/**
+ * On an accept only. `applied: false`: the set did not take the change (the line's limit, no song can answer it, or the set
+ * ended). `changed` (BE-869): the change was taken, and the songs that follow are other songs, or for now the same. Absent
+ * when not known: claim nothing about the songs.
+ */
+export type NotApplied = { applied?: false; changed?: boolean };
 export type OfferAnswerAck =
   | ({ ok: true; accept: boolean; appliesFrom: AppliesFrom | null; duplicate: boolean } & NotApplied)
   | AckRefusal<'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'CONSENT_WITHDRAWN' | 'FEATURE_OFF'>;
@@ -206,7 +210,7 @@ export type PutNextPlanBody = Omit<NextPlan, 'planVersion'>;
 export type NextPlanError = 'PLAN_VERSION_CONFLICT' | 'STYLE_OVERLAP' | 'TOO_MANY_STYLES';
 
 // H-03 GET /api/sets/:setId
-export type SetShift = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1 | null; atTrack: number; at: IsoTime; /** MB-763: a steer that changed no song is false; absent when not known. */ changed?: boolean };
+export type SetShift = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1 | null; atTrack: number; at: IsoTime; /** MB-763, BE-889: true when the change brought other songs; else absent. */ changed?: boolean };
 export type SetState = {
   setId: string;
   status: 'pending' | 'playing' | 'ended';

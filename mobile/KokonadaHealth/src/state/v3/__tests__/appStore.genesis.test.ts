@@ -103,6 +103,19 @@ describe('genFail (L974-976, L979-980)', () => {
     expect(refusals).toBe(1 + GEN_BUSY_RETRY_MS.length);
   });
 
+  // BE-624: the account's budget of builds is spent. The set was taken (ack), so the refusal comes as playlist_error.
+  it('busy: a build refused for the account\'s budget ends the wait at once, and the next try by itself plays', async () => {
+    const h = await accountHarness({ signedIn: true });
+    h.srv.opts.failBuild = 'RATE_LIMITED';
+    h.s().tapPlate({ x: 0.3, y: 0.2 });
+    void h.s().makeSet();
+    await tick();
+    expect([genFailOf(h.s()), h.s().set.phase]).toEqual([{ why: 'busy' }, 'failed']);
+    h.srv.opts.failBuild = null;
+    await tick(GEN_BUSY_RETRY_MS[0]);
+    expect([h.s().set.phase, h.player.playing]).toEqual(['playing', true]);
+  });
+
   it('busy: the server took it on its own try, and the music starts', async () => {
     const h = await accountHarness({ signedIn: true });
     const real = h.srv.socket.emitWithAck.bind(h.srv.socket);

@@ -210,13 +210,13 @@ describe('RA-305: a change refused at the line\'s limit is not told as applied',
     expect(await changeRows(userId)).toBe(0);
   });
 
-  test('a change that did apply carries no new field (an older phone reads what it always read)', async () => {
+  test('a change that did apply says so by no applied field; whether the songs changed is one more field (BE-869), which an older phone ignores', async () => {
     const { userId } = await makeUser();
     await grant(userId);
     const setId = await playingSet(userId);
     const offerId = await livelierOffer(userId, setId);
-    expect(await accept(userId, setId, offerId)).toEqual({ ok: true, accept: true, appliesFrom: 'next', duplicate: false });
-    expect(events('offer_answered')).toEqual([{ v: 3, setId, offerId, accept: true, appliesFrom: 'next' }]);
+    expect(await accept(userId, setId, offerId)).toEqual({ ok: true, accept: true, appliesFrom: 'next', duplicate: false, changed: false }); // no songs were built here
+    expect(events('offer_answered')).toEqual([{ v: 3, setId, offerId, accept: true, appliesFrom: 'next', changed: false }]);
   });
 });
 

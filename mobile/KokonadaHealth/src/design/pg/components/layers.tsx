@@ -89,13 +89,15 @@ type SheetFrameProps = {
   startAtY?: number;
   /** The drawing of one of Android's own sheets (SYS :1043): a plain ground, 24 corners, no handle and no glass. */
   system?: boolean;
+  /** The grab handle (default drawn). A sheet nothing can swipe away has none (the terms change, :946), and no finger moves it. */
+  handle?: boolean;
 };
 
 /** Whether a sheet takes the whole screen, with square corners. */
 const takesScreen = (full: boolean, tall: boolean, fontScale: number): boolean => full || (tall && fontScale >= LARGE_TEXT);
 
 /** The sheet's glass, its handle, its scrolling body and its bar: no motion. */
-export function SheetFrame({ children, head, actions, actionsTestID, full: asked = false, tall = false, maxFraction = MAX_FRACTION, testID, dragHandlers, onScrollY, startAtY, system = false }: SheetFrameProps) {
+export function SheetFrame({ children, head, actions, actionsTestID, full: asked = false, tall = false, maxFraction = MAX_FRACTION, testID, dragHandlers, onScrollY, startAtY, system = false, handle = true }: SheetFrameProps) {
   const env = usePG();
   const { t, insets } = env;
   const window = useWindowDimensions();
@@ -124,7 +126,7 @@ export function SheetFrame({ children, head, actions, actionsTestID, full: asked
     >
       <PrimaryScope>
         <View {...dragHandlers} testID={id('dragArea')} accessible={false} style={[styles.dragArea, full ? { paddingTop: S.padTopDp + insets.top } : null]}>
-          <View testID={id('handle')} style={[styles.handle, { backgroundColor: rgbaString(t.text[3]) }]} />
+          {handle ? <View testID={id('handle')} style={[styles.handle, { backgroundColor: rgbaString(t.text[3]) }]} /> : null}
           {head}
         </View>
         <ScrollView
@@ -234,7 +236,7 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
         <FrostGateContext.Provider value={frost.gate}>
           <FrostHoldContext.Provider value={hold}>
             <LayerHeadingContext.Provider value={heading}>
-              <SheetFrame {...frame} dragHandlers={responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
+              <SheetFrame {...frame} dragHandlers={frame.handle === false ? undefined : responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
             </LayerHeadingContext.Provider>
           </FrostHoldContext.Provider>
         </FrostGateContext.Provider>
@@ -249,7 +251,7 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
 // else has opened in its place. A picture holds a person's words, so it is never kept for later: the host forgets it the moment it
 // may not be drawn (another layer opens, the host goes off, another account or none is signed in).
 
-type Leaving = { id: number; /** Who was signed in when the layer opened. */ owner: string | null; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; /** The frosted picture it had, drawn at once: the fall never pictures the screen again. */ frost?: KeptFrost | null; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall' | 'maxFraction'> };
+type Leaving = { id: number; /** Who was signed in when the layer opened. */ owner: string | null; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; /** The frosted picture it had, drawn at once: the fall never pictures the screen again. */ frost?: KeptFrost | null; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall' | 'maxFraction' | 'handle'> };
 type Picture = Omit<Leaving, 'id' | 'owner'>;
 export type ExitRegistry = { open: number; /** Whose app it is now (LayerExitHost). */ owner: string | null; /** A picture to let fall, or null: forget the one there is. */ host: ((l: Omit<Leaving, 'id'> | null) => void) | null };
 const ExitContext = createContext<ExitRegistry | null>(null);

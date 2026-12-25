@@ -87,7 +87,7 @@ test('eraseHrShifts removes the pending and the folded heart-rate shifts and kee
   expect(await engine.eraseHrShifts({ userId })).toEqual({ erased: 0 });
 });
 
-test('eraseHrShifts on a user with no playing set, or a set with no heart-rate shift, erases nothing and changes nothing', async () => {
+test('eraseHrShifts on a user with no playing set, or a set with no heart-rate shift, erases nothing and changes nothing but the neutral freeze (BE-877)', async () => {
   const { userId } = await makeUser();
   expect(await engine.eraseHrShifts({ userId })).toEqual({ erased: 0 });
   const setId = await playingSet(userId);
@@ -95,7 +95,7 @@ test('eraseHrShifts on a user with no playing set, or a set with no heart-rate s
   await boundary(userId, setId, 1);
   const before = await state(userId, setId);
   expect(await engine.eraseHrShifts({ userId })).toEqual({ erased: 0 });
-  expect(await state(userId, setId)).toEqual(before);
+  expect(await state(userId, setId)).toEqual({ ...before, playlistFrozen: true }); // after every withdrawal, so it tells of none
 });
 
 test('only the named user\'s set is touched', async () => {

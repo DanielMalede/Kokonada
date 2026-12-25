@@ -80,6 +80,11 @@ everywhere else (security F13).
 | receipt | opaque, hashed (`DeletionReceipt`) | — | 30 days | H-48 | H-47 |
 | undo | opaque, hashed (`EmailChange`) | — | 7 days (P-26), single use | H-41 | H-40 |
 
+**An `erase` token whose account is gone (BE-483):** 404 `{ "code": "ACCOUNT_GONE" }` on H-25 and H-47, also when the deletion that
+the token itself carried revoked it (a retry after a lost answer). The outbox then settles everything of that account. Only a
+token with our signature, of type `erase` and not expired, gets it; to anything else, an access token included, a missing account is
+401 `UNAUTHENTICATED`, as an account that never was. While the account still exists a revoked or replaced erase token is 401.
+
 ---
 
 ## Track 3 · set and learning
@@ -108,8 +113,11 @@ Header `If-Match: <planVersion>`. Body = the GET shape without `planVersion`. 20
 ```
 `tail` (additive, BE-417): the songs after the server's `trackIndex` when they are no longer the built ones, applied by the
 phone with the rules of S-20. `null` when nothing changed (`rev` 0) and for a set that is not `playing`; absent from an older
-server. `changed` (additive, MB-763; a `steer` in `shifts` here and in H-06's `trail`): whether the press changed the songs that
-follow; absent on other kinds and from an older server or row, and then nothing is said about the songs. `shifts` lists `src:'hr'` rows only while the grant is current. `trackIndex` is `null` when the set is `ended` (the live
+server. Also `null` with `rev` above 0, once the songs held for a press expired in a long pause (D-07) while a song that is not a
+built one is still ahead: the phone then keeps the list it has. When only built songs are ahead, as after a withdrawal, the tail
+is there, with `title`, `artist` and `art` null, and the phone uses the titles it holds by `id` (BE-870). `changed` (additive,
+MB-763, BE-869, BE-889; in `shifts` here and in H-06's `trail`, on a `steer` and on an accepted offer): `true` when the change
+brought other songs, else absent, never `false`; when it is absent nothing is said about the songs. `shifts` lists `src:'hr'` rows only while the grant is current. `trackIndex` is `null` when the set is `ended` (the live
 state is gone) and `0` for a `pending` set; only a `playing` set carries the real index. Used on reconnect and phone
 switch (socket rule 1).
 
@@ -221,7 +229,7 @@ account: the limiter counts every signed-in call of this route, a refused one (4
 reports it kept. A moment deleted while a report is written takes that report with it (404, BE-886). Kept as `SentenceReport`
 (`userId, momentId, sentenceKey, reason, lang, createdAt, expiresAt`, D-18): `SENTENCE_REPORT_DAYS` (P-44, 90 days) from the
 report (a TTL on `expiresAt`), deleted with its moment (H-08, H-61) and with the account (H-47), in the export (H-49); a
-withdrawal of health-data consent (H-25) deletes the reports whose key tells of the heart rate or the strap (BE-876). Nothing is logged.
+withdrawal of health-data consent (H-25) deletes the reports whose key tells of the heart rate or the strap (BE-876), and such a key (`rcpt.head.bleWarm`, the list the erasure uses) is kept only under a current health-data grant (BE-903): without one the answer is 200 `{}` and nothing is stored, and a withdrawal that lands between the check and the write takes the row back (the consent is read again after the write; the answer stays 201 `{}`). Another key is kept whatever the consent. Nothing is logged.
 
 ## Track 4 · offers and privacy
 
@@ -236,7 +244,7 @@ S-11; without it the change is taken to land on the next track. The notification
 200 → `{ "accept": true, "appliesFrom": "next" | "after_next" | null, "duplicate": false }` · 410 `OFFER_EXPIRED`
 (answered after its boundary: the notification shows "the set continues as built") · 409 `CONSENT_WITHDRAWN` ·
 404 `OFFER_UNKNOWN` · 404 `SET_NOT_FOUND` · 409 `SET_NOT_PLAYING` · 404 `FEATURE_OFF` (flag off) · 400 `BAD_REQUEST`.
-Same semantics as S-11, its optional `applied: false` included (the notification then names no track, BE-805); emits S-13 to the user's sockets. Works with the socket dead (architect F5).
+Same semantics as S-11, its optional `applied: false` (the notification then names no track, BE-805) and `changed` (BE-869) included; emits S-13 to the user's sockets. Works with the socket dead (architect F5).
 
 ### H-27 · `POST /api/sets/:setId/body-match` — NEW · offer (sid = setId) or access · BE-414 · addendum to DEC-210
 Body `{ "surface": "notif" | "lock" | "card", "idemKey": "uuid", "msToTrackEnd": 41000 }` (`msToTrackEnd` optional).
@@ -466,7 +474,7 @@ Takes the Google sign-in off an email account and deletes the Google id. Behind 
 token, so an access token alone is refused. 200 → `Session` for this phone (`eraseToken` null, as at H-42; `user.googleLinked` is `false`), also
 when none was linked. Every other session of the account ends, those that were opened through Google with them (S-17 `signed_out_everywhere`).
 Refusals, in this order; nothing changes on any of them: 409 `GOOGLE_ACCOUNT`: the account is itself a Google account. 409 `NO_PASSWORD`: no
-password would be left to enter with. 409 `CONFLICT`: the session is bound to no phone, or its phone is not the active one. 400 `BAD_REQUEST`:
+password would be left to enter with. 409 `CONFLICT`: the session is bound to no phone, or its phone is not the active one. Before all of these the step-up gate runs (SEC-382-4): a session of no phone steps up like a new one, so while a mail can be delivered it is answered 403 `STEP_UP_REQUIRED` and learns nothing of the account; its 409 `CONFLICT` is the answer only where no step-up is demanded (no mail provider). 400 `BAD_REQUEST`:
 the signature is missing or does not hold. The mail `google_unlinked` goes out when a link was removed. The Google account may be linked
 again, here or elsewhere, and a sign-in with it answers as any other address with a password account (H-51).
 

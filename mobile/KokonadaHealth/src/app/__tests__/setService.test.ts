@@ -364,6 +364,16 @@ describe('offers with the screen off', () => {
     expect(sent()).toBe(0);
   });
 
+  // BE-869: the notification's answer (H-21) says whether the songs changed; the phone draws the change only on true.
+  it.each([[true, 1], [false, 0], [undefined, 0]] as const)('H-21 accept with changed %s: %s line shifts are drawn, the row of the answer always', async (changed, shifts) => {
+    const env = setup();
+    const offerId = await withOffer(env);
+    emit('offerAnswered', { offerId, accept: true, surface: 'notif', result: 'ok', ...(changed === undefined ? {} : { changed }) });
+    await flush();
+    expect(env.s().set.shifts).toHaveLength(shifts);
+    expect(env.s().set.trail.filter((r) => r.kind === 'offer_accepted')).toHaveLength(1);
+  });
+
   it('BE-805: a notification accept the set did not take draws no change and no row', async () => {
     const env = setup();
     const offerId = await withOffer(env);

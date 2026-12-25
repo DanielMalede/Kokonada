@@ -13,6 +13,8 @@ import { PrimaryButton, PrimaryScope } from '../../../design/pg/components/Butto
 import { UpdateOverlay } from '../../../pages/P13/v3/UpdateOverlay';
 import { PebbleRoot } from '../PebbleRoot';
 
+/** The fill of each solid (primary) button, by its host node: a testID also sits on the component that draws it. */
+const fillsOf = (root: any, ...ids: string[]) => root.findAll((n: any) => typeof n.type === 'string' && ids.includes(n.props.testID)).map((n: any) => StyleSheet.flatten(n.props.style)?.backgroundColor);
 const tabs = (root: any) => root.findAll((n: any) => n.props.testID === 'tabs');
 async function mountWith(state: Record<string, unknown>) {
   const h = await harness();
@@ -74,18 +76,17 @@ describe('the update screen at the root', () => {
     await flush();
     await act(() => h.store.setState({ update: { need: '2.0.0', have: '1.0.0' } } as never));
     const ivory = rgbaString(PEBBLE.themes.night.primary.fill);
-    const fills = r.root.findAll((n: any) => n.props.testID === 'primary.visual').map((n: any) => StyleSheet.flatten(n.props.style)?.backgroundColor);
-    expect(fills).toEqual([ivory]);
+    expect(fillsOf(r.root, 'primary.visual')).toEqual([ivory]);
   });
   it('the overlay\'s scope is its own: a primary elsewhere in the surface does not take its slot', async () => {
     const h = await harness();
     h.s().go('session');
     await act(() => h.store.setState({ update: { need: '2.0.0', have: '1.0.0' } } as never));
-    const r = await h.mount(<PrimaryScope><PrimaryButton label="x" onPress={() => undefined} testID="other" /><UpdateOverlay /></PrimaryScope>);
+    // As the root draws it (PebbleRoot): the overlay in its own scope, inside the surface's.
+    const r = await h.mount(<PrimaryScope><PrimaryButton label="x" onPress={() => undefined} testID="other" /><PrimaryScope><UpdateOverlay /></PrimaryScope></PrimaryScope>);
     await flush();
     const ivory = rgbaString(PEBBLE.themes.night.primary.fill);
-    const fills = r.root.findAll((n: any) => n.props.testID === 'primary.visual' || n.props.testID === 'other.visual').map((n: any) => StyleSheet.flatten(n.props.style)?.backgroundColor);
-    expect(fills).toEqual([ivory, ivory]);
+    expect(fillsOf(r.root, 'primary.visual', 'other.visual')).toEqual([ivory, ivory]);
   });
   it('behind the lock nothing of it is drawn', async () => {
     const { r } = await mountWith({ update: { need: '2.0.0', have: '1.0.0' }, locked: true });

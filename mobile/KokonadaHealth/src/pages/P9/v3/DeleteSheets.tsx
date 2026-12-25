@@ -22,9 +22,10 @@ export function LogoutSheet() {
   const pendingMoments = useApp((s) => s.pendingMoments.length);
   const withdrawPending = useApp((s) => s.withdrawPending !== null);
   const pendingReports = useApp((s) => s.pendingReports.length);
+  const spotifyOwed = useApp((s) => s.spotifyOwed !== null);
   const offline = useApp((s) => !s.online || s.serverDown);
   const [busy, setBusy] = useState(false);
-  const unsent = pendingDeletes > 0 || pendingForgets > 0 || withdrawPending || pendingMoments > 0 || pendingReports > 0;
+  const unsent = pendingDeletes > 0 || pendingForgets > 0 || withdrawPending || pendingMoments > 0 || pendingReports > 0 || spotifyOwed;
   // L931-933: with something unsent the title is "some things have not been sent yet", and the line for moments says plainly that
   // signing out deletes them from the phone. The line about the requests still owed is there only when one is (L933).
   const lines = [tr('logout.body')];
@@ -32,12 +33,19 @@ export function LogoutSheet() {
   if (withdrawPending) lines.push(tr('logout.pendingWd'));
   if (pendingDeletes > 0) lines.push(tr('logout.pendingMoment'));
   if (pendingForgets > 0) lines.push(tr('logout.pendingForget'));
+  if (spotifyOwed) lines.push(tr('logout.pendingSpotify')); // MB-843: kept for this account's next sign-in here; until then the server still holds the link
   if (pendingReports > 0) lines.push(tr('logout.pendingReport')); // L931: a sentence report waits too, named like the others
-  if (pendingDeletes > 0 || pendingForgets > 0 || withdrawPending || pendingReports > 0) lines.push(tr('logout.unsentSub'));
+  // MB-841 (H-53: the server takes a request only from a signed-in session). A withdrawal goes on its own from the phone's outbox, and that
+  // permission is all the phone keeps; a deletion and a forget are kept for this account's next sign-in here, so the line about one
+  // permission would be untrue with them: only its last sentence, about the website, is said. Moments and reports are deleted, not kept.
+  // The Spotify disconnect is kept too, so with it the one-permission line is untrue as well; the website only deletes accounts, so it is
+  // not named for the disconnect alone.
+  if (pendingDeletes > 0 || pendingForgets > 0 || (withdrawPending && spotifyOwed)) lines.push(tr('logout.unsentSite'));
+  else if (withdrawPending) lines.push(tr('logout.unsentSub'));
   return (
     <ErasureDialog
       title={tr(unsent ? 'logout.unsent' : 'logout.title')} lines={lines} cannotRestore={tr('logout.cannot')}
-      confirm={tr(pendingMoments > 0 ? 'logout.goAnyway' : 'logout.go')} cancel={tr(unsent ? 'logout.stay' : 'common.cancel')}
+      confirm={tr(pendingMoments > 0 || pendingReports > 0 ? 'logout.goAnyway' : 'logout.go')} cancel={tr(unsent ? 'logout.stay' : 'common.cancel')}
       busy={busy} onBusy={() => a.showToast('saving.wait')}
       // UI-981: a sign-out that throws leaves the dialog closable again; on success the screen changes under it.
       onConfirm={() => { setBusy(true); a.signOut().catch(() => setBusy(false)); }}

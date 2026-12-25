@@ -129,8 +129,11 @@ describe('with the native module', () => {
   it('takeUnreadable hands over the reports kept natively, once', async () => {
     const { mod, s } = fakeOutbox();
     install('KokonadaOutbox', mod);
-    s.unreadable = ['acc-1', '*'];
+    s.unreadable = ['acc-1', 'acc-2', '*'];
+    await expect(Outbox.takeUnreadable()).resolves.toEqual([]); // signed out (MB-432)
+    await Outbox.setSignedIn('acc-1');
     await expect(Outbox.takeUnreadable()).resolves.toEqual(['acc-1', '*']);
+    expect(s.unreadable).toEqual(['acc-2']);
     await expect(Outbox.takeUnreadable()).resolves.toEqual([]);
   });
 

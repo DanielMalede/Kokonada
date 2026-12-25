@@ -184,8 +184,9 @@ export function PlayingScreen() {
   const frame = useSurfaceFrame();
   const { insets, fontScale } = usePG();
   const rootBar = useContext(BannerContext);
-  // One bar at a time, the prototype's BNR (L929): Android ending the app in the background ranks above the server not answering.
-  const killedBar = killed && !ended;
+  // One bar at a time, the prototype's BNR (L929): no connection (the root's own bar) first, then Android ending the app in the
+  // background, then the server not answering.
+  const killedBar = killed && online && !ended;
   const serverBar = serverDown && online && !ended && !killedBar;
   const topBar = killedBar || serverBar;
   const bannerUp = rootBar || topBar;

@@ -58,7 +58,8 @@ function spotifyUnlinkFields(now = new Date()) {
 // another provider plays on (RA-18). The pending set of a Spotify build holds Spotify track data, so it is dropped
 // (SEC-379-R3-1). The Redis purge below never sweeps a set's keys (they are account-only in the registry).
 // Best-effort: ending a set is not an erasure step, so its failure is one fixed line (no id, no message) and the
-// purge carries on.
+// purge carries on. BE-879: the Spotify songs held for it are one, so when those could not be dropped either this throws,
+// after every other step has had its turn (purgeSpotifyData), and the erasure stays owed for the sweep.
 async function endPlayingSets(userId) {
   // Only an account id (an ObjectId) can have a set; anything else has none to end.
   if (!/^[0-9a-fA-F]{24}$/.test(String(userId))) return;
@@ -73,7 +74,7 @@ async function endPlayingSets(userId) {
   } catch (err) {
     console.error(`[spotifyErasure] set end failed (${typeof err?.name === 'string' && /^[A-Za-z]+$/.test(err.name) ? err.name : 'Error'})`);
     // BE-417: a set that could not be ended still loses the Spotify songs held for a press, now.
-    await require('../set/setEngine').dropPools({ userId, provider: 'spotify' }).catch(() => console.error('[spotifyErasure] set pools not dropped'));
+    await require('../set/setEngine').dropPools({ userId, provider: 'spotify' });
   }
 }
 
@@ -87,7 +88,7 @@ function accountId(userId) {
 
 async function purgeSpotifyData(rawUserId, { profile = 'whole' } = {}) {
   const userId = accountId(rawUserId);
-  await endPlayingSets(userId);
+  const poolsKept = await endPlayingSets(userId).then(() => false, () => true);
   const profileFilter = profile === 'spotify-derived' ? { userId, ...SPOTIFY_DERIVED_PROFILE } : { userId };
   const steps = [
     ['sessions', () => purgeProviderData(userId, 'spotify')],
@@ -108,6 +109,7 @@ async function purgeSpotifyData(rawUserId, { profile = 'whole' } = {}) {
     if (s.status === 'fulfilled') counts[name] = s.value ?? 0;
     else { counts[name] = 0; failed.push(`${name}:${s.reason?.name || 'Error'}`); }
   });
+  if (poolsKept) failed.push('setPools:Error'); // BE-879
 
   console.log(`[spotifyErasure] ${Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(' ')}`);
   if (failed.length) {

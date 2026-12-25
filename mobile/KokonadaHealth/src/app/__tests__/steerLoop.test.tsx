@@ -129,7 +129,8 @@ describe.each([['song by song', false], ['as the playlist', true]] as const)('on
     expect(x.toast()).toBe('steer.toast.kept');
     expect(x.pill()).not.toContain(he('steer.fromNext'));
     expect(await x.upNext()).toEqual(['Song 2', 'Song 3', 'Song 4', 'Song 5']);
-    expect(await x.receipt()).toContain(he('trail.steer.softer.kept'));
+    // BE-889: the server stores `changed` only as true, so a press that changed no song has a row that claims nothing of the songs.
+    expect(await x.receipt()).toContain(he('trail.steer.softer.asked'));
     await act(async () => { x.h.srv.lateSongs(x.setId, [21, 22, 23, 24]); });
     await flush(8);
     expect(await x.receipt()).toContain(he('trail.steer.softer'));

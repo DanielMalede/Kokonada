@@ -29,8 +29,8 @@ const _servedKey = (userId) => `ledger:${userId}:served`;
 const _moodHotKey = (userId, moodKey) => `ledger:${userId}:mood:${moodKey}`;
 
 // BE-899 / BE-901: the registry of the account's writes still running is pendingWrites.js: a read waits for them, with a ceiling.
-const _afterWrites = (userId, read) => {
-  const w = pendingWrites.waitFor(userId);
+const _afterWrites = (userId, read, maxMs = null) => {
+  const w = pendingWrites.waitFor(userId, maxMs);
   return w ? w.then(read) : read();
 };
 
@@ -112,10 +112,28 @@ const _rowsOf = (userId, moodKey, now) => ServeEvent.find({
   servedAt: { $gte: new Date(now - HOT_DAYS() * 24 * HOUR) },
 }).lean();
 
-// In chunks of one zadd each (never song by song: a key that exists is read as it stands, R-5). No TTL here: callers set it.
+// BE-910 (RA-325): the window is built ASIDE, under a temporary key, and moved into place by one RENAMENX. Written chunk by chunk into
+// the key itself, a failed chunk or a crash left a partial window that `exists` later treated as whole, and a key with no lifetime
+// when the crash came before the TTL. Now the real key is absent or whole, never half: the temporary key is given a short TTL as soon
+// as it exists (a crash strands it for BUILD_TTL_S, not for ever), the window's own TTL goes on before the rename (RENAME carries it),
+// and the name sits under `ledger:<id>:`, so the account's purge (userRedisPurge) and the orphan sweep's scan reach it. RENAMENX, not
+// RENAME: a key a faster rebuild or writer already put in place is whole and newer, and is not overwritten by this snapshot.
+// In chunks of one zadd each, never song by song. Nothing is created for no rows.
+const BUILD_TTL_S = 120;
+let buildSeq = 0;
 async function _putRows(redis, key, rows) {
-  for (let i = 0; i < rows.length; i += REBUILD_CHUNK) {
-    await redis.zadd(key, ...rows.slice(i, i + REBUILD_CHUNK).flatMap((row) => [new Date(row.servedAt).getTime(), row.canonicalKey]));
+  if (!rows.length) return;
+  const tmp = `${key}:tmp:${process.pid}-${Date.now().toString(36)}-${(buildSeq += 1)}`;
+  try {
+    for (let i = 0; i < rows.length; i += REBUILD_CHUNK) {
+      await redis.zadd(tmp, ...rows.slice(i, i + REBUILD_CHUNK).flatMap((row) => [new Date(row.servedAt).getTime(), row.canonicalKey]));
+      if (i === 0) await redis.expire(tmp, BUILD_TTL_S);
+    }
+    await redis.expire(tmp, HOT_DAYS() * 24 * 3600);
+    if (!(await redis.renamenx(tmp, key))) await redis.del(tmp); // already in place: the one there stands
+  } catch (err) {
+    try { await redis.del(tmp); } catch { /* the short TTL takes it */ }
+    throw err;
   }
 }
 
@@ -133,7 +151,6 @@ async function _hotWindow({ userId, key, sinceMs, now, moodKey = null }) {
         // replicas) and lie an empty window back. Population is best-effort.
         const rows = await rebuild();
         await _putRows(redis, key, rows);
-        await redis.expire(key, HOT_DAYS() * 24 * 3600);
         return new Set(
           rows.filter(r => new Date(r.servedAt).getTime() >= sinceMs).map(r => r.canonicalKey)
         );
@@ -151,19 +168,19 @@ async function _hotWindow({ userId, key, sinceMs, now, moodKey = null }) {
 }
 
 // Tracks served under ANY mood inside the global window — hard-excluded everywhere.
-function hardExcluded(userId, now = Date.now()) {
-  return _afterWrites(userId, () => _hotWindow({ userId, key: _servedKey(userId), sinceMs: now - GLOBAL_HOURS() * HOUR, now }));
+function hardExcluded(userId, now = Date.now(), { waitMaxMs = null } = {}) {
+  return _afterWrites(userId, () => _hotWindow({ userId, key: _servedKey(userId), sinceMs: now - GLOBAL_HOURS() * HOUR, now }), waitMaxMs);
 }
 
 // Tracks served under THIS mood inside the per-mood window.
-function moodExcluded(userId, moodKey, now = Date.now()) {
+function moodExcluded(userId, moodKey, now = Date.now(), { waitMaxMs = null } = {}) {
   return _afterWrites(userId, () => _hotWindow({
     userId,
     key: _moodHotKey(userId, moodKey),
     sinceMs: now - MOOD_HOURS() * HOUR,
     now,
     moodKey,
-  }));
+  }), waitMaxMs);
 }
 
 // Durable per-track serve history for the exposure-decay scorer.

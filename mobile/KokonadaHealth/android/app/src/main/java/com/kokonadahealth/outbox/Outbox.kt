@@ -20,7 +20,8 @@ object Outbox {
 
   fun store(c: Context): OutboxStore = store ?: synchronized(this) {
     store ?: OutboxStore(File(c.applicationContext.noBackupFilesDir, "outbox"), AesGcm { KeystoreKey.get() }) { accountId ->
-      // F2: a queue that failed to decrypt was moved aside; the app re-queues what it still needs.
+      // F2: a queue that failed to decrypt was moved aside; the app re-queues what it still needs. Only the
+      // signed-in account's own is told (MB-432).
       NativeEvents.emit("outboxUnreadable", mapOf("accountId" to accountId))
     }.also { store = it }
   }

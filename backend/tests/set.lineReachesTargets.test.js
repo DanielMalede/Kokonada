@@ -392,7 +392,9 @@ describe('a set selects along its line', () => {
     mockNoPlayback = true;
     const { gen, prompt } = await setRun({ start: 0.6, end: 0.3 });
     expect(prompt).toBeUndefined();
-    expect(gen.aiParams).toEqual({});
+    // BE-897: the set's chosen styles reach the score (they pick what is heard), by name; this is the plan's own closed style key ('jazz', set in
+    // setRun) and nothing else: no excluded style, no value of the person, and no LLM params (there is no model call on this path).
+    expect(gen.aiParams).toEqual({ chosen_styles: ['jazz'] });
     expect(gen.targets.trajectory).toEqual({ archetype: 'monotone-wind-down', start: { energy: 0.6 }, end: { energy: 0.3 } });
     expect([gen.targets.energyFloor, gen.targets.energyCeiling]).toEqual(windowOf(await plainOf(gen), 0.6, 0.3));
   });

@@ -55,6 +55,7 @@ class OutboxCryptoStoreTest {
   }
 
   @Test fun aTamperedFile_isRefused_neverReadAsAnotherQueue_andReportedUnreadable() {
+    store.setSignedIn("acc-A")
     store.add(withdraw("acc-A", "1"))
     val f = dir.walkTopDown().first { it.isFile && it.name.startsWith("q-") }
     val bytes = f.readBytes()
@@ -74,6 +75,7 @@ class OutboxCryptoStoreTest {
     val newKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     val reported = mutableListOf<String>()
     val swapped = OutboxStore(dir, AesGcm { newKey }) { reported += it }
+    swapped.setSignedIn("acc-A")
 
     assertEquals(QueueRead.Unreadable, swapped.queue("acc-A"))
     swapped.add(withdraw("acc-A", "new-withdrawal"))
@@ -162,6 +164,7 @@ class OutboxCryptoStoreTest {
     val newKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     val reported = mutableListOf<String>()
     val reopened = OutboxStore(dir, AesGcm { newKey }) { reported += it }
+    reopened.setSignedIn("acc-A")
     assertNull(reopened.accountForKey(k))
     assertEquals(listOf(OutboxStore.INDEX_UNREADABLE), reported)
     assertTrue(reopened.hasQueueFile(k))
@@ -179,6 +182,7 @@ class OutboxCryptoStoreTest {
     assertEquals(QueueRead.Unreadable, noListener.queue("acc-A"))
     // the process dies; a new one starts and JS attaches
     val next = OutboxStore(dir, AesGcm { newKey })
+    next.setSignedIn("acc-A")
     assertEquals(listOf("acc-A"), next.takeUnreadable())
     assertEquals(emptyList<String>(), next.takeUnreadable())
     assertEquals(emptyList<String>(), OutboxStore(dir, AesGcm { newKey }).takeUnreadable())
@@ -188,19 +192,53 @@ class OutboxCryptoStoreTest {
     store.add(withdraw("acc-A", "1"))
     val newKey = otherKey()
     OutboxStore(dir, AesGcm { newKey }).accountForKey(store.keyOf("acc-A"))
+    OutboxStore(dir, AesGcm { newKey }).setSignedIn("acc-A")
     assertEquals(listOf(OutboxStore.INDEX_UNREADABLE), OutboxStore(dir, AesGcm { newKey }).takeUnreadable())
   }
 
-  @Test fun reports_areDeduplicated_andAccumulateUntilTaken_andReportingStillCallsTheListener() {
+  // MB-432: the auditor's case. B's session never hears of A's queue, and A's report is still there for A.
+  @Test fun takeUnreadable_handsOnlyTheSignedInAccountsReport_andKeepsTheOthers() {
     store.add(withdraw("acc-A", "1"))
     store.add(withdraw("acc-B", "2"))
     val newKey = otherKey()
     val heard = mutableListOf<String>()
     val swapped = OutboxStore(dir, AesGcm { newKey }) { heard += it }
+    swapped.setSignedIn("acc-B")
     swapped.queue("acc-B")
     swapped.queue("acc-A")
+    assertEquals(listOf("acc-B"), heard)
+    assertEquals(listOf("acc-B"), OutboxStore(dir, AesGcm { newKey }).takeUnreadable())
+    assertEquals(emptyList<String>(), swapped.takeUnreadable())
+    swapped.setSignedIn("acc-A") // told when A is back, as JS looked before
     assertEquals(listOf("acc-B", "acc-A"), heard)
-    assertEquals(listOf("acc-A", "acc-B"), OutboxStore(dir, AesGcm { newKey }).takeUnreadable())
+    assertEquals(listOf("acc-A"), swapped.takeUnreadable())
+  }
+
+  @Test fun signedOut_nothingIsToldOrTaken_andTheReportWaits() {
+    store.add(withdraw("acc-A", "1"))
+    val newKey = otherKey()
+    val heard = mutableListOf<String>()
+    val swapped = OutboxStore(dir, AesGcm { newKey }) { heard += it }
+    swapped.queue("acc-A")
+    swapped.accounts() // the index under the old key: its own report, for whoever signs in next
+    assertEquals(emptyList<String>(), swapped.takeUnreadable())
+    assertEquals(emptyList<String>(), heard)
+    swapped.setSignedIn("acc-A")
+    assertEquals(listOf(OutboxStore.INDEX_UNREADABLE, "acc-A"), swapped.takeUnreadable())
+  }
+
+  @Test fun forgettingAnAccount_dropsItsReports_andNoOthers() {
+    store.add(withdraw("acc-A", "1"))
+    store.add(withdraw("acc-B", "2"))
+    val newKey = otherKey()
+    val swapped = OutboxStore(dir, AesGcm { newKey })
+    swapped.queue("acc-A")
+    swapped.queue("acc-B")
+    assertTrue(swapped.forgetAccount("acc-A")) // its queue was moved aside: nothing of it is queued
+    swapped.setSignedIn("acc-A")
+    assertEquals(emptyList<String>(), swapped.takeUnreadable())
+    swapped.setSignedIn("acc-B")
+    assertEquals(listOf("acc-B"), swapped.takeUnreadable())
   }
 
   @Test fun reports_madeAfterATake_arriveWithTheNextTake() {
@@ -208,8 +246,10 @@ class OutboxCryptoStoreTest {
     store.add(withdraw("acc-B", "2"))
     val newKey = otherKey()
     val swapped = OutboxStore(dir, AesGcm { newKey })
+    swapped.setSignedIn("acc-A")
     swapped.queue("acc-A")
     assertEquals(listOf("acc-A"), swapped.takeUnreadable())
+    swapped.setSignedIn("acc-B")
     swapped.queue("acc-B")
     assertEquals(listOf("acc-B"), swapped.takeUnreadable())
   }
@@ -228,10 +268,12 @@ class OutboxCryptoStoreTest {
     val k1 = otherKey()
     OutboxStore(dir, AesGcm { k1 }).queue("acc-A") // reported under k1
     val k2 = otherKey()
+    OutboxStore(dir, AesGcm { k2 }).setSignedIn("acc-A")
     assertEquals(listOf(OutboxStore.INDEX_UNREADABLE), OutboxStore(dir, AesGcm { k2 }).takeUnreadable())
   }
 
   @Test fun nothingUnreadable_nothingToTake() {
+    store.setSignedIn("acc-A")
     store.add(withdraw("acc-A", "1"))
     assertEquals(emptyList<String>(), store.takeUnreadable())
   }
@@ -287,6 +329,7 @@ class OutboxCryptoStoreTest {
     store.setToken("acc-A", "erase-A", "2027-01-01T00:00:00.000Z")
     val k = otherKey()
     val reported = mutableListOf<String>()
+    OutboxStore(dir, AesGcm { k }).setSignedIn("acc-A")
     assertNull(OutboxStore(dir, AesGcm { k }) { reported += it }.token("acc-A"))
     assertEquals(listOf("acc-A"), reported)
     assertTrue(dir.listFiles()!!.any { it.name.startsWith("t-") && it.name.contains(".unreadable") })

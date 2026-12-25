@@ -75,7 +75,7 @@ it('an ordinary accept from another surface still says nothing and draws its cha
   const env = await playingSet();
   const offerId = env.srv.issueOffer(env.setId, 'softer')!;
   const told = env.s().toast?.id;
-  env.srv.push('offer_answered', { v: 3, setId: env.setId, offerId, accept: true, appliesFrom: 'next' });
+  env.srv.push('offer_answered', { v: 3, setId: env.setId, offerId, accept: true, appliesFrom: 'next', changed: true });
   expect(env.s().set.shifts).toHaveLength(1);
   expect(env.s().toast?.id).toBe(told);
 });

@@ -323,8 +323,15 @@ describe('H-70 · POST /api/auth/google/unlink', () => {
       const r = await unlink(dana, { installation: wrong });
       expect([r.status, r.body]).toEqual([400, { code: 'BAD_REQUEST' }]);
     }
+    // A session of no phone steps up like a new one (SEC-382-4), and that gate comes first: with a mail provider the answer is 403
+    // STEP_UP_REQUIRED and says nothing of the account (a stolen token alone learns neither "Google account" nor "no password left").
+    // Only where no step-up is demanded (no mail provider can deliver a code) does the route's own 409 CONFLICT answer.
     const noPhone = await unlink({ ...dana, token: byGoogle.body.token });
-    expect([noPhone.status, noPhone.body]).toEqual([409, { code: 'CONFLICT' }]);
+    expect([noPhone.status, noPhone.body]).toEqual([403, { code: 'STEP_UP_REQUIRED' }]);
+    mail.resetTransportForTests(); // the no-op transport delivers nothing: isDeliverable() is false, so no step-up
+    const noPhoneNoMail = await unlink({ ...dana, token: byGoogle.body.token });
+    mail.setTransportForTests(box);
+    expect([noPhoneNoMail.status, noPhoneNoMail.body]).toEqual([409, { code: 'CONFLICT' }]);
     expect(await googleRows()).toHaveLength(1);
     expect(kinds()).not.toContain('google_unlinked');
     expect([(await me(dana.token)).status, (await me(byGoogle.body.token)).status]).toEqual([200, 200]);

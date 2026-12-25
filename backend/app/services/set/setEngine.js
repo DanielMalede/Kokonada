@@ -55,6 +55,10 @@ const liveTtl = (setLenMin) => setLenMin * 60 + P.LIVE_SET_GRACE_S;
 // each song that starts, with none of the live state's grace.
 const poolTtl = (setLenMin) => setLenMin * 60;
 
+/** Whether the account holds a Spotify link now (BE-878). */
+// eslint-disable-next-line global-require
+const spotifyLinked = async (uid) => !!(await require('../../models/User').exists({ _id: uid, 'spotifyToken.blob': { $type: 'string' } }));
+
 function validV(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'BAD_PAYLOAD';
   if (payload.v !== 3) return 'UNSUPPORTED_VERSION';
@@ -208,6 +212,7 @@ async function start({ userId, payload, deps = {} }) {
     if (await playingSetOf(uid)) return fail('SET_ALREADY_PLAYING');
     const provider = await (deps.resolveProvider ? deps.resolveProvider(userId) : null);
     if (!provider) return fail('NO_PROVIDER');
+    const linked = provider === 'spotify' && (await spotifyLinked(uid)); // BE-878: read again once the set plays
     const down = deps.providerDown ? deps.providerDown(provider) : null; // BE-860: { retryAfterSec } while Spotify fails everyone
     if (down) return { ...fail('PROVIDER_DOWN'), retryAfterSec: down.retryAfterSec };
 
@@ -244,7 +249,7 @@ async function start({ userId, payload, deps = {} }) {
 
     const setId = new mongoose.Types.ObjectId().toString();
     await live.set(pendingKey(uid, setId), {
-      userId: String(userId), reqId, plan: snapshot, taps, contextKey, tz, provider, built, tracks: null, hrBias,
+      userId: String(userId), reqId, plan: snapshot, taps, contextKey, tz, provider, linked, built, tracks: null, hrBias,
     }, P.PENDING_SET_TTL_S);
     let replaced = null;
     await live.update(curKey(uid), (c) => {
@@ -372,6 +377,14 @@ async function playing({ userId, payload, session }) {
       await momentRepo.saveTracks({ userId: uid, momentId: setId, provider: pending.provider, tracks: pending.tracks })
         .catch((err) => captureException(err, { scope: 'set.saveTracks' }));
     }
+    // BE-878: a disconnect that ran during this call found no playing set to end and no songs to delete. The link this set
+    // began with is read again now that both can be found; when it is gone, so is the set.
+    if (pending.linked && !(await spotifyLinked(uid))) {
+      await dropSet(pendingKey(uid, setId));
+      await serverEnd({ userId: uid, setId, reason: 'session_revoked', notify: null });
+      await momentRepo.dropTracks({ userId: uid, momentId: setId });
+      return fail(pendingGone(setId));
+    }
     await dropSet(pendingKey(uid, setId));
     const grantId = plan.consentGrantId ? await currentGrantId(uid) : null;
     const token = mintOfferToken(uid, setId, plan, grantId, session);
@@ -433,8 +446,9 @@ async function playback({ userId, payload }) {
 // ── BE-417: the songs after a press ───────────────────────────────────────────────────────────────────
 //
 // The live set holds `order` (pool indexes), `rev` (0 at the build, one more with every change), `heard` (the indexes that
-// played, in order), `poolSize` (how much of the pool this state has taken in), `hasContext` (a playlist on Spotify still
-// follows the tail), `reserve` (absent, 'fetching', 'ready') and `noSide` (the sides no press can reach). A press, an
+// played, in order), `poolSize` (how much of the pool this state has taken in), `hasContext` (the build made a playlist on
+// Spotify), `playlistFrozen` (it follows the tail no more: BE-877), `reserve` (absent, 'fetching', 'ready') and `noSide` (the
+// sides no press can reach). A press, an
 // accepted offer, a withdrawal, a boundary and the reserve change them inside one compare-and-set with the shifts.
 
 /** The tail of a set that starts: the built order, as it is. */
@@ -503,9 +517,24 @@ async function tailOf(uid, setId, state = null) {
   const s = state ?? await live.get(liveKey(uid, setId));
   if (!s || s.userId !== uid || s.status !== 'playing' || !hasTail(s) || !(s.rev > 0)) return null;
   const pool = await live.get(poolKeyOf(liveKey(uid, setId)));
-  if (!pool) return null;
   const fromIndex = s.trackIndex + 1;
-  return { rev: s.rev, fromIndex, tracks: s.order.slice(fromIndex).map((i) => pool.tracks[i]).filter(Boolean).map(tailPool.wireTrack) };
+  const ahead = s.order.slice(fromIndex);
+  if (!pool) {
+    const tracks = await builtTail(uid, setId, s, ahead);
+    return tracks && { rev: s.rev, fromIndex, tracks };
+  }
+  return { rev: s.rev, fromIndex, tracks: ahead.map((i) => pool.tracks[i]).filter(Boolean).map(tailPool.wireTrack) };
+}
+
+/**
+ * BE-870: the songs held for a press expire in a long pause, and a withdrawal after it goes back to the built songs. Their
+ * ids are still the moment's own list (D-04), so the phone, which holds their titles by id, is told. Null when one of the
+ * songs ahead is not a built one, or the list is gone.
+ */
+async function builtTail(uid, setId, s, ahead) {
+  const built = (await momentRepo.tracksOf(uid, setId))?.tracks ?? [];
+  if (built.length !== s.order.length || ahead.some((i) => i >= built.length)) return null;
+  return ahead.map((i) => ({ id: built[i].id, uri: `spotify:track:${bareId(built[i].id)}`, title: null, artist: null, art: null }));
 }
 
 /** Tells the user's v3 sockets of a new tail. Never awaited by an ack, never fails a press; carries no cause. */
@@ -542,17 +571,24 @@ async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, 
     if (!cur || cur.status !== 'playing') { result = fail('SET_NOT_PLAYING'); return undefined; }
     if (offerId && (cur.hrOfferIds || []).includes(offerId)) { result = fail('DUPLICATE'); return undefined; }
     const d = dir === 'softer' ? -1 : 1;
-    const replaced = src === 'user' ? cur.pendingShifts.filter((p) => p.src === 'user' && Math.sign(p.delta) === -d) : [];
-    const base = replaced.length ? { ...cur, pendingShifts: cur.pendingShifts.filter((p) => !replaced.includes(p)) } : cur;
+    let replaced = src === 'user' ? cur.pendingShifts.filter((p) => p.src === 'user' && Math.sign(p.delta) === -d) : [];
+    let base = replaced.length ? { ...cur, pendingShifts: cur.pendingShifts.filter((p) => !replaced.includes(p)) } : cur;
     const appliesFrom = given === 'next' || given === 'after_next' ? given : line.appliesFrom(msToTrackEnd);
     // RA-305: a change sent again names the track it was told to land on; past that, it lands on the next one.
     const fromIndex = Number.isInteger(atTrack) ? Math.max(cur.trackIndex + 1, atTrack) : cur.trackIndex + (appliesFrom === 'next' ? 1 : 2);
     const answer = (entry, t) => {
-      result = { ok: true, appliesFrom, shift: d, fromIndex, entry, replaced, trackIndex: cur.trackIndex, rev: t.cur.rev ?? 0, changed: t.changed };
+      result = { ok: true, appliesFrom, shift: d, fromIndex, entry, replaced, trackIndex: cur.trackIndex, rev: t.cur.rev ?? 0, changed: t.changed, was: cur.order };
       return entry || replaced.length ? t.cur : undefined;
     };
     const kept = () => (src === 'hr' ? ((result = fail('STEER_LIMIT')), undefined) : answer(null, retail(base, pool, fromIndex)));
-    if (!pool && hasTail(cur)) return kept(); // the songs are no longer held: nothing can answer it
+    if (!pool && hasTail(cur)) {
+      // The songs are no longer held: nothing can answer it. BE-884: only a press that undoes the whole change can, with
+      // the built songs; else the waiting press stays, as its songs do.
+      if (replaced.length && tailPick.presses(totalShift(base)) === 0) return answer(null, retail(base, null, fromIndex, 0, { restore: true }));
+      replaced = [];
+      base = cur;
+      return kept();
+    }
     if (pool?.mode === 'level' && tailPick.presses(totalShift(base)) * d >= roomFor(base, d)) return kept();
     const r = line.applySteer(totalShift(base), dir, step);
     if (!r.ok) { result = r; return undefined; }
@@ -560,7 +596,7 @@ async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, 
     const next = { ...base, pendingShifts: [...base.pendingShifts, entry] };
     if (offerId) next.hrOfferIds = [...(cur.hrOfferIds || []), offerId].slice(-MAX_HR_OFFER_IDS);
     // RULING-2 item 2: from the first accepted offer on, this set's playlist on Spotify stays as it is.
-    if (src === 'hr' && next.hasContext) next.hasContext = false;
+    if (src === 'hr') next.playlistFrozen = true;
     const t = retail(next, pool, fromIndex, d);
     return t.refused ? kept() : answer(entry, t);
   });
@@ -569,7 +605,7 @@ async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, 
 
 // RA-205: takes back what shiftLine just did (its entry, or the presses it replaced), when what had to follow it failed.
 // Equal entries are interchangeable: the newest such entry goes.
-async function unshiftLine(uid, setId, { entry, replaced = [], fromIndex }, setLenMin) {
+async function unshiftLine(uid, setId, { entry, replaced = [], fromIndex, changed = false, rev = 0, was = null }, setLenMin) {
   await updateWithPool(uid, setId, liveTtl(setLenMin), (cur, pool) => {
     if (!cur || cur.userId !== uid) return undefined;
     const pendingShifts = [...cur.pendingShifts];
@@ -580,7 +616,10 @@ async function unshiftLine(uid, setId, { entry, replaced = [], fromIndex }, setL
     }
     const landed = replaced.filter((p) => p.fromIndex <= cur.trackIndex);
     pendingShifts.push(...replaced.filter((p) => p.fromIndex > cur.trackIndex));
-    return retail({ ...cur, pendingShifts, lineShift: round3(cur.lineShift + landed.reduce((a, p) => a + p.delta, 0)) }, pool, fromIndex).cur;
+    const back = { ...cur, pendingShifts, lineShift: round3(cur.lineShift + landed.reduce((a, p) => a + p.delta, 0)) };
+    // Without the songs nothing can be chosen again: the order it had comes back, when nothing changed it since.
+    if (!pool) return changed && cur.rev === rev ? { ...back, order: was, rev: rev + 1 } : back;
+    return retail(back, pool, fromIndex).cur;
   });
 }
 
@@ -612,11 +651,14 @@ async function steer({ userId, payload }) {
       await momentRepo.appendRow({ userId: uid, momentId: setId, src: 'user', kind: 'steer', d: r.shift, atTrack: r.fromIndex, changed: r.changed });
     } catch (rowErr) {
       await unshiftLine(uid, setId, r, s.setLenMin).catch(() => {});
+      if (r.changed) sendTail(uid, setId); // BE-883: whatever the server holds now, taken back or not, is what the phones play
       throw rowErr;
     }
     // The press this one replaced is gone from the line, so its row goes too: it is neither shown nor learned.
-    await momentRepo.dropWaitingSteers({ userId: uid, momentId: setId, d: -r.shift, after: r.trackIndex })
-      .catch((dropErr) => captureException(dropErr, { scope: 'set.replacedPress' }));
+    if (r.replaced.length) {
+      await momentRepo.dropWaitingSteers({ userId: uid, momentId: setId, d: -r.shift, after: r.trackIndex })
+        .catch((dropErr) => captureException(dropErr, { scope: 'set.replacedPress' }));
+    }
     // Track 4 withdraws a shown offer (and drops an unshown candidate) on the user's own steer (S-06).
     setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId: uid, setId, d: r.shift, src: 'user', kind: 'steer' });
     if (r.changed) tailChanged(uid, setId);
@@ -677,9 +719,12 @@ async function boundary({ userId, payload }) {
     function tailAt() {
       if (!hasTail(cur)) return {};
       const order = [...cur.order];
+      const planned = order[at];
+      let other = false;
       moved = false;
       if (pool && at === toIndex && at < order.length && typeof trackId === 'string') {
         const real = indexOfTrack(pool, cur.poolSize, trackId);
+        other = real !== planned;
         if (real >= 0 && real !== order[at]) {
           const later = order.indexOf(real, at + 1);
           if (later >= 0) order[later] = order[at];
@@ -687,8 +732,10 @@ async function boundary({ userId, payload }) {
           moved = later >= 0;
         }
       }
+      // BE-881: when the phone names another song than the server's own, it was not playing the server's list on the way, so
+      // only this position counts.
       const heard = [...cur.heard];
-      for (let i = Math.min(at, cur.trackIndex + 1); i <= at; i += 1) if (order[i] !== undefined && !heard.includes(order[i])) heard.push(order[i]);
+      for (let i = other ? at : Math.min(at, cur.trackIndex + 1); i <= at; i += 1) if (order[i] !== undefined && !heard.includes(order[i])) heard.push(order[i]);
       // A reserve song counts as served when it starts, never when it is chosen; the built ones were recorded at the build.
       started = pool ? heard.slice(cur.heard.length).filter((i) => i >= order.length).map((i) => pool.tracks[i].canonicalKey) : [];
       return { order, heard, rev: cur.rev + (moved ? 1 : 0) };
@@ -865,7 +912,7 @@ async function getSetView({ userId, setId, hrRowsVisible = null }) {
     status,
     plan: publicPlan({ ...plan, line: { ...plan.line } }),
     trackIndex: s ? s.trackIndex : null,
-    shifts: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, atTrack: r.atTrack, at: r.at, ...(r.changed === undefined ? {} : { changed: r.changed }) })),
+    shifts: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, atTrack: r.atTrack, at: r.at, ...(r.changed ? { changed: true } : {}) })),
     offers: { shownCount: m.offers?.shownCount ?? 0, pendingOfferId: pendingOfferId ?? null },
     tail: status === 'playing' ? await tailOf(uid, setId, s) : null,
   };
@@ -969,6 +1016,7 @@ async function landReserve(uid, setId) {
   if (!s) return;
   let changed = false;
   let own = 0;
+  let heart = null;
   await updateWithPool(uid, setId, liveTtl(s.setLenMin), (cur, pool) => {
     changed = false;
     if (!cur || cur.userId !== uid || cur.status !== 'playing' || cur.reserve !== 'fetching') return undefined;
@@ -980,12 +1028,14 @@ async function landReserve(uid, setId) {
     const t = retail(next, pool, cur.trackIndex + 1);
     changed = t.changed;
     own = tailPick.presses(totalShift({ ...next, lineShift: next.lineShift - (next.hrFolded ?? 0), pendingShifts: next.pendingShifts.filter((p) => p.src === 'user') }));
+    heart = { d: Math.sign(tailPick.presses(totalShift(next)) - own), keys: next.hrOfferIds || [] };
     return t.cur;
   });
   if (!changed) return;
   tailChanged(uid, setId);
-  // MB-763: the presses that waited have changed the songs now
+  // MB-763, BE-869: the presses and the accepted offers that waited have changed the songs now
   if (own !== 0) await momentRepo.markSteersChanged({ userId: uid, momentId: setId, d: Math.sign(own), count: Math.abs(own) });
+  if (heart.d !== 0 && heart.keys.length) await momentRepo.markHrChanged({ userId: uid, momentId: setId, keys: heart.keys, d: heart.d });
 }
 
 /**
@@ -1147,14 +1197,16 @@ async function eraseHrShifts({ userId, grantId = null }) {
     if (!cur || cur.userId !== uid) return undefined;
     // SEC-379-T3-8: a set built under another grant keeps its shifts and hrLearn; only an hrBias goes (a live state
     // written before RA-38 may still hold one)
-    if (!mine) return cur.hrBias ? { ...cur, hrBias: 0 } : undefined;
+    // BE-877: any withdrawal freezes the playlist, so a frozen one says nothing of an accepted offer.
+    const frozen = cur.playlistFrozen === true;
+    if (!mine) return cur.hrBias || !frozen ? { ...cur, hrBias: 0, playlistFrozen: true } : undefined;
     const hrFolded = cur.hrFolded ?? 0;
     const pendingShifts = cur.pendingShifts.filter((p) => p.src !== 'hr');
     const learnt = !!(cur.hrLearn && cur.hrLearn.n) || !!cur.hrBias;
     const ids = (cur.hrOfferIds || []).length > 0;
-    if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length && !learnt && !ids) return undefined;
+    if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length && !learnt && !ids) return frozen ? undefined : { ...cur, playlistFrozen: true };
     erased = 1;
-    const t = withoutHr(cur, pool, { hrOfferIds: [], hrLearn: { sum: 0, n: 0 }, hrBias: 0 });
+    const t = withoutHr(cur, pool, { hrOfferIds: [], hrLearn: { sum: 0, n: 0 }, hrBias: 0, playlistFrozen: true });
     changed = t.changed;
     return t.cur;
   });

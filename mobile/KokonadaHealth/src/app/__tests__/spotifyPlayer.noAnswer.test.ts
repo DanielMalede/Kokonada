@@ -31,12 +31,12 @@ async function playing() {
   return { remote, player };
 }
 
-it('stop: Spotify is told to pause, and stop ends though it never answers', async () => {
+it('stop: Spotify is told to pause, once more when it does not answer, and then the stop ends as not done (MB-498)', async () => {
   const { remote, player } = await playing();
   remote.hung = true;
   const o = outcome(player.stop());
-  await jest.advanceTimersByTimeAsync(LIMIT);
-  expect([o.is, remote.asked]).toEqual(['done', ['play', 'pause']]);
+  await jest.advanceTimersByTimeAsync(LIMIT + 1_000);
+  expect([o.is, remote.asked]).toEqual(['refused', ['play', 'pause', 'pause']]);
 });
 
 it.each(['pause', 'resume'] as const)('%s: refused after the limit, and it does not claim the change', async (what) => {

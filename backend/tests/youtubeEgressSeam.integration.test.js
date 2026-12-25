@@ -84,7 +84,8 @@ jest.mock('../app/services/spotify', () => {
   const rec = (name, impl) => jest.fn(async (...args) => { calls.push({ name, args }); return impl(...args); });
   // __fail.discovery: Spotify's discovery search fails, as a real 5xx does — the genre search under
   // fetchVibeDiscovery has no catch of its own on the heart branch (no playlist queries).
-  const fail = { discovery: false };
+  // __fail.empty (BE-669): Spotify answers, with nothing in it.
+  const fail = { discovery: false, empty: false };
   return {
     __calls: calls,
     __fail: fail,
@@ -94,6 +95,7 @@ jest.mock('../app/services/spotify', () => {
     markDiscoveryUnavailable: jest.fn(),
     fetchVibeDiscovery: rec('fetchVibeDiscovery', () => {
       if (fail.discovery) throw Object.assign(new Error('Request failed with status code 503'), { response: { status: 503 } });
+      if (fail.empty) return [];
       return [
         { id: 'spd1ZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:spd1ZZZZZZZZZZZZZZZZZZ', name: 'Vibe Find', artists: [{ id: 'sp-artist-1', name: 'Spotify Artist' }] },
       ];
@@ -202,6 +204,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   spotify.__calls.length = 0;
   spotify.__fail.discovery = false;
+  spotify.__fail.empty = false;
   http = [];
   llmFails = false;
   // RA-3 (a flake that showed under a loaded machine): the AI step's soft budget is 18 s and a
@@ -371,7 +374,6 @@ describe('DT-B5 seam: no YouTube sentinel leaves through generation, on any bran
 
   // DEC-208: the heart trigger calls the LLM now, so a failing LLM forces its fallback, with or without vector discovery.
   it.each([
-    ['emotion', false],
     ['heart', false],
     ['heart', true],
   ])('a forced fallback on the %s branch (VECTOR_DISCOVERY=%s): the library-only ladder sees no YouTube row', async (branch, vector) => {
@@ -381,6 +383,42 @@ describe('DT-B5 seam: no YouTube sentinel leaves through generation, on any bran
     expect(buildDeterministicFallback).toHaveBeenCalled();
     expect(http.some((h) => h.url === LLM_URL)).toBe(true); // the LLM was tried, and failed
     if (branch === 'heart') expect(spotify.__calls.some((c) => c.name === 'fetchVibeDiscovery')).toBe(false); // BE-231 RA-1
+    expectNoYoutubeEgress();
+    const ready = emitted.find(([e]) => e === 'playlist_ready');
+    expect(ready).toBeTruthy();
+    expect(ready[1]).toEqual(expect.objectContaining({ fallback: true }));
+    expect({ served: leaksIn(ready[1]) }).toEqual({ served: [] });
+    await expectStoredProfileUntouched(user);
+  });
+
+  // BE-669 (RA-18): on the emotion branch a failing LLM no longer ends in the library ladder first: the build goes on to Spotify with the mood's own
+  // parameters (buildMoodParams over the same YouTube-free view). The seam must hold on BOTH branches of that failure: the mood-only build here, and
+  // the ladder it falls back to when Spotify gives nothing (below). Before BE-669 the one forced-fallback case on this branch was the ladder alone.
+  it('a failing LLM on the emotion branch (VECTOR_DISCOVERY=false): the mood-only build asks Spotify, serves, and no YouTube-derived string leaves', async () => {
+    const user = await account('moodonly-emotion');
+    const emitted = await run('emotion', { vector: false, fallback: true, user });
+
+    expect(http.some((h) => h.url === LLM_URL)).toBe(true); // the LLM was tried, and failed
+    expect(buildDeterministicFallback).not.toHaveBeenCalled(); // the ladder did not run: the mood-only build served
+    expect(buildMoodParams).toHaveBeenCalled();                 // by the mood's own parameters, over the YouTube-free view
+    expect(spotify.__calls.some((c) => c.name === 'fetchVibeDiscovery')).toBe(true);
+    expectNoYoutubeEgress();
+    const ready = emitted.find(([e]) => e === 'playlist_ready');
+    expect(ready).toBeTruthy();
+    expect(ready[1].fallback).toBeUndefined();
+    expect(ready[1].tracks.length).toBeGreaterThan(0);
+    expect({ served: leaksIn(ready[1]) }).toEqual({ served: [] });
+    await expectStoredProfileUntouched(user);
+  });
+
+  it.each([['an empty answer', 'empty'], ['a 503', 'discovery']])('a failing LLM on the emotion branch and Spotify gives nothing (%s): the library-only ladder sees no YouTube row', async (_name, how) => {
+    spotify.__fail[how] = true;
+    const user = await account(`fallback-emotion-${how}`);
+    const emitted = await run('emotion', { vector: false, fallback: true, user });
+
+    expect(spotify.__calls.some((c) => c.name === 'fetchVibeDiscovery')).toBe(true); // the mood-only build asked, and had nothing
+    expect(buildDeterministicFallback).toHaveBeenCalled();
+    expect(http.some((h) => h.url === LLM_URL)).toBe(true);
     expectNoYoutubeEgress();
     const ready = emitted.find(([e]) => e === 'playlist_ready');
     expect(ready).toBeTruthy();

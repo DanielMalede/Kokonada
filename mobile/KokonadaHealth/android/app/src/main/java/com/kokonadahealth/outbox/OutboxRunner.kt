@@ -10,7 +10,7 @@ enum class RunResult { DONE, RETRY, NEEDS_SIGN_IN }
  * Sends one account's queue (N-02) with that account's erase token (H-45): H-25 for a withdrawal (bound to the
  * grant it carries, D-08), H-08 for a moment, H-47 for the account. The withdrawal goes first and, until the
  * server confirmed it, nothing else of the account is sent. 2xx is done; 404 on a deletion is done
- * (`not_found`); 401 or 403 means the token no longer works: every item of the account waits as needs_sign_in
+ * (`not_found`); 404 ACCOUNT_GONE (BE-483) settles everything of the account; 401 or 403 means the token no longer works: every item of the account waits as needs_sign_in
  * and the run stops without a retry (a new token re-arms it). No answer, a 5xx or a 429 is a retry, with
  * WorkManager's backoff. Any other 4xx is kept as needs_sign_in too: nothing queued is ever dropped silently.
  * MB-716: an item counts as tried from its claim on; only a request that never left the phone, or one the server refused
@@ -46,6 +46,7 @@ class OutboxRunner(
       val r = http.execute(request(base, item, token.token))
       val deletion = item.kind != OutboxKind.CONSENT_WITHDRAW
       when {
+        r.status == 404 && codeOf(r.body) == "ACCOUNT_GONE" -> store.items(accountId).forEach { settleGone(accountId, it) }
         r.status in 200..299 -> {
           // A phone that cannot keep the note still counts it as sent; the app then says it is not known.
           if (item.kind == OutboxKind.ACCOUNT_DELETE) runCatching { store.confirmDeletion(accountId, item.id) }
@@ -67,6 +68,13 @@ class OutboxRunner(
         }
       }
     }
+  }
+
+  /** BE-483: the account is not on the server any more: its deletion happened, and there is nothing left to withdraw or to delete. */
+  private fun settleGone(accountId: String, item: OutboxItem) {
+    if (item.kind == OutboxKind.ACCOUNT_DELETE) runCatching { store.confirmDeletion(accountId, item.id) }
+    store.remove(accountId, item.id)
+    onSent(item.id, item.kind.wire, if (item.kind == OutboxKind.MOMENT_DELETE) "not_found" else "done")
   }
 
   /** MB-740: nothing waits any more. On a phone signed out of the account, the token it was sent with is of no further use. */

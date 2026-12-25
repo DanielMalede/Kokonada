@@ -90,13 +90,15 @@ test('MB-763: the trail says whether a press changed the songs, and is corrected
   const trail = async () => (await momentRepo.rowsOf(userId, setId)).map((r) => [r.d, r.changed]);
   await live.update(engine.keyOf.live(userId, setId), (c) => ({ ...c, reserve: 'fetching', noSide: [] }), 3600); // still on its way
   await S.press(userId, setId, 'softer');
-  expect(await trail()).toEqual([[-1, false]]);
-  expect((await engine.getSetView({ userId, setId })).shifts[0]).toMatchObject({ kind: 'steer', d: -1, changed: false });
+  expect(await trail()).toEqual([[-1, undefined]]); // BE-889: only a true is kept
+  const [told] = (await engine.getSetView({ userId, setId })).shifts;
+  expect(told).toMatchObject({ kind: 'steer', d: -1 });
+  expect(told).not.toHaveProperty('changed');
   await S.reserve(userId, setId);
   expect(await trail()).toEqual([[-1, true]]);
   await S.press(userId, setId, 'softer');
   await S.press(userId, setId, 'softer');
-  expect(await trail()).toEqual([[-1, true], [-1, true], [-1, false]]);
+  expect(await trail()).toEqual([[-1, true], [-1, true], [-1, undefined]]);
 });
 
 test('the songs held expire in a long pause: a press then changes nothing and says so', async () => {

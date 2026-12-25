@@ -216,6 +216,15 @@ describe('playing: Android stopped the app in the background (UI-1127, prototype
     expect(texts(host(r.root, 'play-banner')[0] as never)).toContain(he('banner.serverDownPlaying'));
   });
 
+  it('with no connection only the root\'s own bar is drawn: this one waits, and comes back with the connection (R1)', async () => {
+    const { h, r } = await up();
+    await act(async () => { h.store.setState({ online: false, bgKilledPlaying: true } as never); });
+    expect(host(r.root, 'play-banner')).toHaveLength(0);
+    expect(texts(r.root)).not.toContain(said);
+    await act(async () => { h.store.setState({ online: true } as never); });
+    expect(texts(host(r.root, 'play-banner')[0] as never)).toContain(said);
+  });
+
   it('it is gone when the flag clears, and the link opens the phone\'s settings', async () => {
     const { h, r, open } = await up();
     await act(async () => { h.store.setState({ bgKilledPlaying: true } as never); });

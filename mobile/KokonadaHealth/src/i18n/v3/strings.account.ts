@@ -216,9 +216,11 @@ export const ACCOUNT_STRINGS = {
   'logout.unsent': { he: 'יש דברים שעוד לא נשלחו.', en: 'Some things have not been sent yet.' },
   'logout.unsentSub': { he: 'עד שהבקשות יישלחו, הטלפון שומר רק הרשאה אחת שמאפשרת לשלוח אותן, ושום דבר אחר. אפשר לבקש מחיקה גם באתר: [כתובת דף המחיקה].', en: 'Until the requests are sent, the phone keeps only one permission that lets it send them, and nothing else. You can also ask for deletion on the website: [deletion page address].' },
   'logout.pendingWd': { he: 'ביטול ההסכמה: יישלח לבד כשהחיבור יחזור, גם בלי להיכנס שוב. עד אז הטלפון לא קורא ממקורות הגוף.', en: 'Consent withdrawal: it will be sent on its own when the connection is back, even without signing in again. Until then the phone does not read body sources.', enStatus: D },
-  'logout.pendingMoment': { he: 'מחיקת רגע: תישלח לבד כשהחיבור יחזור. אם האפליקציה תימחק לפני כן, הרגע יישאר בחשבון.', en: 'Moment deletion: it will be sent on its own when the connection is back. If the app is deleted before then, the moment stays in the account.' },
-  'logout.pendingReport': { he: 'דיווח על משפט: יישלח לבד כשהחיבור יחזור.', en: 'Sentence report: it will be sent on its own when the connection is back.', enStatus: D },
-  'logout.pendingForget': { he: 'בקשה לשכוח משהו שנלמד: תישלח לבד כשהחיבור יחזור. אם האפליקציה תימחק לפני כן, מה שנלמד יישאר בחשבון.', en: 'A request to forget something learned: it will be sent on its own when the connection is back. If the app is deleted before then, what was learned stays in the account.', enStatus: D },
+  'logout.pendingMoment': { he: 'מחיקת רגע: תישלח רק אחרי כניסה חוזרת לחשבון הזה בטלפון הזה. אם האפליקציה תימחק לפני כן, הרגע יישאר בחשבון.', en: 'Moment deletion: it will be sent only after you sign in to this account again on this phone. If the app is deleted before then, the moment stays in the account.', enStatus: D },
+  'logout.pendingReport': { he: 'דיווח על משפט שעוד לא נשלח: יציאה עכשיו תמחק אותו, והוא לא יישלח.', en: 'A sentence report that has not been sent: signing out now will delete it, and it will not be sent.', enStatus: D },
+  'logout.pendingSpotify': { he: 'ניתוק Spotify: יישלח רק אחרי כניסה חוזרת לחשבון הזה בטלפון הזה. עד אז Spotify נשארת מחוברת לחשבון.', en: 'Spotify disconnect: it will be sent only after you sign in to this account again on this phone. Until then Spotify stays connected to the account.', enStatus: D },
+  'logout.unsentSite': { he: 'אפשר לבקש מחיקה גם באתר: [כתובת דף המחיקה].', en: 'You can also ask for deletion on the website: [deletion page address].', enStatus: D },
+  'logout.pendingForget': { he: 'בקשה לשכוח משהו שנלמד: תישלח רק אחרי כניסה חוזרת לחשבון הזה בטלפון הזה. אם האפליקציה תימחק לפני כן, מה שנלמד יישאר בחשבון.', en: 'A request to forget something learned: it will be sent only after you sign in to this account again on this phone. If the app is deleted before then, what was learned stays in the account.', enStatus: D },
   'logout.unsentMoments1': { he: 'רגע אחד שעוד לא עלה: יציאה עכשיו תמחק אותו מהטלפון, והוא לא יעלה לחשבון.', en: 'One moment that has not been uploaded: signing out now will delete it from the phone, and it will not be uploaded to the account.', enStatus: D }, // L931
   'logout.unsentMomentsN': { he: '{n} רגעים שעוד לא עלו: יציאה עכשיו תמחק אותם מהטלפון, והם לא יעלו לחשבון.', en: '{n} moments that have not been uploaded: signing out now will delete them from the phone, and they will not be uploaded to the account.', enStatus: D }, // L931
   'logout.export': { he: 'לשמור קודם עותק של הנתונים', en: 'Save a copy of your data first', enStatus: D },
@@ -386,8 +388,6 @@ export const ACCOUNT_STRINGS = {
   'about.version': { he: 'גרסה {v}', en: 'Version {v}' },
   'about.licenses': { he: 'רישיונות קוד פתוח', en: 'Open-source licences' },
   'about.licenses.sub': { he: 'הספריות, והגופנים Heebo ו-Bellefair (SIL OFL)', en: 'Libraries, and the Heebo and Bellefair fonts (SIL OFL)' },
-  'about.fonts': { he: 'גופנים', en: 'Fonts' },
-  'about.fonts.sub': { he: 'Heebo ו-Bellefair, ברישיון SIL Open Font License', en: 'Heebo and Bellefair, under the SIL Open Font License', enStatus: D },
   'about.controller': { he: 'מי אחראי על המידע', en: 'Who is responsible for your data' },
   'about.controller.sub': { he: '[שם ופרטי הקשר של בעל השליטה במידע]', en: '[Name and contact details of the data controller]' },
   'about.complaints': { he: 'תלונה ובקשות לגבי המידע', en: 'Complaints and requests about your data' },

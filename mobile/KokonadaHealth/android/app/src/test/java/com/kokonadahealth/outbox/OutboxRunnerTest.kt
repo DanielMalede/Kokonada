@@ -85,6 +85,39 @@ class OutboxRunnerTest {
     assertEquals(emptyList<OutboxItem>(), store.items("acc-A"))
   }
 
+  // BE-483: the account is gone on the server (this deletion went through and its answer was lost, or another phone deleted it).
+  @Test fun anAccountThatIsGone_settlesEverythingOfIt_andTheDeletionIsConfirmed() {
+    store.setToken("acc-A", "erase-A", "2027-02-01T00:00:00.000Z")
+    store.add(withdraw); store.add(moment); store.add(account)
+    server.reply(404, """{"code":"ACCOUNT_GONE"}""")
+    assertEquals(RunResult.DONE, runner().run("acc-A"))
+    assertEquals(1, server.requests.size)
+    assertEquals(emptyList<OutboxItem>(), store.items("acc-A"))
+    assertEquals(setOf(Triple("w1", "consent_withdraw", "done"), Triple("m1", "moment_delete", "not_found"), Triple("a1", "account_delete", "done")), sent.toSet())
+    assertTrue(store.deletionConfirmed("acc-A", "a1"))
+  }
+
+  @Test fun aRetriedAccountDeletion_isDoneAndConfirmed_whenTheAccountIsGone() {
+    store.setToken("acc-A", "erase-A", "2027-02-01T00:00:00.000Z")
+    store.add(account)
+    server.reply(404, """{"code":"ACCOUNT_GONE"}""")
+    assertEquals(RunResult.DONE, runner().run("acc-A"))
+    assertEquals(listOf(Triple("a1", "account_delete", "done")), sent)
+    assertTrue(store.deletionConfirmed("acc-A", "a1"))
+  }
+
+  // Any other 404 says nothing of the account: a wrong address, a proxy.
+  @Test fun aPlain404_confirmsNoDeletion_andSettlesNoWithdrawal() {
+    store.setToken("acc-A", "erase-A", "2027-02-01T00:00:00.000Z")
+    store.add(account)
+    server.reply(404, "{}")
+    runner().run("acc-A")
+    assertEquals(false, store.deletionConfirmed("acc-A", "a1"))
+    store.add(withdraw)
+    assertEquals(RunResult.NEEDS_SIGN_IN, runner().run("acc-A"))
+    assertEquals(listOf("w1"), store.items("acc-A").map { it.id })
+  }
+
   @Test fun a401_marksTheAccountNeedsSignIn_andStops_withoutRetry() {
     store.setToken("acc-A", "erase-A", "2027-02-01T00:00:00.000Z")
     store.add(withdraw); store.add(moment)

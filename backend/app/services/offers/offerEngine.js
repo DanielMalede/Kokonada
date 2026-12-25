@@ -204,15 +204,16 @@ function createOfferEngine({
   // after every write before it; nothing awaits between that read and the emit.
   // RA-305: resolves to what the set engine said: 'moved' (it holds the change), 'refused' (it never will: the line is
   // at its limit, or the set ended) or 'owed' (not known: it failed, or a grant read did). An emitter that answers
-  // nothing counts as 'moved'.
+  // nothing counts as 'moved'. BE-869: with `changed`, whether the songs that follow changed, when the set engine says it.
   async function emitHrShift(planGrantId, payload) {
     try {
       const plan = planGrantId ? String(planGrantId) : null;
-      if (!plan || (await freshGrant(payload.userId)) !== plan) return 'owed';
+      if (!plan || (await freshGrant(payload.userId)) !== plan) return { outcome: 'owed' };
       const out = await emitLineShift(payload);
-      if (!out || typeof out !== 'object' || out.ok || out.code === 'DUPLICATE') return 'moved';
-      return FINAL_REFUSALS.includes(out.code) ? 'refused' : 'owed';
-    } catch (err) { report(err, 'lineShift'); return 'owed'; }
+      if (!out || typeof out !== 'object' || out.code === 'DUPLICATE') return { outcome: 'moved' };
+      if (out.ok) return { outcome: 'moved', ...(typeof out.changed === 'boolean' ? { changed: out.changed } : {}) };
+      return { outcome: FINAL_REFUSALS.includes(out.code) ? 'refused' : 'owed' };
+    } catch (err) { report(err, 'lineShift'); return { outcome: 'owed' }; }
   }
 
   // RA-204, RA-304, RA-305: an accepted change (an offer, a body match) is stored with its answer as `owed` before
@@ -220,30 +221,40 @@ function createOfferEngine({
   // repeat: the row has one key per change and the set applies one change id once. So a repeated request, the next
   // samples and the next boundary run it again, whichever step a failure or a dead process lost. A withdrawal's scrub
   // drops it, and both steps check the grant themselves. A change the set refused for good leaves no row, and its
-  // stored answer says so. Resolves to emitHrShift's word.
+  // stored answer says so. Resolves to emitHrShift's answer; its `changed` is held with the change while the row is owed.
   async function settle(userId, setId, field, key, change, planGrantId, { again = false } = {}) {
     const uid = String(userId);
     const row = { userId: uid, momentId: String(setId), key: change.id };
     const rowed = await writeRow({ ...row, kind: change.rowKind, d: change.d, atTrack: change.atTrack }, planGrantId);
-    const outcome = await emitHrShift(planGrantId, {
+    const moved = await emitHrShift(planGrantId, {
       userId: uid, setId: String(setId), d: change.d, src: 'hr', kind: change.kind, offerId: change.id, appliesFrom: change.appliesFrom,
       ...(again ? { atTrack: change.atTrack } : {}),
     });
-    if (outcome === 'owed') return outcome;
+    const { outcome } = moved;
+    if (outcome === 'owed') return moved;
+    const changed = moved.changed ?? change.changed;
+    const said = { outcome, ...(outcome === 'moved' && typeof changed === 'boolean' ? { changed } : {}) };
     try {
       if (outcome === 'refused') await momentRepo.dropHrRow(row);
-      else if (!rowed) return outcome; // the music moved; the row is tried again
+      else if (rowed && changed) await momentRepo.markHrChanged({ userId: uid, momentId: String(setId), keys: [change.id] });
       await store.update(uid, setId, (st) => {
         const held = st?.[field]?.[key];
         if (!st || st.userId !== uid || !held?.owed) return { state: undefined, result: null };
-        const done = { ...withoutOwed(held), ...(outcome === 'refused' ? REFUSED[field] : {}) };
+        // the music moved and the row did not get written: only the row is tried again
+        if (outcome === 'moved' && !rowed) {
+          if (typeof changed !== 'boolean' || held.owed.changed === changed) return { state: undefined, result: null };
+          return { state: { ...st, [field]: { ...st[field], [key]: { ...held, owed: { ...held.owed, changed } } } }, result: null };
+        }
+        const done = {
+          ...withoutOwed(held), ...(outcome === 'refused' ? REFUSED[field] : {}), ...(field === 'answers' && 'changed' in said ? { changed: said.changed } : {}),
+        };
         return { state: { ...st, [field]: { ...st[field], [key]: done } }, result: null };
       }, TTL);
     } catch (err) {
       report(err, 'settle');
-      return outcome === 'refused' ? 'owed' : outcome; // tried again: both steps find their work done
+      return outcome === 'refused' ? { outcome: 'owed' } : said; // tried again: both steps find their work done
     }
-    return outcome;
+    return said;
   }
 
   // Everything a playing set still owes, tried once more. Never throws. A refusal found only now is told to the phone,
@@ -254,7 +265,7 @@ function createOfferEngine({
       const st = await store.get(String(userId), setId);
       if (!st || st.userId !== String(userId) || st.status !== 'playing') return;
       for (const [field, key, change] of owedIn(st)) {
-        const outcome = await settle(userId, setId, field, key, change, st.planGrantId, { again: true });
+        const { outcome } = await settle(userId, setId, field, key, change, st.planGrantId, { again: true });
         if (outcome === 'refused' && field === 'answers') {
           await fanout(userId, 'offer_answered', v3({ setId: String(setId), offerId: key, accept: true, appliesFrom: change.appliesFrom, applied: false }));
         }
@@ -567,29 +578,30 @@ function createOfferEngine({
     }, TTL);
     if (!out.ok) return out;
     // RA-305: `applied: false` only when the set refused the accepted change for good; no field means as before.
-    const told = (refused) => (refused ? { applied: false } : {});
+    // BE-869: `changed` says whether the songs that follow are other songs, when the set said so.
+    const told = ({ outcome, changed }) => (outcome === 'refused' ? { applied: false } : { ...(typeof changed === 'boolean' ? { changed } : {}) });
     if (out.duplicate) {
       const { first } = out;
-      const refused = first.owed
-        ? (await settle(userId, setId, 'answers', offerId, first.owed, out.planGrantId, { again: true })) === 'refused'
-        : first.moved === false;
-      return { ok: true, accept: out.accept, appliesFrom: out.appliesFrom, duplicate: true, ...told(refused) };
+      const said = first.owed
+        ? await settle(userId, setId, 'answers', offerId, first.owed, out.planGrantId, { again: true })
+        : { outcome: first.moved === false ? 'refused' : 'moved', changed: first.changed };
+      return { ok: true, accept: out.accept, appliesFrom: out.appliesFrom, duplicate: true, ...told(said) };
     }
 
     const { p, st, owed, kindOf, atTrack } = out;
-    let refused = false;
+    let said = {};
     // RA-203: the set applies the change where the phone and the row say it lands
-    if (owed) refused = (await settle(userId, setId, 'answers', offerId, owed, st.planGrantId)) === 'refused';
+    if (owed) said = await settle(userId, setId, 'answers', offerId, owed, st.planGrantId);
     else await writeRow({ userId: String(userId), momentId: String(setId), kind: kindOf, d: DIR_D[p.dir], atTrack }, st.planGrantId);
     await mirror(st);
-    await fanout(userId, 'offer_answered', v3({ setId: String(setId), offerId, accept, appliesFrom: out.appliesFrom, ...told(refused) }));
-    return { ok: true, accept, appliesFrom: out.appliesFrom, duplicate: false, ...told(refused) };
+    await fanout(userId, 'offer_answered', v3({ setId: String(setId), offerId, accept, appliesFrom: out.appliesFrom, ...told(said) }));
+    return { ok: true, accept, appliesFrom: out.appliesFrom, duplicate: false, ...told(said) };
   }
 
   // RA-305: a repeated body match answers as the first did, after sending again what that one still owes.
   async function matchAgain(userId, setId, idemKey, held, planGrantId) {
     const refused = !!held.owed
-      && (await settle(userId, setId, 'matches', idemKey, held.owed, planGrantId, { again: true })) === 'refused';
+      && (await settle(userId, setId, 'matches', idemKey, held.owed, planGrantId, { again: true })).outcome === 'refused';
     return { ...withoutOwed(held), ...(refused ? REFUSED.matches : {}), duplicate: true };
   }
 
@@ -641,7 +653,7 @@ function createOfferEngine({
     if (out.held) return matchAgain(userId, setId, idemKey, out.held, out.planGrantId);
 
     const { withdrawn, owed } = out;
-    const refused = !!owed && (await settle(userId, setId, 'matches', idemKey, owed, pre.planGrantId)) === 'refused';
+    const refused = !!owed && (await settle(userId, setId, 'matches', idemKey, owed, pre.planGrantId)).outcome === 'refused';
     if (dir && !refused) await fanout(userId, 'body_matched', v3({ setId: String(setId), dir, appliesFrom }));
     if (withdrawn) await fanout(userId, 'offer_withdrawn', v3({ setId: String(setId), offerId: withdrawn.offerId, reason: 'steer' }));
     return { ...result, ...(refused ? REFUSED.matches : {}), duplicate: false };

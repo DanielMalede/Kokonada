@@ -85,7 +85,7 @@ async function rowsOf(userId, momentId) {
   return docs.map((r) => ({
     _id: r._id, userId: r.userId, momentId: r.momentId, src: r.src, kind: r.kind,
     d: r.d ?? null, bodyState: r.bodyState ?? null, at: r.at, atTrack: r.atTrack,
-    ...(typeof r.changed === 'boolean' ? { changed: r.changed } : {}),
+    ...(r.changed === true ? { changed: true } : {}), // BE-889
   }));
 }
 
@@ -109,7 +109,7 @@ const rowIdOf = (userId, momentId, key) => Buffer
  * One row of "מה השתנה בדרך". A src:'hr' row needs a current grant, re-read at write; without one nothing is
  * written ({ ok:false, code:'CONSENT_WITHDRAWN' }). The moment must be the user's. RA-304: with a `key`, a second write
  * of the same key changes nothing and answers ok with the first row's id. It is an insert that finds the row there,
- * never an upsert, after the same checks: a repeat after a withdrawal writes nothing.
+ * never an upsert, after the same checks: a repeat after a withdrawal writes nothing. BE-889: `changed` is kept only when true.
  */
 async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyState = null, source = null, at = new Date(), key = null, changed = undefined }) {
   await assertNotErasing(userId);
@@ -118,7 +118,7 @@ async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyS
   const _id = key ? rowIdOf(userId, momentId, key) : null;
   let row;
   try {
-    row = await MomentRow.create({ ...(_id ? { _id } : {}), userId, momentId, src, kind, d, bodyState, source, at, atTrack, changed });
+    row = await MomentRow.create({ ...(_id ? { _id } : {}), userId, momentId, src, kind, d, bodyState, source, at, atTrack, ...(changed === true ? { changed } : {}) });
   } catch (err) {
     if (_id && err && err.code === 11000) return { ok: true, rowId: _id, duplicate: true };
     throw err;
@@ -141,10 +141,21 @@ async function dropWaitingSteers({ userId, momentId, d, after }) {
   return { deleted: r.deletedCount };
 }
 
-/** MB-763: the songs came after the press did, so its oldest `count` rows that way that had changed nothing now have. */
+/** MB-763: the songs came after the press did, so its oldest `count` rows that way that do not say so yet now say it. */
 async function markSteersChanged({ userId, momentId, d, count }) {
-  const ids = (await rowsOf(userId, momentId)).filter((r) => r.src === 'user' && r.kind === 'steer' && r.d === d && r.changed === false).slice(0, count).map((r) => r._id);
+  const ids = (await rowsOf(userId, momentId)).filter((r) => r.src === 'user' && r.kind === 'steer' && r.d === d && !r.changed).slice(0, count).map((r) => r._id);
   if (ids.length) await MomentRow.updateMany({ _id: { $in: ids }, userId, momentId, src: 'user' }, { $set: { changed: true } });
+}
+
+/**
+ * BE-869: the changes these `keys` name changed the songs (with `d`, only those that point that way). It writes on a row that
+ * is there and never makes one, so a row a withdrawal erased stays erased.
+ */
+async function markHrChanged({ userId, momentId, keys, d = null }) {
+  const named = new Set(keys.map((key) => rowIdOf(userId, momentId, key)));
+  const ids = (await rowsOf(userId, momentId))
+    .filter((r) => r.src === 'hr' && named.has(String(r._id)) && MomentRow.SAYS_CHANGED.includes(r.kind) && (d === null || r.d === d)).map((r) => r._id);
+  if (ids.length) await MomentRow.updateMany({ _id: { $in: ids }, userId, momentId, src: 'hr' }, { $set: { changed: true } });
 }
 
 /** A withdrawal erases the src:'hr' rows in every moment (ADR-0020); `before` bounds it (D-08 rule). */
@@ -203,6 +214,12 @@ async function replaceTracks({ userId, momentId, tracks }) {
   return { matched: r.matchedCount };
 }
 
+/** BE-878: the moment's songs, deleted (its Spotify link went while they were written). */
+async function dropTracks({ userId, momentId }) {
+  const r = await MomentTracks.deleteMany({ userId, momentId });
+  return { deleted: r.deletedCount };
+}
+
 const tracksOf = (userId, momentId) => MomentTracks.findOne({ userId, momentId, expiresAt: { $gt: new Date() } }).lean();
 
 async function setAnswers(userId, momentId, { fit, reasons, howNow, mode }) {
@@ -237,5 +254,5 @@ async function list(userId, { before = null, limit = 20 } = {}) {
 
 module.exports = {
   createSetMoment, createNote, findOwned, findByClientId, endMoment, rowsOf, hrSourcesOf, appendRow, dropHrRow, eraseHrRows, mirrorOffers,
-  saveTracks, replaceTracks, dropWaitingSteers, markSteersChanged, tracksOf, setAnswers, deleteMoment, list, isId,
+  saveTracks, replaceTracks, dropTracks, dropWaitingSteers, markSteersChanged, markHrChanged, tracksOf, setAnswers, deleteMoment, list, isId,
 };

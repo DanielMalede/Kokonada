@@ -175,23 +175,25 @@ export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, on
  * buttons) stay on their bar outside the scroll, so they are reachable at any text size. A sheet is its own primary-button scope.
  * The store closes it by taking it out of the tree: its last picture then falls (LayerExitHost). `busy`: nothing closes it.
  */
-export function Sheet({ onClose, children, testID, actions, title, closeLabel, busy = false, tall, maxFraction, head: ownHead }: {
+export function Sheet({ onClose, children, testID, actions, title, closeLabel, busy = false, tall, maxFraction, head: ownHead, handle = true }: {
   /** Absent: nothing here closes it, so neither the scrim nor a pull does, and Android's back goes on to the root (L985, L988). */
   onClose?: () => void; children: React.ReactNode; testID?: string; actions?: React.ReactNode;
   /** The head: the title in the voice and, with `closeLabel`, the cross at its end. It does not scroll. */
   title?: string; closeLabel?: string; busy?: boolean; /** 86% high whatever is in it (the prototype's long lists). */ tall?: boolean; /** How much of the screen it may take, where that is not 88%. */ maxFraction?: number;
   /** A head of the screen's own (a shield, a title, a lead): fixed like the title's, only the body scrolls. Wins over `title`. */
   head?: React.ReactNode;
+  /** With no way out (no `onClose`), the handle is not drawn either: a sheet that cannot be swiped away does not offer to be (the terms change, :946). */
+  handle?: boolean;
 }) {
   const where = useRef<Standing>({ y: 0, scroll: 0 });
   const close = () => { if (!busy) onClose?.(); };
   const head = ownHead ?? (title ? <SheetHead title={title} onClose={closeLabel ? close : undefined} closeLabel={closeLabel} /> : null);
-  useLeaving(() => ({ ...where.current, frame: { children, head, actions, tall, maxFraction } }));
+  useLeaving(() => ({ ...where.current, frame: { children, head, actions, tall, maxFraction, handle } }));
   useBackToClose(!!onClose, close, busy);
   return (
     <View style={StyleSheet.absoluteFill} testID={testID} accessibilityViewIsModal>
       <Scrim testID="scrim" onPress={close} />
-      <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} maxFraction={maxFraction} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
+      <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} maxFraction={maxFraction} handle={handle} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
     </View>
   );
 }

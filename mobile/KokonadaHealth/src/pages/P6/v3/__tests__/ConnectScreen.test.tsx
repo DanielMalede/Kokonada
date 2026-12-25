@@ -463,6 +463,7 @@ describe('connect — Health Connect and strap sheets', () => {
   it('disconnecting Health Connect asks in two equal buttons and says what is kept', async () => {
     const h = await harness({ granted: true });
     h.device.hc.granted = 'all';
+    await h.s().loadDevice(); // the You screen shows what the app has read of the phone; it does not read it again
     h.s().go('you');
     const r = await h.mount(<PebbleRoot />);
     await flush();

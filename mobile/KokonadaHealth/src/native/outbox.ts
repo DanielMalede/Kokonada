@@ -120,7 +120,8 @@ export async function deletionConfirmed(accountId: string, id: string): Promise<
 }
 
 /**
- * RA-17: the unreadable reports (an account id, or `*` for every account) made while no React instance could hear
+ * RA-17: the signed-in account's unreadable reports (its id, or `*`; MB-432: another account's stay on the phone until it
+ * signs in, and signed out there are none) made while no React instance could hear
  * the live `outboxUnreadable` event, as WorkManager's cold-start worker is often the first reader. Each report is
  * handed over once and then cleared natively. Call it when the app attaches, and after each `outboxUnreadable`
  * event (which does not clear its report); a report seen both ways is harmless, re-queuing is idempotent. [] when

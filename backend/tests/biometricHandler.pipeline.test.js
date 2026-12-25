@@ -2728,17 +2728,51 @@ describe('generation AI budget (stall → library fallback, not hard timeout)', 
     expect(pauseMs).toBeLessThanOrEqual(600_000);
   });
 
-  it('RA-22: an LLM stall before discovery started never switches Spotify discovery off', async () => {
+  // BE-669: the model step is cut, and the run goes on to ONE Spotify search from the mood's own words (the model's step never reached
+  // discovery). Before BE-669 this pin said "no Spotify request at all" and "served by the library fallback"; the first caught a stall that
+  // sent or switched anything on its own, the second a run left without a playlist. Now it catches: a Spotify request that is not exactly the
+  // one mood-only search, a request that carries anything but the mood's own words, the pause switch tripped by an LLM stall, and a run
+  // that ends without a playlist.
+  it('RA-22: an LLM stall before discovery started never switches Spotify discovery off, and costs exactly one search, by the mood\'s own words', async () => {
+    const { buildMoodParams } = require('../app/services/moodDescriptors');
+    const taps = [{ x: 0.5, y: 0.5 }];
     geminiEngine.buildEmotionPlaylist.mockReturnValue(new Promise(() => {})); // fetchTracks is never called
     jest.useFakeTimers();
     const socket = makeSocket();
-    generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 41 }));
+    generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: taps, lastReqId: 41 }));
     await jest.advanceTimersByTimeAsync(0);
     await jest.advanceTimersByTimeAsync(19_000);
     await jest.advanceTimersByTimeAsync(0);
-    expect(socket.emit.mock.calls.find(([e]) => e === 'playlist_ready')).toBeDefined(); // still served by the fallback
-    expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
+    const ready = socket.emit.mock.calls.find(([e]) => e === 'playlist_ready');
+    expect(ready).toBeDefined();                  // served...
+    expect(ready[1].fallback).toBeFalsy();        // ...by the ordinary path from the mood, not the library ladder
+    expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);
+    expect(spotify.fetchVibeDiscovery.mock.calls[0][1].playlist_queries).toEqual(buildMoodParams(taps, {}).playlist_queries);
     expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
+  });
+
+  // BE-669: and when the mood-only search itself stalls, it trips the switch as any discovery does, and the person gets the library ladder.
+  it('RA-22 (BE-669): when the mood-only search itself stalls, discovery is paused for minutes and the run is still answered', async () => {
+    spotify.fetchVibeDiscovery.mockImplementation(hangingRequest);
+    geminiEngine.buildEmotionPlaylist.mockReturnValue(new Promise(() => {})); // the model never answers
+    jest.useFakeTimers();
+    const socket = makeSocket();
+    generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 42 }));
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(19_000);   // the model's 18 s budget: the mood-only search starts
+    expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);
+    expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled(); // the request has been pending ~1 s only
+    await jest.advanceTimersByTimeAsync(9_000);    // its own cut at the build's ceiling (27 s), a request pending over one call timeout
+    await jest.advanceTimersByTimeAsync(0);
+    expect(spotify.markDiscoveryUnavailable).toHaveBeenCalledTimes(1);
+    const [pauseMs] = spotify.markDiscoveryUnavailable.mock.calls[0];
+    expect(pauseMs).toBeGreaterThanOrEqual(60_000);
+    expect(pauseMs).toBeLessThanOrEqual(600_000);
+    expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);     // nothing more was sent
+    const ready = socket.emit.mock.calls.find(([e]) => e === 'playlist_ready');
+    expect(ready).toBeDefined();
+    expect(ready[1].fallback).toBe(true);                             // the library ladder answered, before the 30 s wall clock
+    expect(socket.emit).not.toHaveBeenCalledWith('playlist_error', expect.anything());
   });
 
   it('a healthy generation well under budget is unaffected (no fallback, no gate trip)', async () => {
@@ -3116,13 +3150,40 @@ describe('round 7 · the AI budget, the served record and the two discovery stat
       } finally { get.mockRestore(); }
     });
 
-    it('RA-26: a run that missed its budget sends no Spotify discovery afterwards', async () => {
+    // BE-669: a run that missed the model's budget goes on to ONE mood-only search at the cut (a request of the same, still-wanted run, inside
+    // the wall clock). Before it, this pin said "no request at all", which caught the model's late answer sending its own search after the
+    // cut. It still catches that (the count would be 2, and the one call would carry the model's query), and now also pins the one legitimate
+    // search: by the mood's own words, made at the cut and not later.
+    it('RA-26: a run that missed its budget sends exactly one discovery, the mood\'s own, and none from the model\'s late answer', async () => {
+      const { buildMoodParams } = require('../app/services/moodDescriptors');
+      const taps = [{ x: 0.5, y: 0.5 }];
       jest.useFakeTimers();
       spotify.fetchVibeDiscovery.mockClear();
       spotify.fetchVibeDiscovery.mockResolvedValue(DISCOVERY_TRACKS);
       geminiEngine.buildEmotionPlaylist.mockImplementation(llmAnswersAfter(20_000));
-      generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 52 }));
-      await jest.advanceTimersByTimeAsync(23_000);
+      generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: taps, lastReqId: 52 }));
+      await jest.advanceTimersByTimeAsync(19_000);     // the cut at 18 s: the mood-only search
+      expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(4_000);      // the model's late answer at 20 s asks its port, which sends nothing
+      expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);
+      expect(spotify.fetchVibeDiscovery.mock.calls[0][1]).not.toEqual(LATE_QUERY);
+      expect(spotify.fetchVibeDiscovery.mock.calls[0][1].playlist_queries).toEqual(buildMoodParams(taps, {}).playlist_queries);
+      await jest.advanceTimersByTimeAsync(20_000);     // and nothing later, past the wall clock either
+      expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);
+    });
+
+    // BE-669: the answer the run already gave is final: a model that answers late after the person got a set sends nothing, and a superseded
+    // run sends nothing from its mood-only build either.
+    it('RA-26 (BE-669): a run superseded before the cut sends no mood-only search', async () => {
+      jest.useFakeTimers();
+      spotify.fetchVibeDiscovery.mockClear();
+      spotify.fetchVibeDiscovery.mockResolvedValue(DISCOVERY_TRACKS);
+      geminiEngine.buildEmotionPlaylist.mockImplementation(llmAnswersAfter(20_000));
+      const state = makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 54 });
+      generateAndEmitPlaylist(makeSocket(), 'emotion', state);
+      await jest.advanceTimersByTimeAsync(5_000);
+      state.genSeq += 1; // a newer generation claimed the socket
+      await jest.advanceTimersByTimeAsync(20_000);
       expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
     });
 

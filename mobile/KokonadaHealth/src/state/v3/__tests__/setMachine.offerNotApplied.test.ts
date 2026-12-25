@@ -17,7 +17,7 @@ const offered = (offerId: string, dir: OfferDir): SetEvent[] => [
   { type: 'offer_candidate', offer: { offerId, kind: dir === 'slower_rise' ? 'start' : 'mid', dir, isLast: false } },
   { type: 'offer_shown', offerId, isLast: false },
 ];
-const accepted = (offerId: string): SetEvent => ({ type: 'offer_answered', offerId, accept: true });
+const accepted = (offerId: string): SetEvent => ({ type: 'offer_answered', offerId, accept: true, changed: true });
 const refused = (offerId: string): SetEvent => ({ type: 'offer_answered', offerId, accept: true, applied: false });
 
 describe.each(['softer', 'livelier', 'slower_rise'] as const)('setMachine — "%s" accepted and not applied', (dir) => {
@@ -52,7 +52,7 @@ it('a refusal for an unknown or declined offer changes nothing; `applied: true` 
   expect(setReducer(s0, refused('zz'))).toBe(s0);
   const kept = setReducer(s0, { type: 'offer_answered', offerId: 'o1', accept: false });
   expect(setReducer(kept, refused('o1'))).toBe(kept);
-  expect(setReducer(s0, { type: 'offer_answered', offerId: 'o1', accept: true, applied: true }).shifts).toHaveLength(1);
+  expect(setReducer(s0, { type: 'offer_answered', offerId: 'o1', accept: true, applied: true, changed: true }).shifts).toHaveLength(1);
 });
 
 it('a consent withdrawal leaves no memory of the accepted offer', () => {

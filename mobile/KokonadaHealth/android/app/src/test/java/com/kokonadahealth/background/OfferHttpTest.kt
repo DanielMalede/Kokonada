@@ -60,6 +60,44 @@ class OfferHttpTest {
     assertEquals(plain + ("applied" to false), OfferOutcome.answeredEvent("o1", true, Surface.LOCK, AnswerOutcome("ok", null, applied = false)))
   }
 
+  /** BE-869: `changed` says whether the songs that follow are other songs; the notification names a track only on true. */
+  @Test fun changed_isRead_andATrackIsNamedOnlyWhenTheSongsChanged() {
+    val body = { c: String -> """{"accept":true,"appliesFrom":"next","duplicate":false$c}""" }
+    val yes = OfferHttp.answerOutcome(200, body(""","changed":true"""))
+    assertEquals(AnswerOutcome("ok", "next", applied = true, changed = true), yes)
+    assertEquals("next", yes.namesTrack)
+    val no = OfferHttp.answerOutcome(200, body(""","changed":false"""))
+    assertEquals(false, no.changed)
+    assertNull(no.namesTrack)
+    val unknown = OfferHttp.answerOutcome(200, body(""))
+    assertNull(unknown.changed)
+    assertNull(unknown.namesTrack)
+    assertNull(OfferHttp.answerOutcome(200, body(""","changed":null""")).changed)
+  }
+
+  @Test fun changed_isIgnoredWhenTheSetDidNotTakeTheChange() {
+    val o = OfferHttp.answerOutcome(200, """{"accept":true,"appliesFrom":"next","applied":false,"changed":true}""")
+    assertNull(o.changed)
+    assertNull(o.namesTrack)
+  }
+
+  @Test fun theNotification_namesATrackOnlyOnChangedTrue() {
+    val offer = NotifState.Offer("o1", "softer", false)
+    fun shown(c: String) = OfferHttp.answerOutcome(200, """{"accept":true,"appliesFrom":"after_next"$c}""").let {
+      OfferOutcome.afterAnswer(offer, "o1", 200, true, it.namesTrack)
+    }
+    assertEquals(NotifState.Answered("after_next"), shown(""","changed":true"""))
+    assertEquals(NotifState.Answered(null), shown(""","changed":false"""))
+    assertEquals(NotifState.Answered(null), shown(""))
+  }
+
+  @Test fun theEventForTheApp_carriesChangedOnlyWhenTheServerSaidIt() {
+    val plain = mapOf("offerId" to "o1", "accept" to true, "surface" to "lock", "result" to "ok")
+    assertEquals(plain + ("changed" to true), OfferOutcome.answeredEvent("o1", true, Surface.LOCK, AnswerOutcome("ok", "next", changed = true)))
+    assertEquals(plain + ("changed" to false), OfferOutcome.answeredEvent("o1", true, Surface.LOCK, AnswerOutcome("ok", "next", changed = false)))
+    assertEquals(plain, OfferOutcome.answeredEvent("o1", true, Surface.LOCK, AnswerOutcome("ok", "next", changed = null)))
+  }
+
   @Test fun noServer_isStatusMinusOne_neverAThrow() {
     val r = JdkHttp.execute(OfferHttp.shown("http://127.0.0.1:9", "s", "o", Surface.NOTIF, "t"))
     assertEquals(-1, r.status)

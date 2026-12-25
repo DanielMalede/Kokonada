@@ -42,6 +42,7 @@ beforeEach(() => {
   spotify._resetProcessState();
   tailReserve.install();
   S.phones();
+  axios.post.mockReset(); axios.get.mockReset(); axios.put.mockReset(); // the automock keeps its calls between tests: the fence check below reads every call
   axios.put.mockImplementation(async () => ({ data: {} }));
   asked = [];
   for (const m of ['log', 'warn', 'error', 'info']) jest.spyOn(console, m).mockImplementation(() => {});

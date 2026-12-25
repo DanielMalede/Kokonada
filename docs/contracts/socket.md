@@ -115,6 +115,13 @@ the app's shared Spotify pause is on (a 429 on search or discovery, or a stall) 
 no answer, the token refresh included; `set_start` only while the 429 pause is on. One person's 401 or 403, a 429 on the
 token refresh and an empty result are never it: they stay `TOKEN_REFRESH_FAILED` and `EMPTY`. The pause is each server process's own.
 
+**`RATE_LIMITED` · one account asks for too many sets (BE-624, additive).** `playlist_error` `{ "reqId": 17, "reason": "RATE_LIMITED",
+"message": "…" }` when the account's builds are over P-46. It comes after an `ok` ack, because the budget is counted when the
+build is about to search Spotify: a request that joined another build, or that ended with `LIBRARY_BUILDING`, costs nothing. One budget for
+the account, over all its sockets and over `set_start` and the v2 `request_playlist`. Spotify is asked nothing. The phone shows what
+it shows for the ack `RATE_LIMITED` ("busy"): it asks again by itself after 15 s and 45 s, and then the person can. The two v2 doors also have the
+set doors' own rate: a `request_playlist` over it gets the same `playlist_error`, an `emotion_update` over it is dropped (it has no answer).
+
 ## S-02 · `playlist_ready` (server → client) — CHANGED, additive · track 3 · DEC-209
 
 The v2 payload plus, for a set started by `set_start`:
@@ -140,7 +147,9 @@ and `aims` is null when a reading had a part in them (such aims are never held).
 
 **`contextUri: string | null` (MB-661).** The account's private "Kokonada Session" playlist, holding these `tracks` in this
 order; null or absent when it could not be written. With `SET_AS_PLAYLIST` on, the phone plays the set as this playlist, so
-Spotify goes on while the app sleeps; else, and whenever the playlist does not start, song by song.
+Spotify goes on while the app sleeps; else, and whenever the playlist does not start, song by song. After the person's own
+press changed the songs, the server writes the new order to the same playlist, best effort: a write that fails is not tried
+again, and S-20 stays the truth. It is never written after an accepted offer, or after a health withdrawal, for the rest of the set.
 
 ## S-03 · `set_playing` (client → server, acked) — NEW · track 3 · DEC-209, DEC-210
 
@@ -183,7 +192,8 @@ one past the last one, and the due shifts of the places between are applied with
 never learned** (skips are not learned, DEC-213); it lives only in this message. Ack: `{ ok: true, appliedShifts: n }`.
 `trackId` (optional, additive, BE-417): the provider id of the song that is really playing at `toIndex`. The server reads
 it only when it names a track of this set's own pool, and then corrects its order at that position (the phone was ahead
-of a `set_tail`); any other value is ignored and never refuses the boundary.
+of a `set_tail`); any other value corrects nothing and never refuses the boundary. When it differs from the server's own song
+at `toIndex`, only this position is recorded as heard, not the ones between it and the last boundary (BE-881).
 Server: applies due shifts to the rest of the line; the songs after it change by S-20 only. It emits
 `setBus 'set_boundary'`, on which the offer engine expires a shown, unanswered offer (row `offer_unanswered`,
 direction blocked) and silently drops an unshown candidate (no count, no row, no block).
@@ -194,7 +204,8 @@ direction blocked) and silently drops an unshown candidate (no count, no row, no
 { "v": 3, "setId": "…", "dir": "softer" | "livelier", "reqId": "uuid", "msToTrackEnd": 41000 }
 ```
 Ack: `{ ok: true, appliesFrom: "next" | "after_next", shift: -1 | 1, rev, fromIndex, changed }` · refusals: `STEER_LIMIT` (the line is
-already `STEER_MAX_CUM` from the plan, P-08). Writes a `MomentRow { src:'user', kind:'steer' }` (D-03); learnable
+already `STEER_MAX_CUM` from the plan, P-08), only for songs with audio features. On songs without them a press past two in one
+direction (P-39) is not refused: it answers `changed: false`. Writes a `MomentRow { src:'user', kind:'steer' }` (D-03); learnable
 (DEC-213) unless `noLearn`. Not available offline (spec r13): the phone shows the offline state and queues nothing.
 `rev`, `fromIndex` and `changed` are additive (BE-417; absent from an older server). `rev`: the set's tail revision after
 this press (S-20). `fromIndex`: the position the press lands on, `appliesFrom` as an index; the phone lands a waiting press
@@ -216,7 +227,7 @@ The songs after the one that plays changed: a press, an accepted offer, a withdr
   "tracks": [ { "id": "…", "uri": "spotify:track:…", "title": "…", "artist": "…", "art": "https://i.scdn.co/…" } ] }
 ```
 - `tracks` is the whole list from `fromIndex` to the end of the set; the number of songs in the set never changes. `id`,
-  `title`, `artist` and `art` can be null (`art` as in S-02).
+  `title`, `artist` and `art` can be null (`art` as in S-02): the phone then uses what it holds under that `id` (BE-870).
 - `fromIndex` is the position after the one the server knows is playing, also when the change itself lands one song later
   (the songs before that are then the same as before). So every event holds everything a missed one held.
 - `rev` is 0 at the build and rises by one with each change.
@@ -286,12 +297,15 @@ implies it was shown). `accept:true` → `MomentRow { src:'hr', kind:'offer_acce
 (`src:'hr'`); `accept:false` → `offer_declined` and the direction is blocked for the set (`slower_rise` declined
 also blocks `softer`, spec r18). **No answer is ever a learning row** (DEC-213).
 `applied: false` (optional, additive; RA-305) is on the ack, on its repeats, on H-21 and on S-13 only when the user accepted
-but the set will not take the change: the line is already at its limit (P-08), or the set ended. There is then no row in
-the trail. **An absent field means what it always meant**, so an older phone keeps working. A change that could not be
+but the set will not take the change: the line is already at its limit (P-08), no song can answer it, the songs held for a
+change expired in a long pause (D-07), or the set ended. There is then no row in the trail. **An absent field means what it always meant**, so an older phone keeps working. A change that could not be
 applied yet (a store failure, a restart) is not `applied: false`: the server keeps it and applies it on a repeat of the
 answer, the next heart-rate sample or the next boundary, once.
 
-The songs that follow an accepted offer arrive by S-20; this ack and S-13 keep their shape (BE-417).
+`changed: boolean` (optional, additive; BE-869) is on the ack of an accepted offer, on its repeats, on H-21 and on S-13: whether the
+songs that follow are other songs. `false`: the change was taken and the songs are, for now, the same (the phone claims no
+change; a later `set_tail` may still bring them). Absent with `applied: false`, on a declined offer, from an older server, and
+when the server does not know: the phone then claims nothing about the songs. The songs themselves arrive by S-20 (BE-417).
 
 ## S-12 · `offer_withdrawn` (server → client) — NEW · track 4 · DEC-210
 
@@ -303,7 +317,7 @@ The card and the notification close. `source_lost` on a shown offer: counted, di
 `{ "v": 3, "setId": "…", "offerId": "…", "accept": true, "appliesFrom": "next" }` — sent to the user's sockets when
 the answer came another way (lock screen, H-21), so the card closes and the toast matches. With `"applied": false`
 (optional, S-11) the change was accepted and the music did not change: the phone draws no change and no row, and says the
-set stays as it is (BE-805). It can come a second time for the same `offerId`, with `applied: false`, when a change that
+set stays as it is (BE-805). `changed` is S-11's (BE-869). It can come a second time for the same `offerId`, with `applied: false`, when a change that
 waited was refused later; the phone then takes back what it drew.
 
 ## S-19 · `body_match` (client → server, acked) — NEW · track 4 · BE-414 · addendum to DEC-210

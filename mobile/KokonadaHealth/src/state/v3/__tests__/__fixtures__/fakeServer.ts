@@ -13,7 +13,7 @@ import type { HttpPort, HttpResult } from '../../../../app/ports/http';
 type Listener = (payload: any) => void;
 
 export type FakeOptions = {
-  failBuild?: 'GENERIC' | 'TIMEOUT' | 'NO_PROVIDER' | 'PROVIDER_DOWN' | null; /** With PROVIDER_DOWN: the wait it names. */ retryAfterSec?: number; fitAskDrawn?: boolean; hrOffers?: boolean;
+  failBuild?: 'GENERIC' | 'TIMEOUT' | 'NO_PROVIDER' | 'PROVIDER_DOWN' | 'RATE_LIMITED' | null; /** With PROVIDER_DOWN: the wait it names. */ retryAfterSec?: number; fitAskDrawn?: boolean; hrOffers?: boolean;
   /** A server that has "כמה גיוון" (docs/contracts H-01, H-02): the stored step. Absent = an OLDER server: GET sends no
    * `variety`, and a PUT that carries the key is refused with 400 (nextPlanRepo.js refuses an unknown key). */
   variety?: Variety;
@@ -280,7 +280,7 @@ export class FakeServer {
       ack = { ...ack, rev: s.rev ?? 0, fromIndex, changed: songs !== null };
       // setEngine.steer: the row says where the press lands and whether songs changed; a waiting press the other way is gone (D-03).
       if (m) m.trail = m.trail.filter((r) => !(r.src === 'user' && r.kind === 'steer' && r.d === -d && r.atTrack > s.trackIndex));
-      m?.trail.push({ src: 'user', kind: 'steer', d, bodyState: null, at: new Date(0).toISOString(), atTrack: fromIndex, changed: songs !== null });
+      m?.trail.push({ src: 'user', kind: 'steer', d, bodyState: null, at: new Date(0).toISOString(), atTrack: fromIndex, ...(songs !== null ? { changed: true } : {}) }); // only true is stored (BE-889)
     } else m?.trail.push({ src: 'user', kind: 'steer', d, bodyState: null, at: new Date(0).toISOString(), atTrack: s.trackIndex });
     this.steerAcks.set(`${p.setId}:${p.reqId}`, ack);
     return ack;
@@ -288,9 +288,11 @@ export class FakeServer {
 
   /** BE-417: the songs a press chooses from its place on, by number; null: none fits. Unset: a server that has no S-20. */
   steerSongs: ((dir: 'softer' | 'livelier') => number[] | null) | null = null;
+  /** What S-11 says of an accepted offer's songs (BE-869): true as the server does when other songs follow; undefined: nothing is said (an older server). */
+  offerChanged: boolean | undefined = true;
   /** The reserve lands after a press that found no song (MB-763): the songs change now, and the press's row says so. */
   lateSongs(setId: string, songs: number[]) {
-    this.moments.find((x) => x.momentId === this.sets.get(setId)!.momentId)?.trail.forEach((r) => { if (r.src === 'user' && r.kind === 'steer' && r.changed === false) r.changed = true; });
+    this.moments.find((x) => x.momentId === this.sets.get(setId)!.momentId)?.trail.forEach((r) => { if (r.src === 'user' && r.kind === 'steer' && r.changed !== true) r.changed = true; });
     this.retail(setId, songs);
   }
   /** The set's songs from `at` on are now these: rev + 1, and S-20 with the whole list after the song the server knows is playing. */
@@ -352,7 +354,9 @@ export class FakeServer {
     if (!this.consent.grantId) return { ok: false, code: 'CONSENT_WITHDRAWN' };
     const prior = s.answered.get(p.offerId);
     const refused = () => (s.unapplied.has(p.offerId) ? { applied: false as const } : {});
-    if (prior !== undefined) return { ok: true, accept: prior, appliesFrom: prior ? 'next' : null, duplicate: true, ...refused() };
+    // BE-869: whether the songs that follow are other songs, told on an accepted offer that was taken (and on its repeats); absent otherwise, and when `offerChanged` is undefined.
+    const told = (accept: boolean) => (accept && !s.unapplied.has(p.offerId) && this.offerChanged !== undefined ? { changed: this.offerChanged } : {});
+    if (prior !== undefined) return { ok: true, accept: prior, appliesFrom: prior ? 'next' : null, duplicate: true, ...refused(), ...told(prior) };
     if (s.pendingOffer !== p.offerId) return { ok: false, code: 'OFFER_EXPIRED' };
     if (!s.shown.includes(p.offerId)) s.shown.push(p.offerId); // an answer implies it was shown
     s.answered.set(p.offerId, p.accept);
@@ -363,7 +367,7 @@ export class FakeServer {
       if (Math.abs(cum) > STEER_MAX_CUM + 1e-9) s.unapplied.add(p.offerId);
       else s.cum = cum;
     }
-    return { ok: true, accept: p.accept, appliesFrom: p.accept ? ((p.msToTrackEnd ?? Infinity) < 15_000 ? 'after_next' : 'next') : null, duplicate: false, ...refused() };
+    return { ok: true, accept: p.accept, appliesFrom: p.accept ? ((p.msToTrackEnd ?? Infinity) < 15_000 ? 'after_next' : 'next') : null, duplicate: false, ...refused(), ...told(p.accept) };
   }
 
   // ── the HTTP side the client sees ──

@@ -28,7 +28,7 @@ async function _refreshIfStarved({ first, refreshDiscovery, args, k, now }) {
   const short = first.tracks.length < MIN_FILL(k) && !first.tracks.some((t) => !t?.isDiscovery);
   if (!short) return first;
   try {
-    const excludeCanonicalKeys = await ledger.hardExcluded(args.userId, now);
+    const excludeCanonicalKeys = await ledger.hardExcluded(args.userId, now, ...ledgerWaitOf(args));
     const fresh = await refreshDiscovery({ excludeCanonicalKeys });
     const known = new Set((args.discoveryTracks || []).filter(Boolean).map((t) => canonicalKey(t)));
     const added = [];
@@ -48,6 +48,9 @@ async function _refreshIfStarved({ first, refreshDiscovery, args, k, now }) {
   }
 }
 
+// RA-329: the cap on the ledger's wait for the account's running writes, handed down only when the caller has a wall clock to keep.
+const ledgerWaitOf = (args) => (Number.isFinite(args?.ledgerWaitMs) ? [{ waitMaxMs: args.ledgerWaitMs }] : []);
+
 async function generateV2({
   userId,
   musicProfile = {},
@@ -64,6 +67,7 @@ async function generateV2({
   variety = null, // "כמה גיוון": the set's step; null (a request_playlist) is today's lambda
   reserve = 0, // BE-417: a set asks for the best songs not chosen, for a later press
   slope = null, // BE-815: { side, setLenMin } of a set that goes softer or livelier; read only when no song has features
+  ledgerWaitMs = null, // RA-329: the most the selection may wait for the account's running ledger writes (null: the ledger's own ceiling)
 }) {
   // Use a precomputed band verbatim when the caller supplies one (band-aware
   // discovery threads the SAME object so discovery and the pipeline never drift);
@@ -71,6 +75,7 @@ async function generateV2({
   const resolvedTargets = targets != null ? targets : await buildTargets({ userId, live, moodKey, now });
   const selectArgs = {
     userId, musicProfile, moodKey, provider, aiParams, targets: resolvedTargets, discoveryTracks, k, now, crossPlatform, variety, ...(reserve > 0 ? { reserve } : {}),
+    ...(Number.isFinite(ledgerWaitMs) ? { ledgerWaitMs } : {}),
   };
   const first = await selectPlaylist(selectArgs);
   const { tracks: chosen, telemetry, gradients, reserve: held } = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now });

@@ -364,9 +364,9 @@ export const STRINGS = {
   'trail.title': { he: 'מה השתנה בדרך', en: 'What changed along the way' },
   'trail.steer.softer': { he: 'ביקשת רך יותר: מהשיר הבא כל המשך הסט רך יותר מעט.', en: 'You asked for softer: from the next track, the rest of the set is a little softer.' },
   'trail.steer.livelier': { he: 'ביקשת חי יותר: מהשיר הבא כל המשך הסט חי יותר מעט.', en: 'You asked for livelier: from the next track, the rest of the set is a little livelier.' },
-  // The press changed no song (`kept`); an older row that does not say (`asked`): nothing is claimed of the songs.
-  'trail.steer.softer.kept': { he: 'ביקשת רך יותר. השירים נשארו אותם שירים.', en: 'You asked for softer. The tracks stayed the same.', enStatus: 'drafted' },
-  'trail.steer.livelier.kept': { he: 'ביקשת חי יותר. השירים נשארו אותם שירים.', en: 'You asked for livelier. The tracks stayed the same.', enStatus: 'drafted' },
+  // A row that does not say the songs changed (`asked`): nothing is claimed of the songs.
+  'trail.offer_accepted.asked': { he: 'הוצע כוונון לפי הדופק, ואישרת.', en: 'Tuning by heart rate was offered, and you confirmed.', enStatus: 'drafted' },
+  // BE-869, BE-889: the server stores `changed` only as true, so no row says the songs stayed the same; a row without it claims nothing (`asked`).
   'trail.steer.softer.asked': { he: 'ביקשת רך יותר.', en: 'You asked for softer.', enStatus: 'drafted' },
   'trail.steer.livelier.asked': { he: 'ביקשת חי יותר.', en: 'You asked for livelier.', enStatus: 'drafted' },
   'trail.offer_accepted.softer': { he: 'הוצע כוונון לפי הדופק, ואישרת: מהשיר הבא כל המשך הסט רך יותר מעט.', en: 'Tuning by heart rate was offered, and you confirmed: from the next track, the rest of the set is a little softer.' },
@@ -1019,6 +1019,8 @@ export const STRINGS = {
   'su.resent': { he: 'נשלח קוד חדש. הקוד הקודם בוטל.', en: 'A new code was sent. The previous code was cancelled.' }, // AC-suresend
   'wd.kept': { he: 'הנתונים נשמרו. ההסכמה עדיין בטלה.', en: 'The data was kept. Consent is still withdrawn.' }, // AC-wdkeep
   'notif.reminderOff': { he: 'התזכורת כבויה.', en: 'Reminder off.' }, // AC-remoff
+  // Drafted (BE-869): an accepted offer the server does not say changed the songs for (an older server, or one that does not know). Not in the prototype; it claims nothing of the songs.
+  'offer.toast.accepted': { he: 'אישרת. השיר הזה ממשיך.', en: 'Confirmed. This track carries on.', enStatus: 'drafted' },
   'bodyScr.import.part': { he: 'חלק מההיסטוריה עוד לא הגיע. נמשיך בפתיחה הבאה.', en: 'Part of the history has not arrived yet. We will go on the next time you open the app.', enStatus: 'drafted' }, // L551
   'bodyScr.import.d30': { he: 'Health Connect נותן כאן רק 30 ימים אחורה.', en: 'Health Connect gives only 30 days back here.', enStatus: 'drafted' }, // L551
   'archive.sub.onPhone': { he: 'נשמר בטלפון', en: 'Saved on the phone', enStatus: 'drafted' }, // L1368

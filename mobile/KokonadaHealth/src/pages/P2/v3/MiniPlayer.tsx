@@ -21,7 +21,7 @@ import { usePG } from '../../../design/pg/theme/PGProvider';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { ExtKind, PlayIssue } from '../../../state/v3/playNote';
 import { isStopped } from '../../P3/v3/playNotes';
-import { ART_PLACEHOLDER, artOf } from '../../P3/v3/PlayingParts';
+import { ART_PLACEHOLDER, artOf, songName } from '../../P3/v3/PlayingParts';
 import { LOGO_MIN_H, SpotifyLogo, isLinkable } from '../../P3/v3/SpotifyMark';
 import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
 import { MINI_ART, MINI_ART_RADIUS, MINI_GAP, MINI_GLYPH, MINI_LINE, MINI_PAD_END, MINI_PAD_START } from './boardMetrics';
@@ -62,7 +62,7 @@ export function MiniPlayer({ onHeight }: { onHeight?: (height: number) => void }
   const ended = phase === 'ended';
   // STOP :925: once the set has ended the button is "play" whatever the player last said (it may still report the last song as playing).
   const playing = sounding && !ended;
-  const title = track?.title ?? '';
+  const title = track ? songName(track, tr) : '';
   const line = ended ? 'mini.end' : miniLineOf(issue, ext);
   const words = line ? tr(line) : null;
   const alone = words !== null && fontScale >= TEXT_200;

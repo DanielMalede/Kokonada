@@ -42,7 +42,7 @@ describe('each group of choices has its name', () => {
   it('the answers to "did it fit?" in a moment are the radios of its question', async () => {
     const h = await harness();
     const summary = { momentId: 'a', kind: 'set', createdAt: '2026-07-20T15:05:00.000Z', endedAt: null, taps: [{ x: 0.4, y: -0.4 }], contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null } };
-    const view = { summary, view: 'ready', detail: null, playingFromIt: false, now: Date.parse('2026-07-20T18:00:00.000Z'), onWhy: jest.fn(), onDelete: jest.fn(), onFitPick: jest.fn() } as never as React.ComponentProps<typeof MomentSheetView>;
+    const view = { summary, view: 'ready', detail: null, playingFromIt: false, now: new Date('2026-07-20T18:00:00.000Z'), onWhy: jest.fn(), onDelete: jest.fn(), onFitPick: jest.fn() } as never as React.ComponentProps<typeof MomentSheetView>;
     const r = await h.mount(<MomentSheetView {...view} />);
     for (const f of ['yes', 'partial', 'no']) expect(byTestId(r.root, `fit-${f}`)[0].props).toMatchObject({ accessibilityRole: 'radio', accessibilityState: { checked: false } });
   });

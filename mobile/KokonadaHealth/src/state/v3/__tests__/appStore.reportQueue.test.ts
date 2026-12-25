@@ -169,3 +169,67 @@ it('every sentence the server can take has a decision, and the strap\'s sentence
   expect(Object.keys(HEALTH_TELLING_SENTENCES).sort()).toEqual([...serverKeys].sort());
   expect(Object.entries(HEALTH_TELLING_SENTENCES).filter(([, v]) => v).map(([k]) => k)).toEqual(['rcpt.head.bleWarm']); // as models/SentenceReport.js HEALTH_TELLING
 });
+
+// MB-845: the withdrawal can also be made on another phone. What waits here goes the same way, whenever this phone hears of it.
+describe('MB-845: withdrawn on another phone', () => {
+  const both = async (o: { srv?: FakeServer; local?: FakeLocal } = {}) => {
+    const srv = o.srv ?? new FakeServer();
+    srv.consent = { grantId: 'g1', record: 'granted' };
+    const e = await start({ srv, local: o.local });
+    setMoment(srv, 'm1');
+    line(e, false);
+    await report(e.h, 'm1', 'rcpt.head.bleWarm');
+    await report(e.h, 'm1', 'rcpt.head.down');
+    expect(e.h.s().pendingReports).toHaveLength(2);
+    return e;
+  };
+  const waiting = (h: H) => h.s().pendingReports.map((r) => r.sentenceKey);
+
+  it('told while the app is open: only the health-telling report goes, from the phone\'s disk too', async () => {
+    const e = await both();
+    e.srv.push('consent_withdrawn', { v: 3, grantId: 'g1', at: '2026-12-20T10:00:00Z' });
+    expect(waiting(e.h)).toEqual(['rcpt.head.down']);
+    expect(e.local.disk.get(pendingKey('uA'))).not.toContain('rcpt.head.bleWarm');
+  });
+
+  it('heard with no grant held here any more: it still goes', async () => {
+    const e = await both();
+    e.h.store.setState({ grantId: null });
+    e.srv.push('consent_withdrawn', { v: 3, at: '2026-12-20T10:00:00Z' } as never);
+    expect(waiting(e.h)).toEqual(['rcpt.head.down']);
+  });
+
+  it('made while this app was closed: the next start reads the queue back without it, and it is never sent', async () => {
+    const e = await both();
+    e.h.s().dispose();
+    e.srv.consent = { grantId: null, record: 'withdrawn' };
+    e.srv.online = true;
+    const next = await start({ srv: e.srv, local: e.local });
+    await next.h.s().flushPending();
+    expect(e.srv.reports.map((r: any) => r.sentenceKey)).toEqual(['rcpt.head.down']);
+    expect(next.h.s().pendingReports).toEqual([]);
+    expect(e.local.disk.get(pendingKey('uA')) ?? '').not.toContain('rcpt.head.bleWarm');
+  });
+
+  it('a start with no line decides nothing: it is kept until the consent was read, and with a grant it goes up', async () => {
+    const e = await both();
+    e.h.s().dispose();
+    const next = await start({ srv: e.srv, local: e.local });
+    expect(waiting(next.h)).toEqual(['rcpt.head.bleWarm', 'rcpt.head.down']);
+    next.h.s().dispose();
+    e.srv.online = true;
+    const third = await start({ srv: e.srv, local: e.local });
+    await third.h.s().flushPending();
+    expect(e.srv.reports.map((r: any) => r.sentenceKey).sort()).toEqual(['rcpt.head.bleWarm', 'rcpt.head.down']);
+  });
+
+  it('the consent was not read yet: a send of the queue leaves that report waiting and sends the other', async () => {
+    const e = await both();
+    e.h.store.setState({ grantId: null });
+    line(e, true);
+    await tick();
+    await e.h.s().flushPending();
+    expect(e.srv.reports.map((r: any) => r.sentenceKey)).toEqual(['rcpt.head.down']);
+    expect(waiting(e.h)).toEqual(['rcpt.head.bleWarm']);
+  });
+});

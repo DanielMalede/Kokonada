@@ -7,7 +7,7 @@ import { Image, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, Row, RowGroup, Sheet, Txt } from '../../../app/ui/primitives';
-import { ART_PLACEHOLDER, artOf } from './PlayingParts';
+import { ART_PLACEHOLDER, artOf, songLabel, songName } from './PlayingParts';
 import { SPOTIFY_LIST_MAX, SpotifyMark } from './SpotifyMark';
 import { useSpotifyLabel } from './spotifyLabel';
 import { pm } from '../../pageMetrics';
@@ -19,7 +19,7 @@ export function TrackFullSheet() {
   const a = useActions();
   const track = useApp((s) => (s.player.index >= 0 ? s.tracks[s.player.index] : undefined));
   return (
-    <Sheet onClose={() => a.closeSheet()} title={track?.title ?? ''} closeLabel={tr('common.close')} testID="trackfull-sheet">
+    <Sheet onClose={() => a.closeSheet()} title={track ? songName(track, tr) : ''} closeLabel={tr('common.close')} testID="trackfull-sheet">
       <Txt v="body" tone={2}>{track?.artist ?? ''}</Txt>
       <SpotifyMark uri={track?.uri ?? null} />
     </Sheet>
@@ -39,10 +39,10 @@ export function UpNextSheet() {
       {upcoming.length ? (
         <RowGroup>
           {upcoming.map((t, i) => (
-            <Row cover key={`${t.uri}:${i}`} testID="upnext-row" accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
+            <Row cover key={`${t.uri}:${i}`} testID="upnext-row" accessibilityLabel={songLabel(t, tr)}
               onPress={() => { void a.spotifyOpenApp(t.uri); }}
               leading={<View testID="upnext-art" style={{ width: 40, height: 40, borderRadius: pm.n4, overflow: 'hidden', backgroundColor: ART_PLACEHOLDER }}>{artOf(t) ? <Image testID="upnext-art-image" source={{ uri: artOf(t) as string }} resizeMode="contain" accessibilityIgnoresInvertColors style={{ width: '100%', height: '100%' }} /> : null}</View>}
-              title={t.title ?? ''} sub={t.artist ?? ''}
+              title={songName(t, tr)} sub={t.artist ?? ''}
               trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{playLabel}</Txt>} />
           ))}
         </RowGroup>

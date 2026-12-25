@@ -79,7 +79,7 @@ export type NotificationsState = { enabled: boolean; channelBlocked: boolean; ch
 export type BackgroundEvents = {
   offerShown: { offerId: string; surface: NativeSurface };
   /** `applied: false` only when the set did not take the accepted change (H-21); absent otherwise. */
-  offerAnswered: { offerId: string; accept: boolean; surface: NativeSurface; result: 'ok' | 'expired' | 'consent' | 'error'; applied?: false };
+  offerAnswered: { offerId: string; accept: boolean; surface: NativeSurface; result: 'ok' | 'expired' | 'consent' | 'error'; applied?: false; /** BE-869: whether the songs that follow are other songs; absent when the server did not say. */ changed?: boolean };
   offersStopped: { setId: string };
   /**
    * 'user': a pause or stop; 'system': the strap's link stayed down past the grace; 'not_allowed': refused or too late;

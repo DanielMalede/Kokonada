@@ -79,3 +79,39 @@ test('a Spotify disconnect drops the pending Spotify set; a later set_playing wr
   expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(false);
   expect(await MomentTracks.countDocuments({ userId })).toBe(0);
 });
+
+// BE-879: ending the set is best effort, but the Spotify songs it holds are an erasure step. When they could not be dropped
+// either, the disconnect is not over: it stays owed, and the daily sweep finishes it.
+describe('BE-879: the set could not be ended and its songs could not be dropped', () => {
+  const User = require('../app/models/User');
+  const { sweepOwedSpotifyErasures, spotifyUnlinkFields } = require('../app/services/privacy/spotifyErasure');
+  afterEach(() => jest.restoreAllMocks());
+  async function stuck({ pools }) {
+    const { userId } = await makeUser();
+    const s = await engine.start({ userId, payload: { v: 3, reqId: 1, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' }, deps });
+    await engine.recordBuilt(userId, s.setId, [{ id: 'a', uri: 'spotify:track:a', title: 'T', artist: 'A' }], null, {});
+    expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(true);
+    await User.updateOne({ _id: userId }, { $set: spotifyUnlinkFields() });
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    jest.spyOn(engine, 'endUserSets').mockRejectedValueOnce(new Error('redis'));
+    if (!pools) jest.spyOn(engine, 'dropPools').mockRejectedValueOnce(new Error('redis'));
+    return { userId, poolKey: engine.keyOf.livePool(userId, s.setId) };
+  }
+  const owed = async (userId) => (await User.findById(userId).lean()).spotifyErasurePendingAt;
+
+  test('the purge says it is incomplete, the erasure stays owed, and the sweep drops the songs', async () => {
+    const { userId, poolKey } = await stuck({ pools: false });
+    await expect(purgeSpotifyData(userId)).rejects.toThrow(/incomplete.*setPools/);
+    expect(await owed(userId)).toBeTruthy();
+    expect(mockRedis.client.__value(poolKey)).not.toBeNull();
+    await sweepOwedSpotifyErasures();
+    expect(mockRedis.client.__value(poolKey)).toBeNull();
+    expect(await owed(userId)).toBeNull();
+  });
+  test('the songs were dropped: ending the set alone keeps nothing owed', async () => {
+    const { userId, poolKey } = await stuck({ pools: true });
+    await purgeSpotifyData(userId);
+    expect(mockRedis.client.__value(poolKey)).toBeNull();
+    expect(await owed(userId)).toBeNull();
+  });
+});

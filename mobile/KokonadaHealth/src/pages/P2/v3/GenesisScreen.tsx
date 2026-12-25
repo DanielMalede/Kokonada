@@ -7,7 +7,7 @@
 // (useInkGenesis, prototype:405); a failure lets it go.
 import React, { useEffect } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
@@ -23,6 +23,7 @@ import type { BuildFailure } from '../../../state/v3/setMachine';
 import type { StrKey } from '../../../i18n/v3/t';
 import { GEN_DOT_GAP, GEN_READY_Y, GEN_SLOW_GAP } from './boardMetrics';
 import { EnterView } from '../../../design/pg/motion/Enter';
+import { EASE } from '../../../design/pg/motion/motion';
 import { genFailOf } from '../../../state/v3/genesis';
 import { useOnce } from '../../../app/ui/useOnce';
 import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
@@ -54,12 +55,12 @@ function DownTo({ y }: { y: number }) {
   return <View testID="genesis-room" style={{ height: Math.max(0, Math.round((y / PEBBLE.layout.baseScreen.heightDp) * height - under - 2 * layout.gap)) }} />;
 }
 
-/** One dot of the build's progress; it brightens over 0.4 s (at once under reduced motion). */
+/** One dot of the build's progress; it brightens over 0.4 s on CSS's own `ease` (at once under reduced motion). */
 function StepDot({ lit }: { lit: boolean }) {
   const { t, reducedMotion } = usePG();
   const on = useSharedValue(lit ? 1 : 0);
   useEffect(() => {
-    on.value = reducedMotion ? (lit ? 1 : 0) : withTiming(lit ? 1 : 0, { duration: DOT.fadeMs });
+    on.value = reducedMotion ? (lit ? 1 : 0) : withTiming(lit ? 1 : 0, { duration: DOT.fadeMs, easing: Easing.bezier(EASE[0], EASE[1], EASE[2], EASE[3]) });
   }, [lit, on, reducedMotion]);
   const shown = useAnimatedStyle(() => ({ opacity: on.value }));
   return (

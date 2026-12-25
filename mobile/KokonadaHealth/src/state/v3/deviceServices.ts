@@ -55,7 +55,7 @@ export interface DeviceServices {
   readonly systemDialogs: SystemDialogs;
   spotify: {
     status(): Promise<{ status: SpotifyStatus; recentlyDisconnected: boolean }>;
-    /** Opens Spotify's approval and waits for the way back (at most 30 s: 'no_answer'). */
+    /** Opens Spotify's approval and waits for the way back (at most 5 min: 'no_answer'; its sheet says there is no answer after 30 s and goes on waiting). */
     connect(): Promise<SpotifyConnectResult>;
     /** The person left the wait: a late answer is dropped. */
     cancel(): void;

@@ -99,7 +99,16 @@ export class FakePlayer implements PlayerPort {
   watchOnDemand(cb: (v: boolean | null) => void) { this.demands.add(cb); return () => { this.demands.delete(cb); }; }
   askOnDemand() { this.demands.forEach((cb) => cb(this.onDemand)); }
   async previous() { if (this.index > 0) { this.index -= 1; this.emit('previous'); } }
-  async stop() { this.seq += 1; this.playing = false; this.uris = []; this.index = -1; this.emit(null); }
+  /** MB-498: Spotify never pauses, so a stop ends the queue here, rejects, and the music goes on. */
+  stopFails = false;
+  /** Whether Spotify plays on after a stop it did not carry out. */
+  playsOn = false;
+  async stop() {
+    this.seq += 1;
+    this.playsOn = this.stopFails && (this.playing || this.playsOn);
+    this.playing = false; this.uris = []; this.index = -1; this.emit(null);
+    if (this.playsOn) throw new Error('Spotify did not pause');
+  }
   /** Like the adapter: the song that plays, and those before it, are never replaced. */
   async replaceTail(fromIndex: number, uris: string[]): Promise<number | null> {
     if (this.index < 0 || this.index >= this.uris.length || fromIndex > this.uris.length) return null;

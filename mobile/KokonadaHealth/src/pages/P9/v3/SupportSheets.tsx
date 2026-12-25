@@ -81,7 +81,7 @@ export function TermsChgSheet() {
   const tr = useT();
   const a = useActions();
   return (
-    <Sheet testID="termschg-sheet">
+    <Sheet testID="termschg-sheet" handle={false}>
       <Txt v="voiceS">{tr('termschg.title')}</Txt>
       <Txt v="body" tone={2}>{tr('termschg.body')}</Txt>
       <QuietButton underline label={tr('termschg.read')} onPress={() => a.openDoc('terms')} />

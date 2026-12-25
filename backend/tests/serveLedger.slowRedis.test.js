@@ -34,7 +34,8 @@ const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 function slowRedis({ latency = 10 } = {}) {
   const zsets = new Map();
   const calls = [];
-  const state = { hang: false, refuse: false };
+  const ttls = new Map(); // key -> seconds, what EXPIRE set
+  const state = { hang: false, refuse: false, failZaddAt: null, zaddsToTemp: 0, refuseDel: false };
   const later = async (fn) => { await sleep(latency); return fn(); };
   const write = (name, fn) => async (...args) => {
     calls.push([name, ...args]);
@@ -43,8 +44,9 @@ function slowRedis({ latency = 10 } = {}) {
     return later(() => fn(...args));
   };
   return {
-    zsets, calls, state,
+    zsets, calls, state, ttls,
     zadd: write('zadd', (key, ...rest) => {
+      if (/:tmp:/.test(key)) { state.zaddsToTemp += 1; if (state.failZaddAt === state.zaddsToTemp) throw new Error('chunk failed'); }
       if (!zsets.has(key)) zsets.set(key, new Map());
       for (let i = 0; i < rest.length; i += 2) zsets.get(key).set(rest[i + 1], Number(rest[i]));
       return rest.length / 2;
@@ -54,7 +56,16 @@ function slowRedis({ latency = 10 } = {}) {
       let n = 0; for (const [m, s] of [...z]) if (s <= Number(max)) { z.delete(m); n += 1; }
       return n;
     }),
-    expire: write('expire', () => 1),
+    expire: write('expire', (key, sec) => { if (!zsets.has(key)) return 0; ttls.set(key, sec); return 1; }),
+    // RENAME and RENAMENX carry the source's TTL to the target, as Redis does.
+    rename: write('rename', (from, to) => { zsets.set(to, zsets.get(from)); zsets.delete(from); if (ttls.has(from)) { ttls.set(to, ttls.get(from)); ttls.delete(from); } return 'OK'; }),
+    renamenx: write('renamenx', (from, to) => {
+      if (zsets.has(to)) return 0;
+      zsets.set(to, zsets.get(from)); zsets.delete(from);
+      if (ttls.has(from)) { ttls.set(to, ttls.get(from)); ttls.delete(from); }
+      return 1;
+    }),
+    del: write('del', (...keys) => { if (state.refuseDel) throw new Error('del refused'); let n = 0; for (const k of keys) { if (zsets.delete(k)) n += 1; ttls.delete(k); } return n; }),
     exists: async (key) => later(() => (zsets.has(key) ? 1 : 0)),
     zrangebyscore: async (key, min) => later(() => { const z = zsets.get(key); return z ? [...z].filter(([, s]) => s >= Number(min)).map(([m]) => m) : []; }),
   };
@@ -229,13 +240,112 @@ describe('BE-901 · the write is announced before it starts', () => {
   });
 });
 
+// BE-910 (RA-325): the rebuild used to zadd chunk after chunk straight into the key and give it a TTL last. A failed chunk, or a crash
+// before the TTL, left a PARTIAL window that `exists` then treated as whole (the songs of the missing chunks came back), and a key
+// with no lifetime. The window is now built under a temporary key, given its TTL, and moved into place by one RENAMENX: the key is
+// either absent (the next read rebuilds from Mongo) or whole.
+describe('BE-910 · the rebuild is built aside and renamed into place', () => {
+  const { patternsFor } = require('../app/utils/userRedisPurge');
+  const many = (n) => Array.from({ length: n }, (_, i) => `at:artist|rebuild${String(i).padStart(5, '0')}`);
+  const seed = (id, keys, at) => { for (const k of keys) mockRows.push({ userId: id, canonicalKey: k, moodKey: MOOD, servedAt: new Date(at) }); };
+  const globToRe = (g) => new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+
+  it('the second chunk fails: no partial key is left, and the next read equals Mongo', async () => {
+    const now = Date.now();
+    const keys = many(1200); // three chunks of 500, 500 and 200
+    seed('chunked', keys, now - 1000);
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {});
+    Object.assign(mockRedis.client.state, { failZaddAt: 2, zaddsToTemp: 0 }); // the second chunk of THIS rebuild
+    const first = await ledger.hardExcluded('chunked', now); // the rebuild fails midway: the answer still comes from Mongo
+    expect([...first].sort()).toEqual(keys);
+    expect(mockRedis.client.zsets.has('ledger:chunked:served')).toBe(false); // never a half window under the real name
+    expect([...mockRedis.client.zsets.keys()].filter((k) => k.startsWith('ledger:chunked:'))).toEqual([]); // the temporary one is gone too
+    mockRedis.client.state.failZaddAt = null;
+    const next = await ledger.hardExcluded('chunked', now);
+    expect([...next].sort()).toEqual(keys);
+    expect([...mockRedis.client.zsets.get('ledger:chunked:served').keys()].sort()).toEqual(keys); // whole now, equal to Mongo
+    err.mockRestore();
+  });
+
+  it('a failed chunk whose clean-up also fails leaves a temporary key that has a TTL and lives under the account\'s purge prefix', async () => {
+    const now = Date.now();
+    seed('stranded', many(1200), now - 1000);
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {});
+    Object.assign(mockRedis.client.state, { failZaddAt: 2, zaddsToTemp: 0 }); // the second chunk of THIS rebuild
+    mockRedis.client.state.refuseDel = true;
+    await ledger.hardExcluded('stranded', now);
+    err.mockRestore();
+    const left = [...mockRedis.client.zsets.keys()].filter((k) => k.startsWith('ledger:stranded:'));
+    expect(left).toHaveLength(1);
+    expect(left[0]).not.toBe('ledger:stranded:served');
+    expect(mockRedis.client.ttls.get(left[0])).toBeGreaterThan(0); // it expires by itself
+    expect(patternsFor('stranded').some((glob) => globToRe(glob).test(left[0]))).toBe(true); // and the account's erasure reaches it
+    expect(mockRedis.client.zsets.has('ledger:stranded:served')).toBe(false);
+  });
+
+  it('a rebuild that succeeds leaves the real key with its TTL and no temporary key', async () => {
+    const now = Date.now();
+    seed('fine', many(700), now - 1000);
+    await ledger.hardExcluded('fine', now);
+    expect(mockRedis.client.zsets.get('ledger:fine:served').size).toBe(700);
+    expect(mockRedis.client.ttls.get('ledger:fine:served')).toBe(8 * 24 * 3600);
+    expect([...mockRedis.client.zsets.keys()].filter((k) => k.startsWith('ledger:fine:'))).toEqual(['ledger:fine:served']);
+  });
+
+  it('a key a faster rebuild already put in place is not overwritten by a slower one', async () => {
+    const now = Date.now();
+    seed('raced', many(3), now - 1000);
+    const redis = mockRedis.client;
+    const realRenamenx = redis.renamenx;
+    redis.renamenx = async (from, to) => { // the other rebuild finished first
+      redis.zsets.set(to, new Map([['at:artist|from-the-other-rebuild', now]]));
+      return realRenamenx(from, to);
+    };
+    await ledger.hardExcluded('raced', now);
+    expect([...redis.zsets.get('ledger:raced:served').keys()]).toEqual(['at:artist|from-the-other-rebuild']);
+    expect([...redis.zsets.keys()].filter((k) => k.startsWith('ledger:raced:'))).toEqual(['ledger:raced:served']); // no temporary key left
+  });
+});
+
 describe('the lazy rebuild of an empty key is one write too', () => {
   it('a window rebuilt from Mongo reaches Redis in one zadd for the key', async () => {
     const now = Date.now();
     for (const k of POOL.slice(0, 7)) mockRows.push({ userId: 'rebuilt', canonicalKey: k, moodKey: MOOD, servedAt: new Date(now - 1000) });
     const seen = await ledger.hardExcluded('rebuilt', now);
     expect(seen.size).toBe(7);
-    const adds = mockRedis.client.calls.filter(([name, key]) => name === 'zadd' && key === 'ledger:rebuilt:served');
+    // built aside (BE-910): one zadd per chunk of 500 rows into the temporary key, 7 rows is one chunk, and none into the real key
+    const adds = mockRedis.client.calls.filter(([name, key]) => name === 'zadd' && String(key).startsWith('ledger:rebuilt:served'));
     expect(adds).toHaveLength(1);
+    expect(adds[0][1]).toMatch(/^ledger:rebuilt:served:tmp:/);
+  });
+});
+
+// RA-329 (BE-669): a caller with a wall clock to keep may cap the wait at the time it can spare. The cap only shortens the ceiling, reads on
+// both windows, and a read with no write running still waits for nothing.
+describe('the wait can be capped by the caller and never lengthened', () => {
+  const pendingWrites = require('../app/services/ledger/pendingWrites');
+  beforeEach(() => { ledger._forgetWrites(); });
+  afterEach(() => { ledger._forgetWrites(); ledger._setWriteWaitMs(3000); });
+  it('a cap below the ceiling ends the wait at the cap, on the served window and the mood window', async () => {
+    ledger._setWriteWaitMs(3000);
+    pendingWrites.track(USER, new Promise(() => {})); // a write that never ends
+    for (const read of [() => ledger.hardExcluded(USER, Date.now(), { waitMaxMs: 80 }), () => ledger.moodExcluded(USER, MOOD, Date.now(), { waitMaxMs: 80 })]) {
+      const t = Date.now();
+      expect(await read()).toBeInstanceOf(Set);
+      expect(Date.now() - t).toBeGreaterThanOrEqual(60);
+      expect(Date.now() - t).toBeLessThan(1000);
+    }
+  });
+
+  it('a cap of zero reads at once, and a cap above the ceiling does not lengthen it', async () => {
+    ledger._setWriteWaitMs(120);
+    pendingWrites.track(USER, new Promise(() => {}));
+    let t = Date.now();
+    await ledger.hardExcluded(USER, Date.now(), { waitMaxMs: 0 });
+    expect(Date.now() - t).toBeLessThan(100);
+    t = Date.now();
+    await ledger.hardExcluded(USER, Date.now(), { waitMaxMs: 60_000 });
+    expect(Date.now() - t).toBeGreaterThanOrEqual(100);
+    expect(Date.now() - t).toBeLessThan(1500);
   });
 });

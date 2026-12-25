@@ -38,6 +38,11 @@ export const artOf = (t: Track | undefined): string | null => {
   return typeof art === 'string' && /^https:\/\/i\.scdn\.co\/\S+$/.test(art) ? art : null;
 };
 
+/** The song's name, or the words that say it is not held (MB-848): never an empty line. */
+export const songName = (t: Track, tr: ReturnType<typeof useT>): string => t.title || tr('played.unnamed');
+/** The song as TalkBack reads it: its name and its artist, when there is one. */
+export const songLabel = (t: Track, tr: ReturnType<typeof useT>): string => [songName(t, tr), t.artist].filter(Boolean).join(' · ');
+
 /** The minutes left in the set, an estimate: what is left of this track plus the tracks after it at the set's average length. */
 export function minutesLeft(p: { index: number; count: number; msToTrackEnd: number; setLenMin: number | null }): number | null {
   if (p.index < 0 || p.count <= 0 || p.setLenMin === null) return null;
@@ -108,8 +113,8 @@ export function TitleRow({ track, onOpenFull, loading = false }: { track: Track 
   return (
     <View testID="title-row" style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: pm.n10 }}>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Pressable testID="track-open" accessibilityRole="button" accessibilityLabel={`${track.title ?? ''} · ${track.artist ?? ''}`} onPress={onOpenFull} style={{ minHeight: 48, justifyContent: 'center' }}>
-          <PGText step="voice.m" numberOfLines={2} style={{ textAlign: 'left' }}>{track.title ?? ''}</PGText>
+        <Pressable testID="track-open" accessibilityRole="button" accessibilityLabel={songLabel(track, tr)} onPress={onOpenFull} style={{ minHeight: 48, justifyContent: 'center' }}>
+          <PGText step="voice.m" numberOfLines={2} style={{ textAlign: 'left' }}>{songName(track, tr)}</PGText>
         </Pressable>
         <Txt v="body" tone={2}>{track.artist ?? ''}{loading ? ` · ${tr('play.buffer')}` : ''}</Txt>
       </View>

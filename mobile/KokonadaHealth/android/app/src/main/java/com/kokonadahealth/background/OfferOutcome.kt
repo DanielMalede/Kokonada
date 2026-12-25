@@ -33,10 +33,11 @@ object OfferOutcome {
   fun idemKey(setId: String, offerId: String, accept: Boolean): String =
     UUID.nameUUIDFromBytes("$setId|$offerId|$accept".toByteArray(Charsets.UTF_8)).toString()
 
-  /** The `offerAnswered` event for the app; `applied` is there only as false (contract N-01). */
+  /** The `offerAnswered` event for the app; `applied` is there only as false, `changed` only when the server said it (contract N-01). */
   fun answeredEvent(offerId: String, held: Boolean, surface: Surface, outcome: AnswerOutcome): Map<String, Any> {
     val event = mapOf<String, Any>("offerId" to offerId, "accept" to held, "surface" to surface.wire, "result" to outcome.result)
-    return if (outcome.applied) event else event + ("applied" to false)
+    if (!outcome.applied) return event + ("applied" to false)
+    return outcome.changed?.let { event + ("changed" to it) } ?: event
   }
 
   /** The answer the server holds: its first one, which after a lost reply may not be the one tapped now. */

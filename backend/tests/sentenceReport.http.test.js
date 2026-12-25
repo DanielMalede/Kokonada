@@ -20,12 +20,19 @@ const momentRepo = require('../app/repositories/momentRepo');
 const SentenceReport = require('../app/models/SentenceReport');
 const { eraseUserChildData } = require('../app/services/privacy/erasure');
 const { exportUserData } = require('../app/services/privacy/userDataExport');
+const { recordConsent, withdrawConsent, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
 
 jest.setTimeout(120000);
 
 let stop;
 let app;
-beforeAll(async () => { stop = await startMongo('kokonada_sentence_report_http'); app = buildApp(); });
+beforeAll(async () => {
+  stop = await startMongo('kokonada_sentence_report_http');
+  app = buildApp();
+  // The unique (account, moment, sentence) index is built in the background after the model is compiled; a repeat that arrives before it
+  // exists is stored twice (a 201, not a 200). Wait for it, as the models' own init() does.
+  await SentenceReport.init();
+});
 afterAll(async () => stop());
 
 const plan = {
@@ -39,10 +46,12 @@ async function setMoment(u) {
   const { moment } = await momentRepo.createSetMoment({ setId: setIdOf(), userId: u.userId, plan, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, provider: 'spotify' });
   return String(moment._id);
 }
+// BE-903: a report of the strap's settling sentence is kept only under a current health-data grant, so the tests that report every key give one.
+const granted = async (u) => { await recordConsent(u.userId, { purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] }); return u; };
 const report = (u, momentId, body) => request(app).post(`/api/moments/${momentId}/report`).set('Authorization', u.auth).send(body);
 
 test('a report is kept once per sentence: 201 first, 200 for a repeat; nothing but the key, the reason and the language is stored', async () => {
-  const a = await makeUser();
+  const a = await granted(await makeUser());
   const m = await setMoment(a);
   const r1 = await report(a, m, { sentenceKey: 'rcpt.head.down', reason: 'untrue', lang: 'he' });
   expect([r1.status, r1.body]).toEqual([201, {}]);
@@ -100,7 +109,7 @@ test('no access token: 401', async () => {
 });
 
 test('per account, at most 10 reports an hour: then 429 RATE_LIMITED with retryAfterSec; another account is not held', async () => {
-  const a = await makeUser();
+  const a = await granted(await makeUser());
   const b = await makeUser();
   const keys = ['rcpt.head.auto', 'rcpt.head.autoNone', 'rcpt.head.bleWarm', 'rcpt.head.stay', 'rcpt.head.down', 'rcpt.head.up'];
   const ms = [await setMoment(a), await setMoment(a)];
@@ -164,4 +173,70 @@ test('a report whose moment is deleted while it is written does not stay: 404, n
     spy.mockRestore();
   }
   expect(await SentenceReport.countDocuments({ userId: a.userId, momentId: m })).toBe(0);
+});
+
+// BE-903 (SEC-BP-26): a report whose key tells of the heart rate or the strap (the list the erasure uses) is a heart-rate trace. When
+// it waited on another phone and the withdrawal came first, it must not be stored after the erasure that was meant to remove it.
+describe('BE-903 · a health-telling report and a withdrawal', () => {
+  const KEY = SentenceReport.HEALTH_TELLING_KEYS[0]; // 'rcpt.head.bleWarm'
+  beforeEach(() => { jest.spyOn(console, 'info').mockImplementation(() => {}); });
+  afterEach(() => { jest.restoreAllMocks(); });
+  const grant = (u) => recordConsent(u.userId, { purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] });
+  const rowsOf = (u) => SentenceReport.find({ userId: u.userId }).lean();
+
+  test('with a current grant it is stored (201), like any other', async () => {
+    const a = await makeUser();
+    await grant(a);
+    const m = await setMoment(a);
+    const r = await report(a, m, { sentenceKey: KEY, reason: 'untrue' });
+    expect([r.status, r.body]).toEqual([201, {}]);
+    expect(await rowsOf(a)).toHaveLength(1);
+  });
+
+  test('after a withdrawal it is answered 200 {} and not stored', async () => {
+    const a = await makeUser();
+    await grant(a);
+    const m = await setMoment(a);
+    await withdrawConsent(a.userId, HEALTH_CONSENT_PURPOSE);
+    const r = await report(a, m, { sentenceKey: KEY, reason: 'untrue' });
+    expect([r.status, r.body]).toEqual([200, {}]);
+    expect(await rowsOf(a)).toHaveLength(0);
+  });
+
+  test('with no grant ever, the same: 200 {} and not stored', async () => {
+    const a = await makeUser();
+    const m = await setMoment(a);
+    expect((await report(a, m, { sentenceKey: KEY, reason: 'other' })).status).toBe(200);
+    expect(await rowsOf(a)).toHaveLength(0);
+  });
+
+  test('a withdrawal between the read of the consent and the write: the row is taken back, and the answer is the usual one', async () => {
+    const a = await makeUser();
+    await grant(a);
+    const m = await setMoment(a);
+    const real = SentenceReport.create.bind(SentenceReport);
+    jest.spyOn(SentenceReport, 'create').mockImplementationOnce(async (...args) => {
+      await withdrawConsent(a.userId, HEALTH_CONSENT_PURPOSE); // the other phone's withdrawal lands here (the erasure finds no row yet)
+      return real(...args);
+    });
+    const r = await report(a, m, { sentenceKey: KEY, reason: 'untrue' });
+    expect([r.status, r.body]).toEqual([201, {}]);
+    expect(await rowsOf(a)).toHaveLength(0);
+  });
+
+  test('an ordinary key after a withdrawal is still stored', async () => {
+    const a = await makeUser();
+    await grant(a);
+    const m = await setMoment(a);
+    await withdrawConsent(a.userId, HEALTH_CONSENT_PURPOSE);
+    const r = await report(a, m, { sentenceKey: 'rcpt.head.down', reason: 'untrue' });
+    expect([r.status, r.body]).toEqual([201, {}]);
+    expect((await rowsOf(a)).map((x) => x.sentenceKey)).toEqual(['rcpt.head.down']);
+  });
+
+  test('the controller reads the erasure\'s own list, not a copy', () => {
+    const erasure = require('../app/services/privacy/sentenceReportErasure');
+    expect(erasure.HEALTH_TELLING_KEYS).toBe(SentenceReport.HEALTH_TELLING_KEYS);
+    expect(require('fs').readFileSync(require('path').join(__dirname, '../app/controllers/sentenceReportController.js'), 'utf8')).toContain("require('../services/privacy/sentenceReportErasure')");
+  });
 });

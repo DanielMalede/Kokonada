@@ -59,6 +59,8 @@ export const START_HEARD_MS = 8_000;
 
 /** RA-A6: App Remote calls can hang. A pause, a resume or a read with no answer after this long counts as failed. */
 const ANSWER_MS = 5_000;
+/** MB-498: how long a stop waits for the link to open again before its second pause (App Remote's own limit is 20 s). */
+const STOP_LINK_MS = 8_000;
 
 /** MB-661: Spotify plays a playlist on without the link; the link is opened again this long after it went, then this often. */
 export const RELINK_MS = 3_000;
@@ -67,7 +69,10 @@ export const RELINK_AGAIN_MS = 15_000;
 export type SpotifyPlayerOptions = {
   /** Whether a set may be played as its playlist (flags.ts setAsPlaylist); read at each play. */
   asPlaylist?: () => boolean;
-  /** One line per change of place, mode or play state, with no URI and no title (development builds, the lab). */
+  /**
+   * One line per change of place, mode or play state, per step of a start (MB-497) and of a stop (MB-498): no title and no whole URI,
+   * only its kind and the first four characters of its id. Development builds and the lab only (productionServices.ts).
+   */
   trace?: (line: string) => void;
 };
 
@@ -132,7 +137,9 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     running = true;
     try {
       while (queue.length) {
-        const [next, fx] = step(state, queue.shift()!, START_HEARD_MS);
+        const now = queue.shift()!;
+        const [next, fx] = step(state, now, START_HEARD_MS);
+        traceStart(state, now, next);
         tell(state, next);
         state = next;
         fx.forEach(run);
@@ -148,6 +155,37 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   const tell = (was: MachineState, is: MachineState) => {
     if (!opts.trace || (was.index === is.index && was.playing === is.playing && was.context === is.context && was.alone === is.alone)) return;
     opts.trace(`player mode=${is.context && !is.alone ? 'playlist' : 'single'} index=${is.index} count=${is.uris.length} playing=${is.playing}`);
+  };
+
+  /** MB-497: what one start asked, what Spotify said first, and what the wait decided; MB-498: how a stop's pause went. */
+  let sentAt = 0;
+  let firstTold = 0;
+  const brief = (uri: string) => { const [, kind = '?', id = ''] = uri.split(':'); return `${kind}:${id.slice(0, 4)}`; };
+  const traceStart = (was: MachineState, e: MachineEvent, is: MachineState) => {
+    if (!opts.trace) return;
+    const a = was.start;
+    const b = is.start;
+    const track = (uri: string | null) => (!uri ? 'none' : uri === a?.uri ? 'asked' : was.uris.includes(uri) ? 'set' : 'other');
+    if (a && a.phase !== 'linking') {
+      const said = `index=${a.i} ms=${Date.now() - sentAt}`;
+      if (e.type === 'report' && firstTold !== a.id) { firstTold = a.id; opts.trace(`start first ${said} track=${track(e.st.trackUri)} paused=${e.st.isPaused}`); }
+      if (e.type === 'answer' && e.startId === a.id) opts.trace(`start answer ${said} ok=${e.ok} code=${e.ok ? '' : codeOf(e.error)}`);
+      if (e.type === 'timeout' && b?.phase === 'reading' && a.phase === 'sent') opts.trace(`start wait over ${said}`);
+      if (e.type === 'read' && e.startId === a.id) opts.trace(`start read ${said} track=${e.st ? track(e.st.trackUri) : 'no answer'} paused=${e.st?.isPaused ?? '?'}`);
+    }
+    if (a && b?.id !== a.id) {
+      const itself = e.type === 'report' || e.type === 'read' || e.type === 'answer' || e.type === 'linked';
+      const how = !itself ? 'left' : !b && is.playing ? 'heard' : b && a.byIndex && !b.byIndex && b.i === a.i ? 'again by uri' : 'failed';
+      opts.trace(`start ${how} index=${a.i}${e.type === 'linked' ? ' no link' : ''}`);
+    }
+    if (b && b.phase === 'sent' && (a?.id !== b.id || a.phase === 'linking')) {
+      sentAt = Date.now();
+      opts.trace(`start sent index=${b.i} by=${b.byIndex ? 'place' : 'uri'} ${brief(b.uri)}`);
+    }
+    if ((e.type === 'answer' || e.type === 'linked') && e.ref !== undefined) {
+      const op = was.ops[e.ref];
+      if (op?.kind === 'stop') opts.trace(`stop ${e.type === 'linked' ? 'link' : op.again ? 'pause again' : 'pause'} ok=${e.ok} code=${e.type === 'answer' && !e.ok ? codeOf(e.error) : ''}`);
+    }
   };
 
   /** The phone's own signals are read only while a set is on (docs/contracts/native.md N-12). */
@@ -169,6 +207,11 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   const run = (f: Effect) => {
     switch (f.kind) {
       case 'link':
+        if (f.ref !== undefined && state.ops[f.ref]?.kind === 'stop') {
+          const ref = f.ref;
+          void within(link(), STOP_LINK_MS, () => 'failed' as const).then((r) => dispatch({ type: 'linked', ref, ok: r === 'connected' }));
+          break;
+        }
         void link().then((r) => {
           if (r === 'connected') askOnDemand();
           dispatch({ type: 'linked', startId: f.startId, ref: f.ref, ok: r === 'connected' });

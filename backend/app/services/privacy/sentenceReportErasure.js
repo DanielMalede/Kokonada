@@ -16,4 +16,8 @@ async function eraseHealthReports({ userId, before = null }) {
   return { deleted: r.deletedCount };
 }
 
-module.exports = { eraseHealthReports };
+// The one list of the keys that tell of the heart rate or the strap: the erasure deletes them at a withdrawal and the report door (H-13)
+// refuses to keep them without a current grant (BE-903). Read from the model, never copied.
+const HEALTH_TELLING_KEYS = SentenceReport.HEALTH_TELLING_KEYS;
+
+module.exports = { eraseHealthReports, HEALTH_TELLING_KEYS };

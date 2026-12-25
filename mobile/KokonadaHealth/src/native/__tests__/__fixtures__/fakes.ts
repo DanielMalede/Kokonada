@@ -104,8 +104,13 @@ export function fakeOutbox(broken = new Broken()) {
       return broken.guard(at >= 0);
     }),
     deletionConfirmed: jest.fn((accountId: string, id: string) => broken.guard(s.confirmed.includes(`${accountId} ${id}`))),
-    // RA-17: the reports kept while no React instance could hear the event; each is handed over once.
-    takeUnreadable: jest.fn(() => { const out = s.unreadable; s.unreadable = []; return broken.guard(out); }),
+    // RA-17, MB-432: the signed-in account's kept reports, each handed over once; another account's stay.
+    takeUnreadable: jest.fn(() => {
+      const mine = (id: string) => s.signedIn !== null && (id === s.signedIn || id === '*');
+      const out = s.unreadable.filter(mine);
+      s.unreadable = s.unreadable.filter((id) => !mine(id));
+      return broken.guard(out);
+    }),
   };
   return { mod, s, broken };
 }

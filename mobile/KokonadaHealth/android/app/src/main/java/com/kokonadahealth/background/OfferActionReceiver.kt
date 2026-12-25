@@ -54,7 +54,7 @@ class OfferActionReceiver : BroadcastReceiver() {
         val outcome = OfferHttp.answerOutcome(r.status, r.body)
         val held = if (outcome.result == "ok") OfferOutcome.held(r.body, accept) else accept
         val now = SetState.notif
-        val next = OfferOutcome.afterAnswer(now, offerId, r.status, held, outcome.appliesFrom)
+        val next = OfferOutcome.afterAnswer(now, offerId, r.status, held, outcome.namesTrack)
         if (next != now) {
           SetState.notif = next
           SetService.command(context, SetService.ACTION_REFRESH)

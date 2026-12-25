@@ -28,7 +28,10 @@ sealed class QueueRead {
  *
  * RA-17: [onUnreadable] is a live event, and the first reader of an unreadable file is often WorkManager's
  * cold-start worker, with no React instance to hear it. So every report is also kept (encrypted, under [dir],
- * so never backed up) until JS takes it with [takeUnreadable]; a report is cleared only by that take.
+ * so never backed up) until JS takes it with [takeUnreadable].
+ *
+ * MB-432: a report is told and handed over only while its own account is the signed-in one ([signedIn]); any other waits
+ * for that account's next sign-in, or goes with [forgetAccount].
  */
 class OutboxStore(
   private val dir: File,
@@ -104,11 +107,18 @@ class OutboxStore(
     return (0 until arr.length()).map { arr.getString(it) }.toSet()
   }
 
-  /** Keeps the report for JS (RA-17), then tells the live listener. A store that cannot keep it still tells it. */
+  /** Keeps the report for JS (RA-17), then tells the live listener if it is the signed-in account's. A store that cannot keep it still tells it. */
   private fun report(accountId: String) {
-    runCatching { write(reportsFile, REPORTS_AAD, JSONArray((pendingReports() + accountId).sorted()).toString()) }
-    onUnreadable(accountId)
+    runCatching { keepReports(pendingReports() + accountId) }
+    if (accountId in reportsFor(signedIn())) onUnreadable(accountId)
   }
+
+  private fun keepReports(all: Set<String>) {
+    if (all.isEmpty()) reportsFile.delete() else write(reportsFile, REPORTS_AAD, JSONArray(all.sorted()).toString())
+  }
+
+  /** What a session may hear of: its own account, and the index, read as that account's queue. Signed out: nothing. */
+  private fun reportsFor(signedIn: String?): Set<String> = if (signedIn == null) emptySet() else setOf(signedIn, INDEX_UNREADABLE)
 
   private fun pendingReports(): Set<String> = when (val r = open(reportsFile, REPORTS_AAD)) {
     Raw.Absent -> emptySet()
@@ -119,13 +129,14 @@ class OutboxStore(
   }
 
   /**
-   * RA-17: the unreadable reports (an account id, or [INDEX_UNREADABLE]) not yet handed to JS, each exactly once:
-   * they are cleared here, by this take, and by nothing else.
+   * RA-17, MB-432: the signed-in account's unreadable reports (its id, or [INDEX_UNREADABLE]) not yet handed to JS, each
+   * exactly once: they are cleared here. Another account's stay, and signed out there is nothing to take.
    */
   fun takeUnreadable(): List<String> = synchronized(lock) {
-    val pending = pendingReports().sorted()
-    if (pending.isNotEmpty()) reportsFile.delete()
-    pending
+    val pending = pendingReports()
+    val mine = pending intersect reportsFor(signedIn())
+    if (mine.isNotEmpty()) keepReports(pending - mine)
+    mine.sorted()
   }
 
   /** The account whose [keyOf] is [key], among the accounts with a queue (the worker's input carries only the key). */
@@ -228,11 +239,12 @@ class OutboxStore(
 
   /**
    * The account the app is signed in as (F1), or null when signed out. Separate from the erase token, which
-   * outlives a sign-out for the queued withdrawal (spec r19); account_delete needs both.
+   * outlives a sign-out for the queued withdrawal (spec r19); account_delete needs both. A report that waited for this
+   * account is told now (MB-432): JS looked for reports before it was named.
    */
   fun setSignedIn(accountId: String?) = synchronized(lock) {
     if (accountId == null) signedInFile.delete() else write(signedInFile, "signed-in", JSONObject().put("accountId", accountId).toString())
-    Unit
+    (pendingReports() intersect reportsFor(accountId)).sorted().forEach(onUnreadable)
   }
 
   fun signedIn(): String? = synchronized(lock) {
@@ -240,7 +252,8 @@ class OutboxStore(
   }
 
   /**
-   * F6: forget an account on this phone: its erase token, the note of its confirmed deletion and, if it is the signed-in one, the marker. Refused
+   * F6: forget an account on this phone: its erase token, the note of its confirmed deletion, its unreadable reports (MB-432)
+   * and, if it is the signed-in one, the marker. Refused
    * (false, nothing deleted) while anything of the account is still queued: a queued withdrawal keeps its token
    * (spec r19).
    */
@@ -248,6 +261,8 @@ class OutboxStore(
     if (queue(accountId) != QueueRead.Items(emptyList())) return false
     tFile(accountId).delete()
     dFile(accountId).delete()
+    val pending = pendingReports()
+    if (accountId in pending) keepReports(pending - accountId)
     if (signedIn() == accountId) signedInFile.delete()
     true
   }

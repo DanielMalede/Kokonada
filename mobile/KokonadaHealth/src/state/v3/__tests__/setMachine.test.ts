@@ -1,4 +1,4 @@
-import { landsLater, initialSetState, setReducer, offerBlocked, type SetState, type SetEvent } from '../setMachine';
+import { landsLater, initialSetState, setReducer, offerBlocked, isStartOffer, type SetState, type SetEvent } from '../setMachine';
 import type { PlanSnapshot } from '../../../net/wire';
 
 const PLAN: PlanSnapshot = {
@@ -169,11 +169,19 @@ describe('setMachine — heart-rate offers (DEC-210)', () => {
     expect(s.trail.map((r) => r.kind)).toEqual(['offer_unanswered']);
   });
 
-  it('accepting moves the line like a press (an hr shift) and writes an hr row', () => {
-    const s = run([cand('o1', 'livelier'), { type: 'offer_shown', offerId: 'o1', isLast: false }, { type: 'offer_answered', offerId: 'o1', accept: true }], playing());
+  it('accepting moves the line like a press (an hr shift) and writes an hr row, when the server says the songs changed (BE-869)', () => {
+    const s = run([cand('o1', 'livelier'), { type: 'offer_shown', offerId: 'o1', isLast: false }, { type: 'offer_answered', offerId: 'o1', accept: true, changed: true }], playing());
     expect(s.offer).toBeNull();
     expect(s.shifts).toEqual([{ d: 1, src: 'hr', atTrack: 0 }]);
     expect(s.trail.map((r) => [r.kind, r.src])).toEqual([['offer_accepted', 'hr']]);
+  });
+
+  it.each([[false], [undefined]])('BE-869: an accept with changed %s writes its row and draws no shift: nothing is claimed of the songs', (changed) => {
+    const s = run([cand('o1', 'livelier'), { type: 'offer_shown', offerId: 'o1', isLast: false }, { type: 'offer_answered', offerId: 'o1', accept: true, changed }], playing());
+    expect(s.offer).toBeNull();
+    expect(s.shifts).toEqual([]);
+    expect(s.trail.map((r) => [r.kind, r.src])).toEqual([['offer_accepted', 'hr']]);
+    expect(isStartOffer(s, 'o1')).toBe(false); // still told apart from the start's offer
   });
 
   it('declining blocks that direction; declining "slower_rise" also blocks "softer" (spec r18)', () => {

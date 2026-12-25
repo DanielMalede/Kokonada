@@ -5,6 +5,7 @@ import { act, byTestId, press, render } from '../ui/__tests__/__fixtures__/rt';
 import { flushAll, typeInto } from '../ui/__tests__/__fixtures__/accountMount';
 import { accountHarness, FakeLocal } from '../../state/v3/__tests__/__fixtures__/accountHarness';
 import { AppProvider } from '../AppContext';
+import { GOOGLE_WORDS } from '../ui/GoogleButton';
 import { PebbleApp } from '../PebbleApp';
 import { SignInScreen } from '../../pages/P11/v3/SignInScreen';
 import { entryDraft } from '../../pages/P12/v3/entryDraft';
@@ -38,7 +39,7 @@ async function onSignIn() {
   const first = store();
   await press(r.root, t('si.terms.check', 'he'));
   expect(entryDraft.read().terms).toBe(true);
-  await press(r.root, t('si.google', 'he'));
+  await press(r.root, GOOGLE_WORDS); // the button's name is the words Google drew on it (UI-1138)
   await flushAll();
   return { h, r, store, first, end: async () => { await act(() => answer()); await flushAll(); } };
 }

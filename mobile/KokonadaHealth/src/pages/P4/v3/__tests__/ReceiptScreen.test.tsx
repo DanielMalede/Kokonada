@@ -173,10 +173,26 @@ describe('receipt', () => {
     expect(texts(r2.root)).toContain(he('rcpt.noTrail'));
   });
 
-  it('a press that changed no song: its row says so, and the line of the set has no bend for it', async () => {
+  // BE-869: the accepted offer follows the same rule as the person's own press: the claim and the bend only with `changed: true`.
+  it('an accepted offer whose row says changed: the row claims the change and the line of the set bends for it', async () => {
     const h = await harness({ granted: true });
-    const r = await open(h, moment({ trail: [{ src: 'user', kind: 'steer', d: 1, bodyState: null, at: '2026-12-17T10:05:00.000Z', atTrack: 2, changed: false }] }));
-    expect(texts(r.root)).toContain(he('trail.steer.livelier.kept'));
+    const r = await open(h, moment({ trail: [{ ...HR, changed: true }] }));
+    expect(texts(r.root)).toContain(he('trail.offer_accepted.softer'));
+    expect(texts(r.root)).toContain(he('rcpt.dashNote'));
+  });
+
+  it('an accepted offer whose row does not say changed: it says only that the offer was accepted, and the line has no bend for it', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ trail: [HR] }));
+    expect(texts(r.root)).toContain(he('trail.offer_accepted.asked'));
+    expect(texts(r.root)).not.toContain(he('trail.offer_accepted.softer'));
+    expect(texts(r.root)).not.toContain(he('rcpt.dashNote'));
+  });
+
+  it('BE-889: a press the server says nothing more of: its row claims no change, and the line of the set has no bend for it', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ trail: [{ src: 'user', kind: 'steer', d: 1, bodyState: null, at: '2026-12-17T10:05:00.000Z', atTrack: 2 }] }));
+    expect(texts(r.root)).toContain(he('trail.steer.livelier.asked'));
     expect(texts(r.root)).not.toContain(he('rcpt.dashNote'));
   });
 

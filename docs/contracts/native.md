@@ -45,7 +45,7 @@ takeReminderOff(): Promise<boolean>;                     // true once, after the
 takeLaunchTarget(): Promise<'session' | 'playing' | 'genesis' | null>;   // which screen a notification tap asked for
 // events on NativeEventEmitter('KokonadaBackground'):
 //   offerShown { offerId, surface: 'notif' | 'lock' }            (after the native layer reported H-20)
-//   offerAnswered { offerId, accept, surface, result: 'ok' | 'expired' | 'consent' | 'error', applied?: false }   (on 'ok', `accept` is the answer the server holds; `applied: false` only when the set did not take the change, S-11)
+//   offerAnswered { offerId, accept, surface, result: 'ok' | 'expired' | 'consent' | 'error', applied?: false, changed?: boolean }   (on 'ok', `accept` is the answer the server holds; `applied: false` only when the set did not take the change, S-11; `changed` (BE-869, MB-844) only when the server said whether the songs that follow are other songs, never with `applied: false`: the notification names a track, and the app draws a change, only on `true`)
 //   offersStopped { setId }                                       (the "לעצור את ההצעות" button, or a swipe on Android 14+)
 //   serviceStopped { reason: 'user' | 'system' | 'not_allowed' | 'strap_never_connected' }
 //   matchBodyRequested { }                                        (the optional match-body button; never under Kokonada lock)
@@ -159,6 +159,9 @@ Guarantees:
   nothing of the account waits and it is not the signed-in one, the worker deletes the token it used (MB-740).
 - `consent_withdraw` is sent with `purpose: 'health_biometric_processing'`; a 404 with the code `GRANT_NOT_FOUND` is done, any
   other 404 is not (MB-741).
+- **The account is gone (BE-483):** 404 with the code `ACCOUNT_GONE`, which only a validly signed erase token gets, to any request:
+  everything of the account is settled at once and nothing more is sent. An `account_delete` is `done` and confirmed (below), a
+  `consent_withdraw` is `done`, a `moment_delete` is `not_found`.
 
 **Cancel (MB-716).** The server has no way to take a deletion back (H-47 deletes at once), so `cancel` answers true only while
 the item is queued and no request of it can have reached the server. The worker claims an item and `cancel` removes it under one
@@ -167,15 +170,17 @@ lock: it is either sent or cancelled. A claimed item is `tried`; only a request 
 the queue is kept as it is, one that is gone may have been sent, so it can no longer be cancelled. False means "not known":
 the screen says so (`delpend.unknown`), and the item keeps being sent.
 
-**A confirmed deletion (MB-744).** On a 2xx to an `account_delete` the store keeps the item's `id` (`d-<key>`, encrypted) until
+**A confirmed deletion (MB-744).** On a 2xx to an `account_delete`, or a 404 `ACCOUNT_GONE` (BE-483), the store keeps the item's `id` (`d-<key>`, encrypted) until
 `forgetAccount`. JS asks `deletionConfirmed` when it opens on a waiting deletion and after `outboxSent`, and then ends as after
-any deletion. A 404 confirms nothing. H-50 answers 401 with no code to a deleted account's refresh, the same as an expired
+any deletion. Any other 404 confirms nothing. H-50 answers 401 with no code to a deleted account's refresh, the same as an expired
 sign-in, so a waiting deletion never raises "your sign-in expired".
 
 **What is "unreadable" (RA-B5, RA-B13).** `AesGcm.open` returns null only for a wrong tag or a file too short to hold one;
 any other failure (a key store that is busy or cannot give the key) is thrown, nothing is moved aside or reported, and the
 worker retries. A file that is unreadable is moved aside intact and reported, the erase token's file too. Every write is
-fsynced before the rename. The reports are read by `takeUnreadable()`; who reads it (MB-428): the account services
+fsynced before the rename. A report belongs to its account (MB-432): `takeUnreadable()` and the event carry only the id of the
+signed-in account, or `*` (the accounts index) while someone is signed in; signed out both are silent. Another account's report is
+kept until that account signs in (`setSignedIn` then sends the event) or is forgotten. The reports are read by `takeUnreadable()`; who reads it (MB-428): the account services
 (`src/app/accountServices.ts`, `outbox.onUnreadable`), when a store attaches and after each `outboxUnreadable` event. The
 store then acts for the signed-in account only (MB-432): an account deletion that waits is queued again with the same
 `id` (its `Idempotency-Key`, so the queue holds it once), after asking for a new erase token when the outbox refuses it; if
@@ -194,7 +199,9 @@ JS: `src/native/secure.ts`. `setSecure(on: boolean): void` (window `FLAG_SECURE`
   plain switch: the flag goes on with the first user and off only when the last one leaves, so a sheet over a screen
   cannot clear the other's flag. The screens that call it: the moment sheet (journal words) `src/pages/P8/v3/MomentSheet.tsx:298`,
   the body screen `src/pages/P7/v3/BodyScreen.tsx:181`, the vault `src/pages/P9/v3/VaultScreen.tsx:36`, the export
-  `src/pages/P9/v3/ExportSheets.tsx:23`, the consent record `src/pages/P5/v3/ConsentScreen.tsx:31`. A new screen that
+  `src/pages/P9/v3/ExportSheets.tsx:23`, the consent record `src/pages/P5/v3/ConsentScreen.tsx:31`, and the
+  sheets of a code, a password, an address and the Google link (`src/pages/P9/v3/StepUpSheets.tsx`, `GoogleLinkSheets.tsx`, MB-846).
+  A sheet is a view in the activity's own window, not a React Native `Modal`, so the window flag covers it. A new screen that
   shows the same kind of content must call it; the test `src/native/__tests__/secureScreen.test.tsx` pins the counting.
 - With Kokonada lock on: API 33+ `setRecentsScreenshotEnabled(false)`; API 26–32 `FLAG_SECURE` for the whole
   session (minSdk is 26, `android/build.gradle:4`). JS sends it through `hideRecents` (`src/app/productionServices.ts:90`).

@@ -81,10 +81,10 @@ test('no playlist rewrite follows an accepted offer, a withdrawal, or a press af
   await accept(userId, setId, -1, 'o1');
   await engine.eraseHrShifts({ userId });
   expect(schedule).not.toHaveBeenCalled();
-  expect((await S.state(userId, setId)).hasContext).toBe(false); // so the writer drops a later press's rewrite
+  expect((await S.state(userId, setId)).playlistFrozen).toBe(true); // so the writer drops a later press's rewrite (BE-877)
 });
 
-test('without its pool a withdrawal restores the built songs not yet played, and tells nobody a list it does not have', async () => {
+test('without its pool a withdrawal restores the built songs not yet played, and tells the phones their ids (BE-870)', async () => {
   const { userId, setId } = await withGrant();
   await accept(userId, setId, -1, 'o1');
   await S.drain();
@@ -93,7 +93,8 @@ test('without its pool a withdrawal restores the built songs not yet played, and
   await engine.eraseHrShifts({ userId });
   await S.drain();
   expect((await S.state(userId, setId)).order).toEqual([...Array(12).keys()]);
-  expect(phones.tails()).toHaveLength(told);
+  expect(phones.tails()).toHaveLength(told + 1);
+  expect(phones.tails().at(-1).tracks.map((t) => t.title)).toEqual(Array(11).fill(null)); // no title is held any more
 });
 
 describe('no pool outlives its set', () => {

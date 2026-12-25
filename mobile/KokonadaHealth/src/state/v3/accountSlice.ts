@@ -255,6 +255,8 @@ export function isNewPhone(s: AccountSession | null, nowMs: number): boolean {
 export function createAccountSlice(c: Ctx): AccountSlice {
   const { svc, set, get, toast, reachable, now } = c;
   const port = (): AccountPort | null => svc.account ?? null;
+  /** MB-847: the one way to the email accounts' routes; while EMAIL_ACCOUNTS is off there is none, whoever asks. */
+  const mailPort = (): AccountPort | null => (svc.emailAccounts ? port() : null);
   let resume: (() => Promise<unknown>) | null = null;
   /** RA-A15: which identity check is on; a cancel moves it, so an answer to an older one changes nothing. */
   let check = 0;
@@ -633,7 +635,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async emailSignup(email, password) {
-      const p = port();
+      const p = mailPort();
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       const r = await p.signup(email, password, lang());
@@ -644,7 +646,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async emailVerify(email, code) {
-      const p = port();
+      const p = mailPort();
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       const password = peekSignupSecret();
@@ -659,7 +661,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async emailResend(email, purpose) {
-      const p = port();
+      const p = mailPort();
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       const r = await p.resendCode(email, purpose);
@@ -670,7 +672,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async emailLogin(email, password) {
-      const p = port();
+      const p = mailPort();
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       const r = await p.login(email, password);
@@ -684,7 +686,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async resetRequest(email) {
-      const p = port();
+      const p = mailPort();
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       const r = await p.resetRequest(email);
@@ -694,7 +696,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async resetVerify(email, code) {
-      const p = port();
+      const p = mailPort();
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       unsayBack();
@@ -706,7 +708,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async resetConfirm(newPassword) {
-      const p = port();
+      const p = mailPort();
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       if (!resetToken) return { ok: false, code: 'CODE_STALE' };
@@ -1020,7 +1022,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async changePassword(current, next) {
-      const p = port();
+      const p = mailPort();
       if (!p) return 'failed';
       if (next.length < 10) return 'short';
       if (!reachable()) return 'offline';
@@ -1043,9 +1045,9 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async requestEmailChange(current, newEmail) {
-      const p = port();
-      if (!p) return 'failed';
       if (get().session?.kind === 'google') return 'google';
+      const p = mailPort();
+      if (!p) return 'failed';
       if (!reachable()) return 'offline';
       if (newEmail.trim().toLowerCase() === get().session?.email.toLowerCase()) return 'same';
       if (newPhone() && !get().stepUpToken) {
@@ -1070,7 +1072,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async linkGoogle() {
-      const p = port();
+      const p = mailPort();
       const who = get().session;
       if (!p?.linkGoogle || !canLink(who)) return 'failed';
       if (get().googleLink.busy) return 'busy';
@@ -1094,7 +1096,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async unlinkGoogle() {
-      const p = port();
+      const p = mailPort();
       const who = get().session;
       if (!p?.unlinkGoogle || !canLink(who)) return 'failed';
       if (get().googleLink.busy) return 'busy';
@@ -1118,7 +1120,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async confirmEmailChange(code) {
-      const p = port();
+      const p = mailPort();
       if (!p) return 'failed';
       if (!reachable()) return 'offline';
       const r = await p.confirmEmailChange(code).catch(threw);

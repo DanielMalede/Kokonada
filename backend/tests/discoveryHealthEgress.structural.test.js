@@ -42,7 +42,13 @@ const ALLOWED = {
   'services/geminiEngine.js':             { toDiscoveryQuery: 2 },
   // BE-231 RA-1: the one send sits in fetchSpotifyDiscovery; the session-open refresh builds the
   // heart branch's old query (the first two top genres) itself, so the heart branch needs none.
-  'sockets/biometricHandler.js':          { fetchVibeDiscovery: 1, bioDiscoveryQuery: 2 },
+  // BE-669 (RA-18): toDiscoveryQuery is the import and one call, in buildWithoutModel, the build a failing model step falls back to on the
+  // EMOTION trigger. What goes in is the mood's own parameters, buildMoodParams(taps, the profile's non-health words, the plan's styles,
+  // exclusions and context): no heart value and nothing health-shaped, and what comes out has the same three lists as every other query, since
+  // toDiscoveryQuery allow-lists only seed_genres, mood_keywords and playlist_queries (so exclude_styles and chosen_styles never reach Spotify).
+  // It is sent through the same emotion port as the model-built query (fetchTracks), so the one send below is still the only send, and the
+  // heart branch is still not wired to it (the pins on buildWithoutModel's caller and its input are in the describe below).
+  'sockets/biometricHandler.js':          { fetchVibeDiscovery: 1, bioDiscoveryQuery: 2, toDiscoveryQuery: 2 },
   // BE-417: after a set starts, one playlist search and one read a side for softer and livelier songs. Its words come from the
   // closed neighbour table and the set's own styles, through the same allow-list; set.tailReserve.test.js proves the requests
   // are the same with and without a heart rate, a grant and an accepted offer.
@@ -162,6 +168,8 @@ function callersOf(src, callee) {
   return out.sort();
 }
 const totalCalls = (src, callee) => calls(src, callee).length;
+// The axios.get calls of one function of spotify.js, as text (comments stripped), for the fences that read what a request carries.
+const axiosCalls = (src, decl) => calls(body(src, decl) ?? '', 'axios.get').join('\n');
 
 describe('the Spotify discovery surface is exactly the allow-list', () => {
   it('every reference to the discovery functions and the query builders under backend/app is pinned', () => {
@@ -224,8 +232,9 @@ const NEVER_SENT = /\b(?:skip|exclude\w*|signal|probe|variety)\b/;
     // SEC-BP-14 (BE-784): the variety lane's planned pass makes its requests through the functions above today; a request added
     // to it later is scanned too.
     'async function fetchVibeDiscoveryPlanned(',
+    // BE-815: the sloped set's second mood is read here; it makes its requests through the functions above today, and a request added to it later is scanned too.
+    'async function readSlope(',
   ];
-  const axiosCalls = (src, decl) => calls(body(src, decl) ?? '', 'axios.get').join('\n');
   it('the local skip, the serve window, the abort signal and the stall probe are in no axios request of the discovery functions in spotify.js', () => {
     const src = read('services/spotify.js');
     for (const decl of VIBE_FNS) {
@@ -233,7 +242,7 @@ const NEVER_SENT = /\b(?:skip|exclude\w*|signal|probe|variety)\b/;
       expect(axiosCalls(src, decl)).not.toMatch(NEVER_SENT);
     }
     // not vacuous in the other direction: the fences read the real calls (each of the request functions has one)
-    for (const decl of VIBE_FNS.filter((d) => !/fetchVibeDiscovery|getRecommendations/.test(d))) {
+    for (const decl of VIBE_FNS.filter((d) => !/fetchVibeDiscovery|getRecommendations|readSlope/.test(d))) {
       expect(axiosCalls(src, decl)).toMatch(/axios\.get\(/);
     }
   });
@@ -247,6 +256,8 @@ const NEVER_SENT = /\b(?:skip|exclude\w*|signal|probe|variety)\b/;
       // SEC-BP-14 (BE-784): a request added to the planned pass is scanned, and `variety` is a field that may never be sent
       ['async function fetchVibeDiscoveryPlanned(', 'async function fetchVibeDiscoveryPlanned(', "async function fetchVibeDiscoveryPlanned(token, query, plan) {\n  await axios.get(`${BASE_API}/search`, { params: { q: query.seed_genres.join(' '), variety: plan.step } });\n}\nasync function fetchVibeDiscoveryPlanned__real("],
       ['async function getVibePlaylistTracks(', "params:  { limit: per },", "params:  { limit: per, variety: 'close' },"],
+      // BE-815: a request added to readSlope is scanned, and `skip` (the local serve window) may never be sent from it
+      ['async function readSlope(', 'async function readSlope(', "async function readSlope(accessToken, query, plan, slope, opts) {\n  await axios.get(`${BASE_API}/search`, { params: { q: slope.query, skip: opts.skip } });\n}\nasync function readSlope__real("],
       // RA-206 (BE-750): the stall probe in the request itself (its params, headers or config) is caught, in each request function
       ['async function getVibePlaylistTracks(', "params:  { limit: per },", "params:  { limit: per, probe },"],
       ['async function searchVibePlaylists(', "params:  { q, type: 'playlist',", "params:  { probe, q, type: 'playlist',"],
@@ -314,10 +325,40 @@ const NEVER_SENT = /\b(?:skip|exclude\w*|signal|probe|variety)\b/;
     expect(totalCalls(handler, '_refreshDiscoveryCache')).toBe(1); // its declaration only: no caller
   });
 
+  // BE-669 (RA-18) and BE-231 RA-1: the mood-only build has exactly one caller, only on the EMOTION branch's model failure, and takes
+  // nothing health-shaped. This is the wall for the one new toDiscoveryQuery call above.
+  const moodBuildOf = (src) => { const c = stripComments(src); const i = c.indexOf('const buildWithoutModel = async () => {'); return i < 0 ? '' : c.slice(i, c.indexOf('\n    };\n', i)); };
+  it('BE-669: the mood-only build is built from taps, profile words and the plan alone, runs only when the model step failed, and is never the heart branch', () => {
+    const handler = read('sockets/biometricHandler.js');
+    const code = stripComments(handler);
+    const build = moodBuildOf(handler);
+    expect(build).not.toBe('');
+    expect(calls(build, 'toDiscoveryQuery')).toEqual(['toDiscoveryQuery(params)']);
+    expect(calls(build, 'buildMoodParams')).toHaveLength(1);
+    // its inputs: the taps, the profile and the plan; no heart-rate value, band, trigger or biometric sample
+    expect(build).not.toMatch(/\b(?:bandTargets|heartRate|hrv|bpm|biometric|samples?|vitals?|readings?)\b/i);
+    // its one caller needs the emotion trigger (useEmotion) and a model step that failed before discovery began
+    expect(calls(code, 'buildWithoutModel')).toEqual(['buildWithoutModel()']);
+    expect(code).toMatch(/useEmotion && !discoveryBegan \? await buildWithoutModel\(\)/);
+    // it sends through the emotion port's fetchTracks, never Spotify itself
+    expect(build).not.toMatch(SENDS);
+  });
+
+  it('BE-669 not vacuous: a heart value in the build, a direct send, or a caller off the emotion trigger is caught', () => {
+    const handler = read('sockets/biometricHandler.js');
+    const leaksHeart = replaceOnce(handler, 'const query = toDiscoveryQuery(params);', 'const query = toDiscoveryQuery({ ...params, seed_genres: bandTargets });');
+    expect(moodBuildOf(leaksHeart)).toMatch(/bandTargets/);
+    const sends = replaceOnce(handler, 'const query = toDiscoveryQuery(params);', 'const query = toDiscoveryQuery(params); await spotify.fetchVibeDiscovery(accessToken, query);');
+    expect(moodBuildOf(sends)).toMatch(SENDS);
+    const second = replaceOnce(handler, 'const moodBuild = useEmotion && !discoveryBegan ? await buildWithoutModel() : null;', 'const moodBuild = !discoveryBegan ? await buildWithoutModel() : null;');
+    expect(stripComments(second)).not.toMatch(/useEmotion && !discoveryBegan \? await buildWithoutModel\(\)/);
+  });
+
   it('not vacuous: each check fails on a mutated copy of the real file', () => {
     const handler0 = read('sockets/biometricHandler.js');
     const spotify = read('services/spotify.js');
-    expect(spotifyTargets(inject(spotify, '          seed_genres:', '          target_tempo: 1,\n'))).toEqual(['target_tempo']);
+    // the anchor is a request that exists today (the genre search's own params): a target key added there is found by the same fence
+    expect(spotifyTargets(replaceOnce(spotify, "{ q, type: 'track', limit: pageLimit, offset } :", "{ q, type: 'track', limit: pageLimit, offset, target_tempo: 1 } :"))).toEqual(['target_tempo']);
 
     const engine = read('services/geminiEngine.js');
     expect(engineFetchCalls(replaceOnce(engine, 'tracks: await fetchTracks(params, query)', 'tracks: await fetchTracks(params)')))

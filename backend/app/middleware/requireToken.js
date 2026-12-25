@@ -6,6 +6,8 @@
 // user; 403 { code: 'WRONG_TOKEN_TYPE' } for a valid token of a type this route does not accept. Any other
 // failure (a database error) goes to next(err) and becomes a 5xx, never a 401 (RA-1).
 // On success: req.user (without its token blobs) and req.auth = { typ, jti, exp, claims }.
+// BE-483: only an `erase` token learns that its account is gone, 404 { code: 'ACCOUNT_GONE' }: the phone's outbox then has nothing
+// left to send. Its signature is checked first, so nobody who does not hold a token of the account learns whether it exists.
 // Track 6: access, offer and stepup tokens must carry the account's current epoch (401 SESSION_REVOKED).
 
 const { verifyTyped, TypedTokenError, TOKEN_TYPS } = require('../services/auth/typedTokens');
@@ -45,7 +47,9 @@ function requireToken(...typs) {
       }
       const { typ, claims } = found;
 
-      if (claims.jti && (await isRevoked(claims.jti))) return deny(res, 401, 'UNAUTHENTICATED');
+      // The deletion revokes the erase token it came with (H-47), and its retry carries that one: it is still told the account is gone.
+      const revoked = Boolean(claims.jti) && (await isRevoked(claims.jti));
+      if (revoked && typ !== 'erase') return deny(res, 401, 'UNAUTHENTICATED');
 
       const userId = claims.userId ?? claims.uid;
       if (!userId) return deny(res, 401, 'UNAUTHENTICATED');
@@ -56,7 +60,8 @@ function requireToken(...typs) {
         if (err && err.name === 'CastError') return deny(res, 401, 'UNAUTHENTICATED');
         throw err;
       }
-      if (!user || user.deletedAt) return deny(res, 401, 'UNAUTHENTICATED');
+      if (!user && typ === 'erase') return deny(res, 404, 'ACCOUNT_GONE');
+      if (!user || user.deletedAt || revoked) return deny(res, 401, 'UNAUTHENTICATED');
       if (EPOCH_BOUND.has(typ) && !epochHolds(claims, user)) return deny(res, 401, 'SESSION_REVOKED');
       // BE-845: a plain sign-out (H-53) moves no epoch; an offer token dies with the phone it names (`did`).
       if (typ === 'offer' && (await require('../services/auth/devices').phoneSignedOut(userId, claims.did))) {

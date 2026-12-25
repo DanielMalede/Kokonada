@@ -218,7 +218,7 @@ export const SHOW: Record<string, Def> = {
   'sheet-polchg': over('session', { kind: 'polchg' }),
   'sheet-upnext': playing((w) => w.patch({ sheet: { kind: 'upnext' } })),
   'sheet-trackfull': playing((w) => w.patch({ sheet: { kind: 'trackfull' } })),
-  'sheet-aireport': { show: async (w, look) => { await receipt(false).show(w, look); w.patch({ sheet: { kind: 'aireport', sentence: look.lang === 'he' ? 'הסט מתחיל במקום שסימנת ונשאר קרוב אליו.' : 'The set starts where you marked and stays near it.' } }); } },
+  'sheet-aireport': { show: async (w, look) => { await receipt(false).show(w, look); w.patch({ sheet: { kind: 'aireport', momentId: w.s().set.momentId ?? '', sentenceKey: 'rcpt.head.stay', sentence: look.lang === 'he' ? 'הסט מתחיל במקום שסימנת ונשאר קרוב אליו.' : 'The set starts where you marked and stays near it.' } }); } },
   'sheet-spotify': over('connect', { kind: 'spotify' }, NO_SPOTIFY),
   'sheet-spotify-waiting': { world: NO_SPOTIFY, show: async (w) => { w.device.holdSpotify = true; w.s().go('connect'); await w.settle(); w.s().spotifyOpen(); void w.s().spotifyGo(); await w.settle(); } },
   'sheet-nopremium': over('connect', { kind: 'nopremium' }, NO_SPOTIFY),

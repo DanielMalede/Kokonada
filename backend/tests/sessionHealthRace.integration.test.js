@@ -35,6 +35,7 @@ jest.mock('../app/config/redis', () => {
     async del(...ks) { fake.dels.push(...ks.flat()); return ks.flat().reduce((n, k) => n + ((strings.delete(k) | zsets.delete(k)) ? 1 : 0), 0); },
     async scan(_c, _m, pattern) { const re = glob(pattern); return ['0', keys().filter((k) => re.test(k))]; },
     async zadd(k, ...rest) { if (!zsets.has(k)) zsets.set(k, new Map()); for (let i = 0; i < rest.length; i += 2) zsets.get(k).set(rest[i + 1], Number(rest[i])); return rest.length / 2; }, // real ZADD: score and member pairs (BE-899 writes one per key)
+    async renamenx(from, to) { if (zsets.has(to)) return 0; zsets.set(to, zsets.get(from)); zsets.delete(from); return 1; }, // BE-910
     async zremrangebyscore(k, _min, max) {
       const z = zsets.get(k); if (!z) return 0;
       let n = 0; for (const [m, s] of z) if (s <= Number(max)) { z.delete(m); n += 1; }

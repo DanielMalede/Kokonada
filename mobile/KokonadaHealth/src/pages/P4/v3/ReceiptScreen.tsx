@@ -181,8 +181,8 @@ function Going({ d }: { d: MomentDetail }) {
   const soft = d.trail.some((r) => r.kind === 'start_offer_accepted');
   const total = d.tracks?.length || 5;
   const shifts: Shift[] = d.trail
-    // A press that changed no song bends nothing (H-06 `changed`).
-    .filter((r) => (r.kind === 'steer' || r.kind === 'offer_accepted') && r.d !== null && r.changed !== false)
+    // A press bends the line only when the server says it changed the songs (H-06 `changed`: true; absent claims nothing, for a press and an accepted offer alike; BE-889, BE-869).
+    .filter((r) => (r.kind === 'steer' || r.kind === 'offer_accepted') && r.changed === true && r.d !== null)
     .map((r) => ({ d: r.d as -1 | 1, t: Math.max(0.05, Math.min(0.95, r.atTrack / total)) }));
   return (
     <>

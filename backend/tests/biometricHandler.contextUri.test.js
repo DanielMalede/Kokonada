@@ -253,6 +253,22 @@ describe('D-1 contextUri attach', () => {
     expect(ready[1].tracks).toHaveLength(2);
   });
 
+  // BE-882: the rewrite after a press and the build's write go to one playlist; the last one sent must land last.
+  it('writes only after the write in flight to the same account\'s playlist is over', async () => {
+    sessionPlaylist.writeSessionPlaylist.mockResolvedValue({ playlistId: 'abc', contextUri: 'spotify:playlist:abc' });
+    let letGo;
+    const inFlight = require('../app/services/set/tailPlaylist').inTurn('user-123', () => new Promise((r) => { letGo = r; }));
+    const socket = makeSocket();
+    const done = generateAndEmitPlaylist(socket, 'biometric', makeState());
+    for (let i = 0; !orchestrator.generateV2.mock.calls.length && i < 200; i += 1) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sessionPlaylist.writeSessionPlaylist).not.toHaveBeenCalled();
+    letGo();
+    await Promise.all([inFlight, done]);
+    expect(sessionPlaylist.writeSessionPlaylist).toHaveBeenCalledTimes(1);
+    expect(socket.emit.mock.calls.find((c) => c[0] === 'playlist_ready')[1].contextUri).toBe('spotify:playlist:abc');
+  });
+
   it('fails OPEN to track playback on a 403: playlist_ready STILL emits, WITHOUT a contextUri', async () => {
     const err403 = Object.assign(new Error('403'), { statusCode: 403, op: 'PUT /playlists/.../tracks' });
     sessionPlaylist.writeSessionPlaylist.mockRejectedValue(err403);

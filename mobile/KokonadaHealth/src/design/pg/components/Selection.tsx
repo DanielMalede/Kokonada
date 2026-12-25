@@ -18,6 +18,9 @@ import { BORDER_DP, HIT_DP, OFF_OPACITY, PILL, RING_DP, VISUAL_PAD_Y, WEIGHT_MED
 const CHECK = '\u2713';
 const NO = '\u2298';
 
+/** A chip that cannot be chosen (:1232); the other controls that are off keep the shared 0.45. */
+const CHIP_OFF_OPACITY = 0.4;
+
 type Kind = 'chip' | 'segment';
 type ThemeTokens = PGEnv['t'];
 
@@ -60,7 +63,7 @@ export function Chip({ label, selected, onPress, testID = 'chip', multi = false,
   const several = multi || exclude;
   const mark = exclude ? NO : multi && selected ? CHECK : null;
   return (
-    <Pressable48 testID={testID} onPress={onPress} disabled={disabled} accessibilityLabel={accessibilityLabel ?? label} accessibilityRole={several ? 'checkbox' : 'button'} accessibilityState={several ? { checked: selected } : { selected }} style={style} visualStyle={[styles.chip, ringOf(look), disabled ? styles.off : null]}>
+    <Pressable48 testID={testID} onPress={onPress} disabled={disabled} accessibilityLabel={accessibilityLabel ?? label} accessibilityRole={several ? 'checkbox' : 'button'} accessibilityState={several ? { checked: selected } : { selected }} style={style} visualStyle={[styles.chip, ringOf(look), disabled ? styles.chipOff : null]}>
       <ChosenFill testID={`${testID}.fill`} on={selected} color={chosenFill(t, 'chip')} radius={PILL} borderWidth={look.borderWidth} />
       <View style={styles.chipRow}>
         {mark ? <PGText testID={`${testID}.check`} step="label" weight={look.fontWeight} importantForAccessibility="no" accessibilityElementsHidden style={exclude && !selected ? styles.faint : null}>{mark}</PGText> : null}
@@ -189,6 +192,7 @@ const styles = StyleSheet.create({
   steerSub: { lineHeight: STEER_SUB_SP * STEER_LINE, opacity: STEER_SUB_OPACITY },
   centred: { textAlign: 'center', flexShrink: 1 },
   off: { opacity: OFF_OPACITY },
+  chipOff: { opacity: CHIP_OFF_OPACITY },
   faint: { opacity: 0.5 },
   bar: { flexDirection: 'row', alignItems: 'center', minHeight: HIT_DP },
   line: { position: 'absolute', height: LINE_DP, borderRadius: LINE_DP },

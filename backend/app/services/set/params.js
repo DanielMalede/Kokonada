@@ -77,6 +77,10 @@ const P = Object.freeze({
   // (socket.md: RATE_LIMITED; placeholder, not in parameters.md yet)
   SOCKET_RATE: Object.freeze({ burst: 20, perSec: 5 }),
   USER_RATE: Object.freeze({ burst: 40, perSec: 10 }),
+  // P-46 (BE-624) · builds that may search Spotify, one budget per account over its sockets, counted when a build comes to its
+  // search (a set_start, a request_playlist, one that waited); `burst` at once, then one a minute. PROPOSED. The phone asks again
+  // by itself 15 s and 45 s after a refusal (GEN_BUSY_RETRY_MS), so one refused build is taken within that minute.
+  SEARCH_BUILD_RATE: Object.freeze({ burst: 10, perSec: 1 / 60 }),
   // BE-781 (SEC-BP-6) · biometric_push's bucket, per socket and per user, kept apart from the set doors' (one user's heart-rate
   // stream must not spend that user's set_start budget). A strap sends about one reading a second and Health Connect far
   // fewer; 5 a second sustained with a burst of 30 per socket (10 and 60 per user, two sockets) is several times that.

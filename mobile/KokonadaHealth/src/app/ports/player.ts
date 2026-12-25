@@ -41,6 +41,7 @@ export interface PlayerPort {
   resume(): Promise<void>;
   next(): Promise<void>;
   previous(): Promise<void>;
+  /** Ends the set. Rejects when a song of it may still be playing: Spotify was asked to pause twice and did not (MB-498). */
   stop(): Promise<void>;
   subscribe(cb: (s: PlayerState, cause: BoundaryCauseOrNull) => void): () => void;
   /** Tells each change of `PlayerSound` (it starts at 'ok'). Absent: the player cannot tell. */

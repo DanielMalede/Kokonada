@@ -176,11 +176,17 @@ describe('the killed-in-the-background bar is longer than the server bar: it pus
     expect(normal).toBeGreaterThanOrEqual(0);
     expect(big).toBeGreaterThan(normal);
   });
-  it('a taller bar moves the start down by its extra, and at 200% the transport is still reachable above the pinned stack', () => {
+  it('a taller bar moves the start down by its extra; at 200% "up next" goes to the list, so the transport still fits over the steering', () => {
     const extra = bannerExtraOf({ chars: SAID, width: 384, fontScale: 2, top: 46 });
     const l = playingLayout(base({ bannerUp: true, bannerExtra: extra, fontScale: 2 }));
     expect(l.start).toBe(UNDER_BANNER + extra);
-    expect(l.viewport).toBeGreaterThanOrEqual(TRANSPORT);
-    expect(l.footer).toBe(playingLayout(base({ bannerUp: true, fontScale: 2 })).footer);
+    const short = playingLayout(base({ bannerUp: true, fontScale: 2 }));
+    expect([short.compact, l.compact]).toEqual([false, true]);
+    expect(l.viewport - l.start).toBeGreaterThanOrEqual(TRANSPORT);
+    // What leaves the pinned stack is "up next" with its gap (8 at large text), never the steering or the why row.
+    expect(short.footer - l.footer).toBeCloseTo(l.heights.upNext + 8, 5);
+    expect(l.stack).toBeCloseTo(l.heights.steer + 8 + l.heights.why, 5);
+    expect(l.bottoms.why).toBe(STACK_BOTTOM);
+    expect(l.bottoms.steer).toBeCloseTo(STACK_BOTTOM + l.heights.why + 8, 5);
   });
 });

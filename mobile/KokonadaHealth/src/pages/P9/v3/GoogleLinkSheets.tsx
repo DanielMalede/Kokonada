@@ -7,6 +7,7 @@ import { useActions, useApp, useT } from '../../../app/AppContext';
 import { Dialog } from '../../../app/ui/forms';
 import { GoogleButton } from '../../../app/ui/GoogleButton';
 import { EqualPair, Note, Sheet, SheetHead, Txt } from '../../../app/ui/primitives';
+import { useSecureScreen } from '../../../native/secureScreen';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { GoogleLinkErr } from '../../../state/v3/accountSlice';
 
@@ -18,6 +19,7 @@ const SAID: Record<GoogleLinkErr, StrKey> = {
 const ltr = (s: string) => `\u2066${s}\u2069`;
 
 export function GLinkSheet() {
+  useSecureScreen();
   const tr = useT();
   const a = useActions();
   const { busy, err, email } = useApp(useShallow((s) => ({ busy: s.googleLink.busy, err: s.googleLink.err, email: s.session?.email ?? '' })));
@@ -26,7 +28,7 @@ export function GLinkSheet() {
   return (
     <Sheet onClose={leave} testID="glinkacct-sheet">
       <SheetHead title={tr('glink.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
-      {err ? <Note testID="glink-error">{tr(SAID[err])}</Note> : null}
+      {err ? <Note alert testID="glink-error">{tr(SAID[err])}</Note> : null}
       <Txt v="label" tone={2} line={1.55} testID="glink-body">{tr('glink.body', { email: ltr(email) })}</Txt>
       <GoogleButton testID="glink-go" hint={tr('glink.title')} busy={busy} onPress={() => { void a.linkGoogle(); }} />
       {busy ? <Txt v="caption" tone={2} live style={{ textAlign: 'center' }} testID="glink-busy">{tr('glink.busy')}</Txt> : null}
@@ -36,6 +38,7 @@ export function GLinkSheet() {
 }
 
 export function GUnlinkDialog() {
+  useSecureScreen();
   const tr = useT();
   const a = useActions();
   const busy = useApp((s) => s.googleLink.busy);

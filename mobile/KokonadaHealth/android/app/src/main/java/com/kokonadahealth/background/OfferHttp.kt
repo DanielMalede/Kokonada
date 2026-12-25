@@ -5,7 +5,13 @@ import java.net.URLEncoder
 import org.json.JSONObject
 
 /** `applied` is false only when the server says the set did not take the accepted change (S-11): no track is named then. */
-data class AnswerOutcome(val result: String, val appliesFrom: String?, val applied: Boolean = true)
+/**
+ * `changed` (BE-869): whether the songs that follow an accepted change are other songs; null when the server did not say (an older server,
+ * a declined offer, a change the set did not take). The notification names a track only on true: `namesTrack`.
+ */
+data class AnswerOutcome(val result: String, val appliesFrom: String?, val applied: Boolean = true, val changed: Boolean? = null) {
+  val namesTrack: String? get() = if (changed == true) appliesFrom else null
+}
 
 /**
  * H-20 and H-21 from the notification (the socket may be dead, architect F5). The offer token (`typ:'offer'`,
@@ -32,7 +38,8 @@ object OfferHttp {
       val json = body?.let { runCatching { JSONObject(it) }.getOrNull() }
       val applied = json?.optBoolean("applied", true) ?: true
       val from = if (json == null || !applied || json.isNull("appliesFrom")) null else json.optString("appliesFrom")
-      AnswerOutcome("ok", from?.takeIf { it == "next" || it == "after_next" }, applied)
+      val changed = if (applied && json != null && json.has("changed") && !json.isNull("changed")) json.optBoolean("changed") else null
+      AnswerOutcome("ok", from?.takeIf { it == "next" || it == "after_next" }, applied, changed)
     }
     410 -> AnswerOutcome("expired", null)
     409 -> AnswerOutcome("consent", null)

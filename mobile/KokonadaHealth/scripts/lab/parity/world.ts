@@ -29,7 +29,7 @@ export class WalkServer extends FakeServer {
     super(opts);
     const real = this.http.request;
     this.http = {
-      request: ((method: string, path: string, body?: unknown, headers?: Record<string, string>) => {
+      request: ((method: Parameters<typeof real>[0], path: string, body?: unknown, headers?: Record<string, string>) => {
         const is = (p: string) => `${method} ${path}`.startsWith(p);
         if (this.holds.some(is)) return new Promise(() => undefined);
         if (this.fails.some(is)) return Promise.resolve({ ok: false, status: 500, code: 'INTERNAL', error: 'INTERNAL' });

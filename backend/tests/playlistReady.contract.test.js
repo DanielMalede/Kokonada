@@ -259,11 +259,22 @@ const PATHS = [
   // BE-669 (RA-18): a model failure on a mood build no longer ends in the empty library: Spotify is searched with the mood's own parameters
   // and the set is the ordinary path's (selection, ledger, receipts). The old pin below ("a fallback tier on a Spotify sink delivers an error")
   // holds only where there is no mood to build from (taps that name no point) or Spotify gives nothing.
+  // The heart trigger keeps today's path (BE-231 RA-1: the heart-rate branch sends Spotify no discovery request, so there is no mood-only
+  // search to make): the deterministic ladder, which on a Spotify sink with only YouTube rows delivers an honest error, never silence.
+  // Why the BE-314 block below could not see a set on the emotion trigger: the YouTube rows that block lets through ON PURPOSE (so the library
+  // paths run at all) give the view a genre taste ('indie'), which production's YouTube-free view never has, and the mood-only build's candidates
+  // pass the taste filter (personalizeWhitelist) only when Spotify tagged them: the fixture's untagged ones were all dropped, the build had
+  // nothing, and the ladder ran, ending in the error. The search's candidates here carry artist ids and Spotify's tags, as the real ones do.
   {
     name: 'the model fails and a mood is tapped: the set comes from Spotify by the mood\'s own parameters',
-    setup: () => { geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('LLM timeout')); },
+    setup: () => {
+      geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('LLM timeout'));
+      spotify.fetchVibeDiscovery.mockResolvedValue(LLM_DISCOVERY.map((t, i) => ({ ...t, artists: [{ id: `dart${i}`, name: t.artist }] })));
+      spotify.getArtistsGenres.mockResolvedValue({ dart0: ['indie'], dart1: ['ambient'] });
+    },
     run: async (socket, trigger) => generateAndEmitPlaylist(socket, trigger, makeState({ lastEmotionTaps: trigger === 'emotion' ? [{ x: 0.35, y: 0.25 }] : [] })),
     expectReady: (trigger) => trigger === 'emotion',
+    expectReadyWithYoutubeRows: (trigger) => trigger === 'emotion',
   },
   ...[0, 1, 2].map((tier) => ({
     name: `the deterministic fallback, tier ${tier} (no mood to build from)`,
@@ -359,9 +370,25 @@ describe('every selection run receives the Spotify-taste-free view itself (BE-31
         expect(ready(socket)).toEqual([]);
         expect(errors(socket).length).toBeGreaterThan(0);
       } else {
-        expect(ready(socket).length).toBeGreaterThan(0);
+        // RA-322: a path says itself when a trigger is owed no set here (the heart trigger of the mood-only build keeps the ladder, whose answer on
+        // a Spotify sink with YouTube rows alone is the honest error). Even then the person is never left in silence: a set or an error.
+        const owed = path.expectReadyWithYoutubeRows ? path.expectReadyWithYoutubeRows(trigger) : true;
+        if (owed) expect(ready(socket).length).toBeGreaterThan(0);
+        else expect(ready(socket).length + errors(socket).length).toBeGreaterThan(0);
       }
       expectNoFavoritesOrFamiliar(ready(socket));
     });
   }
+
+  // RA-322: the mood-only build owes the emotion trigger a set, and when Spotify's candidates fail the taste filter (untagged, with a genre taste in
+  // the view) it is the ladder's honest answer, never silence.
+  it('the mood-only build with candidates the taste filter drops ends in an answer, not in silence (emotion)', async () => {
+    geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('LLM timeout'));
+    spotify.fetchVibeDiscovery.mockResolvedValue(LLM_DISCOVERY); // no artist ids, no tags: all of them fail personalizeWhitelist
+    jest.spyOn(orchestrator, 'generateV2').mockImplementation(REAL_GENERATE_V2);
+    const socket = makeSocket();
+    await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.35, y: 0.25 }] }));
+    expect(ready(socket).length + errors(socket).length).toBeGreaterThan(0);
+    for (const profile of orchestrator.generateV2.mock.calls.map(([args]) => args.musicProfile)) expect(isSpotifyTasteFree(profile)).toBe(true);
+  });
 });
