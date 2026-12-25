@@ -17,12 +17,10 @@ const { normalizeGarminSummaries } = require('./adapter');
 const { persistMetrics } = require('./metricStore');
 const { NO_REJECTS } = require('./insertAccounted');
 const { GARMIN_SPECIAL_CATEGORY_METRICS } = require('./specialCategoryMetrics');
-const {
-  HEALTH_CONSENT_PURPOSE,
-  garminSpecialCategoryAllowed,
-  getConsentState,
-} = require('../privacy/consent');
-const { isCurrentGrant } = require('../privacy/consentState');
+// The consent reads and the version gate, never privacy/consent.js: that module runs the withdrawal, which reaches
+// the socket layer, and R4 of the music fence keeps sockets/ out of this file's import closure.
+const { garminSpecialCategoryAllowed } = require('../privacy/garminConsentGate');
+const { HEALTH_CONSENT_PURPOSE, getConsentState, isCurrentGrant } = require('../privacy/consentState');
 const { garminMayShapeMusic } = require('./garminMusicFence');
 
 // What the seam returns when the user holds no current Art. 9 grant: nothing was read past the consent
@@ -82,8 +80,9 @@ async function ingestSummaries(userId, items, { now = new Date() } = {}) {
     return fencedDrop(gated.length);
   }
 
-  // Retention (T2). Garmin hands this lane history: the webhook's backfill reaches back 182 days
-  // (garmin.js requestSixMonthBackfill), while BiometricLog and VitalSample keep 90 days by default.
+  // Retention (T2). Garmin hands this lane history: the resting-heart-rate backfill reaches back
+  // GARMIN_BACKFILL_DAYS (30; garmin.js requestRestingHrBackfill), and a late or replayed webhook can carry older
+  // days, while BiometricLog and VitalSample keep 90 days by default.
   // The part older than that used to be written, folded into MedicalProfile, and reaped on arrival;
   // the store now drops it before any write and reports how many metrics it dropped.
   // Future cap (BE-206). The webhook lane has no contract in front of it, so a summary stamped past the

@@ -25,7 +25,7 @@ jest.mock('../app/services/spotify', () => ({
   getRecommendations:       jest.fn(),
   fetchVibeDiscovery:       jest.fn(),
   getArtistsGenres:         jest.fn(),
-  artistGenresAvailable:    jest.fn(() => true),
+  artistGenresAvailable:    jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false),
   markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({ getValidToken: jest.fn(), searchRecommendations: jest.fn() }));
@@ -137,8 +137,8 @@ const NO_PLAYBACK = { ...SPOTIFY_USER, spotifyToken: null, youtubeMusicToken: { 
 
 const AI_PARAMS = { target_bpm: 118, target_energy: 0.6, target_valence: 0.5, target_acousticness: 0.2, seed_genres: [], seed_artists: [] };
 const DISCOVERY = [
-  { id: 'disc1', name: 'Discovery One', artist: 'New Artist 1', uri: 'spotify:track:disc1', isDiscovery: true },
-  { id: 'disc2', name: 'Discovery Two', artist: 'New Artist 2', uri: 'spotify:track:disc2', isDiscovery: true },
+  { id: 'disc1ZZZZZZZZZZZZZZZZZ', name: 'Discovery One', artist: 'New Artist 1', uri: 'spotify:track:disc1ZZZZZZZZZZZZZZZZZ', isDiscovery: true },
+  { id: 'disc2ZZZZZZZZZZZZZZZZZ', name: 'Discovery Two', artist: 'New Artist 2', uri: 'spotify:track:disc2ZZZZZZZZZZZZZZZZZ', isDiscovery: true },
 ];
 const TAP_A = { x: 0.5, y: 0.4 };
 const TAP_B = { x: -0.6, y: -0.3 };
@@ -234,8 +234,9 @@ async function until(cond) {
 }
 
 describe('RA-1: a same-reqId building retry after the run dropped an unadmitted note joins the run', () => {
-  it('one answer for reqId 1, and buildEmotionPlaylist runs once, with the note', async () => {
-    noGrant(); // the note shapes this run but is not kept: the run clears the held note
+  // R-24 (2026-12-17): the door no longer holds a note, so there is nothing to drop; the retry still joins.
+  it('one answer for reqId 1, and buildEmotionPlaylist runs once, with no note', async () => {
+    noGrant();
     let releaseToken;
     spotify.getValidToken.mockReturnValueOnce(new Promise((r) => { releaseToken = r; }));
     const socket = makeSocket();
@@ -245,7 +246,7 @@ describe('RA-1: a same-reqId building retry after the run dropped an unadmitted 
     socket._trigger('request_playlist', { reqId: 1 });
     const state = _debounceMap.get(socket.id);
     await until(() => spotify.getValidToken.mock.calls.length > 0);
-    expect(state.lastTextPrompt).toBe(''); // the run dropped the note it did not admit
+    expect(state.lastTextPrompt).toBe(''); // the door never held it
 
     // The client's building retry: the SAME reqId, no emotion_update (socketClient.ts).
     socket._trigger('request_playlist', { reqId: 1 });
@@ -256,7 +257,8 @@ describe('RA-1: a same-reqId building retry after the run dropped an unadmitted 
 
     expect(ready(socket).map((p) => p.reqId)).toEqual([1]);
     expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(1);
-    expect(geminiEngine.buildEmotionPlaylist.mock.calls[0][0].textPrompt).toBe('feeling tense');
+    expect(geminiEngine.buildEmotionPlaylist.mock.calls[0][0]).not.toHaveProperty('textPrompt');
+    expect(JSON.stringify(geminiEngine.buildEmotionPlaylist.mock.calls[0][0])).not.toContain('feeling tense');
   });
 
   it('a withdrawal mid-run clears the note, and the same-reqId retry still joins', async () => {
@@ -326,6 +328,7 @@ describe('RA-2: a run superseded by a live waiting run records no serve side eff
     let releaseUser;
     User.findById.mockReturnValueOnce(new Promise((r) => { releaseUser = r; }));
     geminiEngine.buildEmotionPlaylist.mockRejectedValueOnce(new Error('LLM timeout'));
+    spotify.fetchVibeDiscovery.mockResolvedValue([]); // BE-669: Spotify gives nothing, so it is the deterministic fallback's ready point
     const socket = makeSocket();
     registerBiometricHandler(socket);
 
@@ -393,9 +396,11 @@ describe('RA-4: the waiting run starts without the ending run awaiting it', () =
     let releaseUser;
     User.findById.mockReturnValueOnce(new Promise((r) => { releaseUser = r; }));
     let profileReads = 0;
+    let releaseProfile;
+    const hung = new Promise((r) => { releaseProfile = r; });
     MusicProfile.findOne.mockImplementation(() => {
       profileReads += 1;
-      return profileReads === 1 ? profileQuery(profile()) : { lean: () => new Promise(() => {}) };
+      return profileReads === 1 ? profileQuery(profile()) : { lean: () => hung };
     });
     const socket = makeSocket();
     const state = makeState({ lastEmotionTaps: [TAP_A], lastReqId: 1 });
@@ -413,19 +418,23 @@ describe('RA-4: the waiting run starts without the ending run awaiting it', () =
     for (let i = 0; i < 20 && !firstSettled; i += 1) await flush();
     expect(firstSettled).toBe(true);
     expect(state.generating).toBe(true); // the waiting run holds the lock
+
+    // The waiting run is ended here, so its 30 s wall clock does not fire inside a later suite.
+    releaseProfile(profile());
+    await settled(state);
   });
 });
 
-describe('RA-7: the Live buffer never stores the wire-only estimate fields', () => {
-  it('setBuffer\'s targets carry no confidenceWord, explainKey or healthShaped', async () => {
+// DEC-208 / R-02 (2026-12-17): the Live buffer was warmed by heart-rate runs, which are gone. No run writes it,
+// so no estimate field (or anything else) can reach it, a heart-rate run with an estimate available included.
+describe('RA-7: no run writes the Live buffer, so no estimate field can reach it', () => {
+  it('a run on the old heart trigger, with an estimate available, answers and never calls setBuffer', async () => {
     affectService.resolveAffect.mockResolvedValue(estimate('post-exertion-recovery', 0.9));
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'heart', makeState({ stableHR: 137, latestActivity: 'walking', lastReqId: 4 }));
     await flush();
 
-    expect(shadowBufferRepo.setBuffer).toHaveBeenCalledTimes(1);
-    const blob = shadowBufferRepo.setBuffer.mock.calls[0][2];
-    expect(blob.targets).toEqual(expect.any(Object));
-    for (const k of ['confidenceWord', 'explainKey', 'healthShaped']) expect(blob.targets).not.toHaveProperty(k);
+    expect(ready(socket)).toHaveLength(1);
+    expect(shadowBufferRepo.setBuffer).not.toHaveBeenCalled();
   });
 });

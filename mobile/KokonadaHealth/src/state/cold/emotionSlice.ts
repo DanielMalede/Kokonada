@@ -3,8 +3,9 @@ import { sanitizePrompt, sanitizeActivity } from '../../experience/generate/prom
 import { isRetiredActivity } from '../../experience/generate/activities';
 
 // COLD LANE — committed user intent. The only lane that survives an app restart.
-// Shape is the sealed backend contract: taps ({x,y} circumplex), activity key,
-// free-text prompt. Backend `emotion_update` reads exactly this.
+// What it persists and sends is taps ({x,y} circumplex) and the activity key. `textPrompt` is a
+// local-only field: nothing sends it (`emotion_update` is taps and activity, MB-489) and nothing
+// persists or loads it (MB-493); UI-739 deletes it with the text box.
 
 export interface Tap {
   x: number;
@@ -34,9 +35,9 @@ const emotionSlice = createSlice({
     undoTap(state) {
       if (state.taps.length > 0) state.taps.pop();
     },
-    // §5 forgiving clear: empty the taps ONLY. Deliberately NOT resetEmotion — activity and
-    // the free-text prompt are committed intent that a "clear the dots" gesture must preserve
-    // (resetEmotion wipes all three and is reserved for logout / rehydrate).
+    // §5 forgiving clear: empty the taps ONLY. Deliberately NOT resetEmotion — the activity is
+    // committed intent that a "clear the dots" gesture must preserve (resetEmotion wipes the
+    // state and is reserved for logout / rehydrate).
     clearTaps(state) {
       state.taps = [];
     },
@@ -45,12 +46,16 @@ const emotionSlice = createSlice({
       state.activity = isRetiredActivity(action.payload) ? null : action.payload;
     },
     setTextPrompt(state, action: PayloadAction<string>) {
-      // Sanitize in the reducer: state AND the persisted MMKV blob are the store's
-      // responsibility, so a 50k paste or a null byte can never bloat/poison either.
+      // Sanitize in the reducer so a 50k paste or a null byte can never bloat the state. The text is
+      // never persisted (MB-493) and never sent (MB-489); nothing in the app offers a box to type it (MB-491).
       state.textPrompt = sanitizePrompt(action.payload);
     },
-    hydrate(state, action: PayloadAction<Partial<EmotionState>>) {
-      return { ...state, ...action.payload };
+    // RA-4: a load REPLACES the state, it never merges into it: whatever the blob does not carry is the default, so
+    // the previous user's taps and activity cannot ride through a corrupt, partial or non-object blob into the next
+    // user's state (and, by the rewrite in ColdPersistence.rehydrate, into the next user's stored key).
+    // MB-493: a load never brings typed words back, whatever the payload names.
+    hydrate(_state, action: PayloadAction<Partial<EmotionState>>) {
+      return { taps: action.payload.taps ?? [], activity: action.payload.activity ?? null, textPrompt: '' };
     },
     resetEmotion() {
       return { taps: [], activity: null, textPrompt: '' };
@@ -67,7 +72,9 @@ export default emotionSlice.reducer;
 // biometric field, a privilege flag, or a prototype-pollution payload, and cannot
 // grow the tap buffer past the contract cap.
 
-const PERSIST_KEYS = ['taps', 'activity', 'textPrompt'] as const;
+// MB-493 (owner ruling 2026-12-22, round 4): typed words are never persisted. An older build wrote `textPrompt`; it is
+// dropped on load (it is not an allowlisted key) and ColdPersistence.rehydrate rewrites the stored blob without it.
+const PERSIST_KEYS = ['taps', 'activity'] as const;
 
 function sanitizeTaps(value: unknown): Tap[] {
   if (!Array.isArray(value)) return [];
@@ -83,7 +90,6 @@ export function serializeForPersist(state: EmotionState): string {
   return JSON.stringify({
     taps: state.taps,
     activity: state.activity,
-    textPrompt: state.textPrompt,
   });
 }
 
@@ -104,7 +110,6 @@ export function deserializeForPersist(raw: string): Partial<EmotionState> {
     if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
     if (key === 'taps') out.taps = sanitizeTaps(src.taps);
     else if (key === 'activity') out.activity = sanitizeActivity(src.activity);
-    else if (key === 'textPrompt') out.textPrompt = sanitizePrompt(src.textPrompt);
   }
   return out;
 }

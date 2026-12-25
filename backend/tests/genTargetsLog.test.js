@@ -29,7 +29,7 @@ jest.mock('../app/models/PlaylistSession', () => ({
 }));
 jest.mock('../app/services/spotify', () => ({
   getValidToken: jest.fn(), getRecommendations: jest.fn(), fetchVibeDiscovery: jest.fn(),
-  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true), markDiscoveryUnavailable: jest.fn(),
+  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false), markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({ getValidToken: jest.fn(), searchRecommendations: jest.fn() }));
 jest.mock('../app/services/playlistMixer', () => ({
@@ -79,7 +79,7 @@ const MusicProfile   = require('../app/models/MusicProfile');
 const BiometricLog   = require('../app/models/BiometricLog');
 const MedicalProfile = require('../app/models/MedicalProfile');
 const spotify        = require('../app/services/spotify');
-const { generateAndEmitPlaylist, formatGenTargetsLog } = require('../app/sockets/biometricHandler');
+const { generateAndEmitPlaylist, formatGenTargetsLog, _resetDebounceState } = require('../app/sockets/biometricHandler');
 
 const HANDLER_SRC = fs.readFileSync(path.join(__dirname, '..', 'app', 'sockets', 'biometricHandler.js'), 'utf8');
 
@@ -123,13 +123,15 @@ async function heartRun() {
 // The ruled shape, whole: tag, reqId, a count, the coarse band. Nothing else may appear.
 const RULED_SHAPE = /^\[gen\.targets\] reqId=req-zk taps=\d+ tempoBand=(resting|active|peak|null|undefined)$/;
 
+// BE-624: one account may build ten sets, then one a minute; every case here builds for the same account, so each starts with a full budget.
 beforeEach(() => {
   jest.clearAllMocks();
+  _resetDebounceState();
   axios.post.mockResolvedValue({ status: 200, data: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(PARAMS) } }] } });
   for (const l of ['warn', 'info', 'error', 'log']) jest.spyOn(console, l).mockImplementation(() => {});
   User.findById.mockResolvedValue(USER);
   MusicProfile.findOne.mockReturnValue(profileQuery({
-    userId: 'user-zk', library: [{ id: 'fam1', provider: 'spotify', name: 'F', artist: 'A', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1' }],
+    userId: 'user-zk', library: [{ id: 'fam1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'F', artist: 'A', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1ZZZZZZZZZZZZZZZZZZ' }],
     lastAnalyzed: new Date('2026-07-01'), topGenres: ['pop'], genreSet: ['pop'], knownArtistIds: [],
   }));
   MedicalProfile.findOne.mockResolvedValue(null);

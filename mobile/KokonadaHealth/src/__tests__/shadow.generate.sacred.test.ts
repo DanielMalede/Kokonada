@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // SACRED CONTRACT REGRESSION (T9) — the emotion→socket payload is byte-for-byte.
 // The §5/§6 redesign adds local-only undo/clear + a reactive accent + Genesis, and
-// must NOT perturb the wire: emotion_update = {taps,textPrompt,activity} (≤3 taps),
+// must NOT perturb the wire: emotion_update = {taps,activity} (≤3 taps),
 // request_playlist = {reqId}, emitted ONLY at connect and immediately before a
 // request — never per tap/undo/clear. This test drives the REAL store + reducers +
 // KokonadaSocket through the full undo/clear/re-tap dance and pins the payload.
@@ -33,7 +33,7 @@ function build(store: ReturnType<typeof makeStore>) {
     getAccessToken: () => 'a', refreshToken: async () => 'b',
     getEmotionIntent: () => {
       const e = store.getState().emotion;
-      return { taps: e.taps, textPrompt: e.textPrompt, activity: e.activity };
+      return { taps: e.taps, activity: e.activity };
     },
     onPlaylist: jest.fn(), onLoggedOut: jest.fn(),
   });
@@ -41,7 +41,7 @@ function build(store: ReturnType<typeof makeStore>) {
 }
 
 describe('SACRED — undo/clear/re-tap never perturb the emotion→socket payload', () => {
-  it('after addTap×3 → undoTap → clearTaps → addTap the payload is EXACTLY {taps,textPrompt,activity}, ≤3 taps', () => {
+  it('after addTap×3 → undoTap → clearTaps → addTap the payload is EXACTLY {taps,activity}, ≤3 taps', () => {
     const store = makeStore();
     const { client, created } = build(store);
     client.connect();
@@ -72,7 +72,7 @@ describe('SACRED — undo/clear/re-tap never perturb the emotion→socket payloa
     // emotion_update THEN request_playlist, in order, byte-for-byte.
     expect(sock.emitted.map((e) => e.event)).toEqual(['emotion_update', 'request_playlist']);
     const emotion = sock.clientEmits('emotion_update')[0];
-    expect(emotion.payload).toEqual({ taps: [{ x: 0.4, y: -0.4 }], textPrompt: 'rainy', activity: 'running' });
+    expect(emotion.payload).toEqual({ taps: [{ x: 0.4, y: -0.4 }], activity: 'running' });
     expect(emotion.payload.taps.length).toBeLessThanOrEqual(3);
     expect(sock.clientEmits('request_playlist')[0].payload).toEqual({ reqId });
   });

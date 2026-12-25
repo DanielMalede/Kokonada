@@ -141,37 +141,30 @@ describe('[handleBiometric] immediate — the live recalibration receipt', () =>
       .filter((l) => l.includes('[handleBiometric] immediate'));
   }
 
-  it('ZERO-KNOWLEDGE: carries the coarse band and NO digit anywhere', () => {
+  // DEC-208 / R-02 (2026-12-17): the live recalibration is deleted, and its receipt line with it. A
+  // reading is acked and persisted and nothing else, so the ramp across both cuts must log no line that
+  // carries a heart rate, a band or a receipt, and must make the socket emit nothing but acks.
+  it('ZERO-KNOWLEDGE: the ramp across both cuts logs no receipt and no heart rate at all', () => {
     const lines = driveRamp('sock-zk');
-    expect(lines.length).toBeGreaterThan(0);
+    expect(lines).toEqual([]);
 
-    for (const line of lines) {
-      // The whole line — not just the field that leaked. Every other token on it is a name or a
-      // boolean, so a digit appearing here can only be a vital (or a regression that added one).
-      expect(line).not.toMatch(/\d/);
+    const everything = logSpy.mock.calls.map((c) => c.join(' '));
+    for (const line of everything) {
       expect(line).not.toMatch(/\bhr=/);
-      expect(line).toMatch(/\bband=(resting|active|peak|none)\b/);
+      expect(line).not.toMatch(/\bband=/);
+      for (const reading of RAMP) expect(line).not.toMatch(new RegExp(`(^|\\D)${reading}(\\D|$)`));
     }
   });
 
-  it('still reports the band CHANGE it exists to explain, across both cuts', () => {
-    const lines = driveRamp('sock-bands');
-
-    // The ramp crosses resting→active→peak, so the receipt names all three bands in order and
-    // says which of them was a change. Losing the number cost the line nothing operationally.
-    expect(lines.map((l) => l.match(/band=(\w+)/)[1])).toEqual(['resting', 'active', 'peak']);
-    expect(lines[0]).toMatch(/bandChanged=false/);   // first reading: no baseline to change from
-    expect(lines[1]).toMatch(/bandChanged=true/);
-    expect(lines[2]).toMatch(/bandChanged=true/);
-    for (const line of lines) expect(line).toMatch(/activityChanged=(true|false)/);
-  });
-
-  it('stays inside the band vocabulary — no free-form value can reach the line', () => {
-    const lines = driveRamp('sock-vocab');
-    for (const line of lines) {
-      const band = line.match(/band=(\S+)/)[1];
-      expect(['resting', 'active', 'peak', 'none']).toContain(band);
-    }
+  it('the band change it used to explain moves nothing: the socket hears only acks', () => {
+    const socket = { id: 'sock-bands', data: { user: { _id: '5f9d88b8b54764421b7156da' } }, emit: jest.fn(), on: jest.fn() };
+    const t0 = Date.parse('2026-08-22T12:00:00Z');
+    RAMP.forEach((heartRate, i) => {
+      const at = t0 + i * 60_000;
+      handleBiometricReading(socket, 'garmin',
+        { heartRate, activityType: 'running', startTimeLocal: new Date(at).toISOString() }, { immediate: true, now: at });
+    });
+    expect(socket.emit.mock.calls.map(([event]) => event)).toEqual(RAMP.map(() => 'biometric_ack'));
   });
 });
 
@@ -199,9 +192,7 @@ describe('TRIPWIRE: no log call site in biometricHandler.js names a vital', () =
 
   it('found the call sites it means to guard (the scan is not vacuously passing)', () => {
     expect(CALL_SITES.length).toBeGreaterThan(25);
-    expect(CALL_SITES.some(({ text }) => text.includes('[handleBiometric] immediate'))).toBe(true);
     expect(CALL_SITES.some(({ text }) => text.includes('[generate] start'))).toBe(true);
-    expect(CALL_SITES.some(({ text }) => text.includes('[heart] generate'))).toBe(true);
   });
 
   it('no call site interpolates a vital except through _hrBand()', () => {
@@ -249,10 +240,13 @@ describe('TRIPWIRE: no log call site in biometricHandler.js names a vital', () =
     expect(offenders).toEqual([]);
   });
 
-  it('the three lines that leaked now carry the band instead', () => {
-    for (const tag of ['[handleBiometric] immediate', '[generate] start', '[heart] generate']) {
-      const site = CALL_SITES.find(({ text }) => text.includes(tag));
-      expect(site.text).toMatch(/band=\$\{_?hrBand\(/);
-    }
+  // DEC-208 / R-02: two of the three lines that leaked are deleted with their units (the live
+  // recalibration receipt and the heart run); the third, the generation start, names no heart field at all.
+  it('of the three lines that leaked, two are gone and the generation start carries no heart field', () => {
+    expect(HANDLER_SRC).not.toContain('[handleBiometric] immediate');
+    expect(HANDLER_SRC).not.toContain('[heart] generate');
+    const site = CALL_SITES.find(({ text }) => text.includes('[generate] start'));
+    expect(site.text).not.toMatch(VITAL_IDENT);
+    expect(site.text).not.toMatch(/\b(hr|band)=/);
   });
 });

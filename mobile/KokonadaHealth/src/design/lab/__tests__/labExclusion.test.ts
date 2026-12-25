@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
-  barePackages, importClosure, labClosureViolations, labImporters, labModules, labPackageViolations, LAB_SHARED_MODULES, LAB_B1_MODULES, LAB_PACKAGES,
+  barePackages, importClosure, labClosureViolations, labImporters, labModules, labPackageViolations, LAB_SHARED_MODULES, LAB_B1_MODULES, LAB_PG_MODULES, LAB_PACKAGES,
   moduleSpecifiers, packageViolationsInSource,
 } from '../../../../scripts/lab/importGraph.mjs';
 
@@ -262,5 +262,50 @@ describe('the lab has its own entry and its own Android activity', () => {
     expect(naming).toContain('android/app/src/lab/AndroidManifest.xml');
     const gradle = files.filter((f) => /\.(gradle|kts)$/.test(f)).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n'));
     expect(gradle.filter((line) => /srcDirs?\b/.test(line) && /\blab\b/.test(line))).toEqual([]);
+  });
+});
+
+// Pebble & Glass (build-plan track 1): the gallery scene draws src/design/pg, so the lab may reach its source files, and
+// nothing beside them: not its tests, fixtures or mocks, not a sibling folder with a similar name, not the rest of src/design.
+describe('F-4 for Pebble & Glass: src/design/pg, never its tests', () => {
+  const at = (files: string[]) => labClosureViolations(APP, files.map((f) => path.join(APP, f)));
+
+  it('admits the non-test source files of src/design/pg, at any depth', () => {
+    expect(at(['src/design/pg/index.ts', 'src/design/pg/components/Buttons.tsx', 'src/design/pg/tokens/pebble.generated.ts'])).toEqual([]);
+  });
+
+  it('admits the glyph masks PGGlyph draws', () => {
+    expect(at(['assets/glyphs/back.png', 'assets/glyphs/dir-up@3x.png'])).toEqual([]);
+  });
+
+  it.each([
+    'src/design/pg/__tests__/barrel.test.ts',
+    'src/design/pg/components/__tests__/buttons.test.tsx',
+    'src/design/pg/__tests__/__fixtures__/render.tsx',
+    'src/design/pg/__tests__/__fixtures__/skiaMock.js',
+    'src/design/pg/components/Buttons.test.tsx',
+    'assets/back.png',
+    'assets/glyphs/deeper/back.png',
+    'assets/glyphs/back.svg',
+    'scripts/icons/glyphs.json',
+    'src/design/pg/components/back.png',
+    'src/design/pg/cover.png',
+    'src/design/pgx/Other.ts',
+    'src/design/pg.ts',
+    'src/design/haptics.ts',
+    'src/design/tokens.ts',
+    'src/health/config.ts',
+  ])('still denies %s', (file) => {
+    expect(at([file])).toEqual([file]);
+  });
+
+  it('the pg modules are two classes, named once: ts and tsx under src/design/pg/, and the glyph masks', () => {
+    expect(LAB_PG_MODULES.classes).toHaveLength(2);
+    expect(LAB_PG_MODULES.classes.map((re: RegExp) => re.source.split('(?:')[0].split('[^')[0])).toEqual(['^src\\/design\\/pg\\/', '^assets\\/glyphs\\/']);
+  });
+
+  it('the closure of the pg barrel stays inside pg, v2 and the lab allow-lists (nothing of the app leaks in through it)', () => {
+    const closure = importClosure(path.join(APP, 'src/design/pg/index.ts'));
+    expect(labClosureViolations(APP, closure)).toEqual([]);
   });
 });

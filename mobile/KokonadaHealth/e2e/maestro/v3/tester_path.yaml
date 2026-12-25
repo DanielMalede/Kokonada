@@ -1,0 +1,51 @@
+# The tester path (build plan track 2, priority 1): splash → onboarding with the AI notice → tap → set → playing
+# with the AI notice → "רך יותר / חי יותר" → skip → end of set → archive moment.
+# Written, not run this round. Needs: PEBBLE_APP_ENABLED on, the v3 server (tracks 3 and 4), a signed-in tester
+# with Spotify Premium. The 20-minute set keeps the end-of-set wait bounded.
+appId: com.kokonadahealth
+name: v3 tester path
+---
+- runFlow: subflows/onboard_to_board.yaml
+# the next set: 20 minutes, so the set ends within the wait below
+- tapOn: "הסט הבא: אורך וכיוון"
+- tapOn: "20 דק׳"
+- tapOn: "לשמור לסט הבא"
+- runFlow: subflows/tap_and_play.yaml
+# steer from the next track; the same press again only says it was already asked
+- tapOn: "רך יותר"
+- assertVisible: "מהשיר הבא: רך יותר. השיר הזה ממשיך."
+- tapOn: "רך יותר"
+- assertVisible: "כבר ביקשת. זה ייכנס מהשיר הבא."
+# a skip changes only this set, and makes the waiting steer "now"
+- tapOn: "השיר הבא"
+- assertVisible: "הדילוג משנה רק את הסט הזה."
+- assertVisible: "מהשיר הזה: רך יותר, כמו שביקשת."
+# the set ends after its last planned track
+- extendedWaitUntil:
+    visible:
+      text: "הסט הסתיים.*"
+    timeout: 1500000
+- runFlow:
+    when:
+      visible: "הסט הסתיים. הוא התאים לרגע?"
+    commands:
+      - tapOn: "חלקית"
+      - tapOn: "רך מדי"
+      - tapOn: "לשמור"
+      - assertVisible: "נשמר. הסט הבא ייקח את זה בחשבון."
+# "ואיך עכשיו?" saves a point with the moment
+- tapOn: "ואיך עכשיו?"
+- assertVisible: "ואיך עכשיו?"
+- tapOn:
+    id: "plate"
+- tapOn: "לשמור עם הרגע"
+- assertVisible: "נשמר עם הרגע הזה."
+# the archive holds the moment
+- tapOn: "ארכיון"
+- extendedWaitUntil:
+    visible:
+      id: "moment-row"
+    timeout: 10000
+- tapOn:
+    id: "moment-row"
+- assertVisible: "הנקודות שסימנת ברגע הזה"

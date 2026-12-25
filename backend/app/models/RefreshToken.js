@@ -10,6 +10,12 @@ const refreshTokenSchema = new mongoose.Schema({
   status:    { type: String, enum: ['active', 'rotated', 'revoked'], default: 'active' },
   expiresAt: { type: Date, required: true },
   rotatedAt: { type: Date, default: null },
+  // D-15 (track 6): the installation this family belongs to (one family per device), and the account epoch it
+  // was minted under. A row written before track 6 has neither and reads as no device at epoch 0.
+  deviceId:  { type: String, default: null },
+  ep:        { type: Number, default: 0 },
+  // 'epoch' when an epoch bump revoked the family (a sign-out elsewhere), so its refresh answers SESSION_REVOKED.
+  revokedReason: { type: String, enum: ['epoch', null], default: null },
 }, {
   timestamps: true,
 });

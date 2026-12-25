@@ -1,0 +1,438 @@
+// What every layer over a screen is made of, so there is one sheet and one dialog in the app: the scrim that fades in (:79),
+// the panel that rises from the bottom edge and can be pulled down (:80), the card that pops (:81), the bar its buttons stand
+// on (:154-157), and the fall of a sheet that has already gone from the tree. Track 1's Sheet and ErasureDialog and the v3
+// screens' Sheet, Dialog and ErasureDialog (src/app/ui) are thin wrappers over these.
+import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native';
+import { rgbaString } from '../color/colour';
+import { FrostHoldContext, type FrostHold, type KeptFrost } from '../glass/FrostLayer';
+import { FROST_CEILING_MS, FrostGateContext, useFrostFirst, usePopOnFrost } from '../glass/frostFirst';
+import { GlassPanel } from '../glass/GlassPanel';
+import { LayerHeadingContext, useLayerFocus } from '../surface/layerFocus';
+import { useKeyboardLift } from './keyboard';
+import { useInkCover } from '../ink/inkSignals';
+import { popStyle, run, useMountProgress } from '../motion/anim';
+import { usePG } from '../theme/PGProvider';
+import { PEBBLE } from '../tokens/pebble.generated';
+import { PrimaryScope } from './Buttons';
+import { MORE_BELOW, SYSTEM_SHEET } from './paint';
+import { actionBarLook } from './glassStyle';
+import { BORDER_DP, HUGE_TEXT, LARGE_TEXT, SPACE, SQUARE_CORNER, navLift } from './metrics';
+
+const S = PEBBLE.spacing.sheet;
+const HANDLE = PEBBLE.components.sheet.handle;
+const MAX_FRACTION = parseFloat(PEBBLE.components.sheet.maxHeight) / 100;
+const CLOSE_PULL_DP = PEBBLE.layout.touchTargetMin * 2; // a pull of two touch targets closes it
+const CLOSE_FLICK_VY = 1;
+
+/** Pulled down far enough, or flicked fast enough: close. Anything else snaps back. */
+export function dragDecision(dy: number, vy: number): 'close' | 'stay' {
+  if (dy <= 0) return 'stay';
+  return dy >= CLOSE_PULL_DP || vy >= CLOSE_FLICK_VY ? 'close' : 'stay';
+}
+
+/** The veil between the screen and the layer. `onPress` undefined: a tap on it does nothing. */
+export function Scrim({ onPress, testID, opacity }: { onPress?: () => void; testID?: string; opacity?: Animated.Value }) {
+  const { t, motion } = usePG();
+  const fade = useMountProgress(opacity ? 0 : motion.scrimFadeMs);
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { opacity: opacity ?? fade }]}>
+      <Pressable testID={testID} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onPress={onPress} style={[StyleSheet.absoluteFill, { backgroundColor: rgbaString(t.scrim) }]} />
+    </Animated.View>
+  );
+}
+
+/** The bar a layer's buttons stand on: the layer's ground comes up under them, so the text that scrolls below fades out. */
+export function ActionBar({ children, padX, padTop, padBottom, overlap = 0, more = false, clear = false, where, testID }: { where: 'sheet' | 'dialog'; children?: React.ReactNode; padX: number; padTop: number; padBottom: number; /** How far it reaches over the body above it. */ overlap?: number; /** There is more of the body under it (.morebelow :206): a hairline, and 24dp of shade over it. */ more?: boolean; /** The body fades by itself above it (.scroll.morebelow + * :207): no ground and no shade, only the hairline. */ clear?: boolean; testID?: string }) {
+  const { t, theme } = usePG();
+  if (clear) {
+    return (
+      <View testID={testID} style={{ marginTop: S.gapDp, paddingHorizontal: padX, paddingTop: padTop, paddingBottom: padBottom }}>
+        {more ? <View testID="more-below" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.clearLine, { left: padX, right: padX, backgroundColor: rgbaString(t.hairline) }]} /> : null}
+        {children}
+      </View>
+    );
+  }
+  return (
+    <View testID={testID} style={{ marginTop: -overlap, paddingHorizontal: padX, paddingTop: padTop + overlap, paddingBottom: padBottom, ...actionBarLook(t, where) }}>
+      {more ? <View testID="more-below" pointerEvents="none" style={[styles.more, { borderBottomColor: rgbaString(t.hairline), experimental_backgroundImage: `linear-gradient(to bottom, ${MORE_BELOW[theme].from}, ${MORE_BELOW[theme].to})` }]} /> : null}
+      {children}
+    </View>
+  );
+}
+
+/** Whether more than 4dp of a scrolling body is still below its edge (MORECUE :1421). It changes state only when the answer does. */
+export function useMoreBelow(onScrollY?: (y: number) => void) {
+  const [more, setMore] = useState(false);
+  const at = useRef({ content: 0, view: 0, y: 0 }).current;
+  const look = () => setMore(at.view > 0 && at.content - at.view - at.y > MORE_THRESHOLD_DP);
+  return {
+    more,
+    scroll: {
+      onContentSizeChange: (_w: number, h: number) => { at.content = h; look(); },
+      onLayout: (e: LayoutChangeEvent) => { at.view = e.nativeEvent.layout.height; look(); },
+      onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => { at.y = e.nativeEvent.contentOffset.y; onScrollY?.(at.y); look(); },
+      scrollEventThrottle: SCROLL_THROTTLE_MS,
+    },
+  };
+}
+
+/** Android's own fading edge at a list's end: the content itself goes clear over its last 24dp, so it is right over any glass, and
+ *  only that strip is drawn apart. Its strength is fixed, so it is asked for only while there is more below. */
+const fadeWhile = (more: boolean) => ({ start: 0, end: more ? MORE_SHADE_DP : 0 });
+
+/** A list that scrolls inside a sheet or a card (.scroll :207): it fades at its end while there is more below. */
+export const InnerScroll = React.forwardRef<React.ComponentRef<typeof ScrollView>, Omit<ScrollViewProps, 'fadingEdgeLength' | 'onContentSizeChange' | 'onScroll' | 'scrollEventThrottle'>>(function InnerScroll({ onLayout, ...props }, ref) {
+  const { more, scroll } = useMoreBelow();
+  return <ScrollView nestedScrollEnabled {...props} {...scroll} ref={ref} onLayout={(e) => { scroll.onLayout(e); onLayout?.(e); }} fadingEdgeLength={fadeWhile(more)} />;
+});
+
+// ---- the sheet ----
+
+type SheetFrameProps = {
+  children?: React.ReactNode;
+  /** Above the scrolling body, in the area that drags. */
+  head?: React.ReactNode;
+  actions?: React.ReactNode;
+  actionsTestID?: string;
+  full?: boolean;
+  /** A sheet of 86% whatever is in it; from 130% text it takes the whole screen (.fsL :212). */
+  tall?: boolean;
+  /** How much of the screen it may take, where that is not the token's 88% (the shared moment's 94%, :664). */
+  maxFraction?: number;
+  /** The body fades at its end over the buttons, in place of the bar's shade (.scroll in a sheet: the consent :517, the screen-off question :1047). */
+  fadeBody?: boolean;
+  /** No `testID` of its own. */
+  testID?: string;
+  dragHandlers?: object;
+  onScrollY?: (y: number) => void;
+  startAtY?: number;
+  /** The drawing of one of Android's own sheets (SYS :1043): a plain ground, 24 corners, no handle and no glass. */
+  system?: boolean;
+  /** The grab handle (default drawn). A sheet nothing can swipe away has none (the terms change, :946), and no finger moves it. */
+  handle?: boolean;
+};
+
+/** Whether a sheet takes the whole screen, with square corners. */
+const takesScreen = (full: boolean, tall: boolean, fontScale: number): boolean => full || (tall && fontScale >= LARGE_TEXT);
+
+/** The sheet's glass, its handle, its scrolling body and its bar: no motion. */
+export function SheetFrame({ children, head, actions, actionsTestID, full: asked = false, tall = false, maxFraction = MAX_FRACTION, fadeBody = false, testID, dragHandlers, onScrollY, startAtY, system = false, handle = true }: SheetFrameProps) {
+  const env = usePG();
+  const { t, insets } = env;
+  const window = useWindowDimensions();
+  const keyboard = useKeyboardLift();
+  const full = takesScreen(asked, tall, env.fontScale);
+  // At 200% a sheet may take the whole screen (.fs2 :212); over a keyboard, what the keyboard leaves of it.
+  const most = window.height * (full || env.fontScale >= HUGE_TEXT ? 1 : maxFraction);
+  const room = Math.min(most, keyboard > 0 ? window.height - keyboard - insets.top : most);
+  const corner = full ? SQUARE_CORNER : PEBBLE.radius.sheetTop;
+  const id = (part: string) => (testID ? `${testID}.${part}` : undefined);
+  const bottom = S.padBottomDp + navLift(insets.bottom);
+  const { more, scroll } = useMoreBelow(onScrollY);
+  if (system) {
+    return (
+      <View testID={id('panel')} style={[styles.system, { backgroundColor: SYSTEM_SHEET[env.theme].ground, maxHeight: window.height * MAX_FRACTION, direction: env.direction }]}>
+        <ScrollView style={styles.body} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.systemContent, { paddingBottom: bottom }]}>{children}</ScrollView>
+      </View>
+    );
+  }
+  return (
+    <GlassPanel
+      usage="sheets"
+      radius={PEBBLE.radius.sheetTop}
+      testID={id('panel')}
+      style={[styles.panel, { borderTopLeftRadius: corner, borderTopRightRadius: corner, borderBottomLeftRadius: SQUARE_CORNER, borderBottomRightRadius: SQUARE_CORNER, maxHeight: room, direction: env.direction }, full ? { height: room } : tall ? { height: Math.min(room, window.height * TALL_FRACTION) } : null]}
+    >
+      <PrimaryScope>
+        <View {...dragHandlers} testID={id('dragArea')} accessible={false} style={[styles.dragArea, full ? { paddingTop: S.padTopDp + insets.top } : null]}>
+          {handle ? <View testID={id('handle')} style={[styles.handle, { backgroundColor: rgbaString(t.text[3]) }]} /> : null}
+          {head}
+        </View>
+        <ScrollView
+          style={styles.body}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          {...scroll}
+          {...(fadeBody ? { fadingEdgeLength: fadeWhile(more) } : null)}
+          contentOffset={startAtY ? { x: 0, y: startAtY } : undefined}
+          contentContainerStyle={[styles.bodyContent, { paddingBottom: !actions ? bottom : fadeBody ? 0 : S.gapDp + BAR_OVERLAP_DP }]}
+        >
+          {children}
+        </ScrollView>
+        {actions ? <ActionBar where="sheet" testID={actionsTestID ?? id('actionBar')} padX={S.padXDp} padTop={0} padBottom={bottom} overlap={BAR_OVERLAP_DP} more={more} clear={fadeBody}><View style={styles.actions}>{actions}</View></ActionBar> : null}
+      </PrimaryScope>
+    </GlassPanel>
+  );
+}
+
+/** Where a sheet stands, how far it has scrolled, how high it is and the frosted picture in it: what its fall starts from. */
+export type Standing = { y: number; scroll: number; height?: number; frost?: KeptFrost | null; /** It has not set off yet: nobody has seen it. */ unseen?: () => boolean };
+
+/** A hold for the frost of an open layer: what is kept is written where the layer's last picture is taken from. */
+function holdIn(ref: { current: { frost?: KeptFrost | null } } | undefined): FrostHold | null {
+  if (!ref) return null;
+  return { leaving: false, get kept() { return ref.current.frost ?? null; }, set kept(v) { ref.current.frost = v; } };
+}
+
+/** When a layer that comes in for `ms` is surely up: its frost may hold it for the ceiling first. */
+const upMs = (ms: number): number => (ms === 0 ? 0 : ms + FROST_CEILING_MS);
+
+/** Rises on mount by its own height (translateY(100%) :94), so a short sheet is as calm as a tall one, once its glass is on it (frostFirst.ts); follows a finger on its handle; `closing` drops it from where it stands and then calls `onGone`. */
+export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }: Omit<SheetFrameProps, 'dragHandlers' | 'onScrollY' | 'startAtY'> & {
+  /** The handle was pulled far enough or flicked: the owner decides whether to close. */
+  onPull: () => void; closing?: boolean; onGone?: () => void;
+  /** Reports where it stands, for a fall drawn after it has gone. */
+  from?: React.MutableRefObject<Standing>;
+}) {
+  const { motion, fontScale } = usePG();
+  const keyboard = useKeyboardLift();
+  const window = useWindowDimensions();
+  const y = useRef(new Animated.Value(motion.sheet.riseMs === 0 ? 0 : window.height)).current;
+  const drag = useRef(new Animated.Value(0)).current;
+  /** Its own height, once it has been laid out: until then it waits under the window's edge. */
+  const height = useRef<number | null>(null);
+  // Only a sheet over the whole screen hides the ink, and only while no finger pulls it down (UI-1069). Over a strip, or beside a round
+  // corner, the ink is seen and goes on, as the prototype's does.
+  const whole = takesScreen(frame.full === true, frame.tall === true, fontScale);
+  const [standing, setStanding] = useState(0);
+  const [pulled, setPulled] = useState(false);
+  useInkCover(whole && !closing && !pulled ? standing : 0);
+  // Where the two stand now, kept by listeners (an Animated.Value cannot be read synchronously): a fall folds the drag into y.
+  const where = useRef({ y: motion.sheet.riseMs === 0 ? 0 : window.height, drag: 0 });
+  useEffect(() => {
+    const note = () => { if (from) from.current.y = where.current.y + where.current.drag; };
+    const a = y.addListener(({ value }) => { where.current.y = value; note(); });
+    const b = drag.addListener(({ value }) => { where.current.drag = value; if (whole) setPulled(value > 0); note(); });
+    return () => { y.removeListener(a); drag.removeListener(b); };
+  }, [y, drag, from, whole]);
+
+  const frost = useFrostFirst(motion.sheet.riseMs > 0);
+  if (from) from.current.unseen = () => frost.gate?.waiting() ?? false;
+  const rise = () => run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
+  useEffect(() => {
+    if (!closing) {
+      drag.setValue(0);
+      if (motion.sheet.riseMs === 0) rise();
+      else if (height.current !== null) frost.after(rise);
+      return;
+    }
+    frost.forget();
+    // The finger may have left the sheet pulled down: fall from there, not from the top (y plus the drag, then the drag is spent).
+    y.setValue(where.current.y + where.current.drag);
+    drag.setValue(0);
+    run(y, height.current === null ? window.height : height.current + keyboard, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGoneRef.current?.(); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of `closing` starts a rise or a fall
+  }, [closing]);
+  const laidOut = (e: LayoutChangeEvent) => {
+    const first = height.current === null;
+    height.current = e.nativeEvent.layout.height;
+    if (whole) setStanding(height.current);
+    if (from) from.current.height = height.current;
+    if (closing || motion.sheet.riseMs === 0 || !(first || frost.gate?.waiting())) return;
+    y.setValue(height.current);
+    frost.after(rise);
+  };
+  const onGoneRef = useRef(onGone);
+  onGoneRef.current = onGone;
+  const onPullRef = useRef(onPull);
+  onPullRef.current = onPull;
+
+  const hold = useMemo(() => holdIn(from), [from]);
+  const heading = useLayerFocus(!closing, upMs(motion.sheet.riseMs));
+  const back = motion.sheet;
+  const responder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 2,
+    onPanResponderMove: (_e, g) => drag.setValue(Math.max(0, g.dy)),
+    onPanResponderRelease: (_e, g) => {
+      if (dragDecision(g.dy, g.vy) === 'close') onPullRef.current();
+      run(drag, 0, back.fallMs, back.easing);
+    },
+    onPanResponderTerminate: () => run(drag, 0, back.fallMs, back.easing),
+  }), [drag, back]);
+
+  return (
+    <Animated.View style={[styles.dock, { bottom: keyboard, transform: [{ translateY: Animated.add(y, drag) }] }]} pointerEvents="box-none">
+      <View testID="sheet-body" pointerEvents="box-none" onLayout={laidOut}>
+        <FrostGateContext.Provider value={frost.gate}>
+          <FrostHoldContext.Provider value={hold}>
+            <LayerHeadingContext.Provider value={heading}>
+              <SheetFrame {...frame} dragHandlers={frame.handle === false ? undefined : responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
+            </LayerHeadingContext.Provider>
+          </FrostHoldContext.Provider>
+        </FrostGateContext.Provider>
+      </View>
+    </Animated.View>
+  );
+}
+
+// ---- the way out of a layer that is already gone ----
+// The v3 store closes a sheet or a dialog by forgetting it, so it leaves the tree in one commit, whichever button closed it. What it
+// showed last is handed to the host, which lets it fall for motion.sheet.fallMs: untouchable, unread, and only if nothing
+// else has opened in its place. A picture holds a person's words, so it is never kept for later: the host forgets it the moment it
+// may not be drawn (another layer opens, the host goes off, another account or none is signed in).
+
+type Leaving = { id: number; /** Who was signed in when the layer opened. */ owner: string | null; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; /** How far a dialog had come in, 0 to 1: it goes from there. */ shown?: number; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; /** The frosted picture it had, drawn at once: the fall never pictures the screen again. */ frost?: KeptFrost | null; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall' | 'maxFraction' | 'handle' | 'fadeBody'> };
+type Picture = Omit<Leaving, 'id' | 'owner'>;
+export type ExitRegistry = { open: number; /** Whose app it is now (LayerExitHost). */ owner: string | null; /** A picture to let fall, or null: forget the one there is. */ host: ((l: Omit<Leaving, 'id'> | null) => void) | null };
+const ExitContext = createContext<ExitRegistry | null>(null);
+export function LayerExitProvider({ children }: { children?: React.ReactNode }) {
+  const registry = useRef<ExitRegistry>({ open: 0, owner: null, host: null }).current;
+  return <ExitContext.Provider value={registry}>{children}</ExitContext.Provider>;
+}
+
+/** Counts the open layers, and on the way out of a sheet leaves its last picture with the host; null where nobody has seen it yet. */
+export function useLeaving(picture?: () => Picture | null): void {
+  const registry = useContext(ExitContext);
+  const last = useRef(picture);
+  last.current = picture;
+  useLayoutEffect(() => {
+    if (!registry) return undefined;
+    registry.open += 1;
+    registry.host?.(null);
+    const { owner } = registry;
+    return () => { registry.open -= 1; const l = last.current?.() ?? null; registry.host?.(l ? { ...l, owner } : null); };
+  }, [registry]);
+}
+
+/**
+ * Mounted once, over the screens' layers. `enabled` false drops what would fall (a lock or an ended session shows at once), and so
+ * does a change of `owner`, the account that is signed in: a layer opened under one account never falls under another.
+ */
+export function LayerExitHost({ enabled = true, owner = null }: { enabled?: boolean; owner?: string | null }) {
+  const registry = useContext(ExitContext);
+  const { motion } = usePG();
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
+  const plan = useRef({ enabled, owner, fallMs: motion.sheet.fallMs });
+  plan.current = { enabled, owner, fallMs: motion.sheet.fallMs };
+  if (registry) registry.owner = owner; // read by a layer as it opens, after this render
+  const n = useRef(0);
+  useLayoutEffect(() => {
+    if (!registry) return undefined;
+    registry.host = (l) => {
+      const now = plan.current;
+      if (!l || !now.enabled || now.fallMs <= 0 || l.owner !== now.owner) { setLeaving(null); return; }
+      n.current += 1;
+      setLeaving({ ...l, id: n.current });
+    };
+    return () => { registry.host = null; };
+  }, [registry]);
+  if (!leaving) return null;
+  // Forgotten, not only hidden: a hidden picture would fall later, over whatever screen and whoever is there then.
+  if (!enabled || leaving.owner !== owner || (registry?.open ?? 0) > 0) { setLeaving(null); return null; }
+  const Out = leaving.dialog ? GoingDialog : FallingSheet;
+  return <Out key={leaving.id} leaving={leaving} onGone={() => setLeaving((l) => (l?.id === leaving.id ? null : l))} />;
+}
+
+/** The layer that goes wears the frost it had. */
+function Frosted({ leaving, children }: { leaving: Leaving; children: React.ReactNode }) {
+  const hold = useMemo<FrostHold>(() => ({ leaving: true, kept: leaving.frost ?? null }), [leaving]);
+  return <FrostHoldContext.Provider value={hold}>{children}</FrostHoldContext.Provider>;
+}
+
+function FallingSheet({ leaving, onGone }: { leaving: Leaving; onGone: () => void }) {
+  const { motion } = usePG();
+  const window = useWindowDimensions();
+  const p = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    run(p, 0, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGone(); });
+    return () => p.stopAnimation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one fall per picture
+  }, []);
+  return (
+    <View testID="sheet-leaving" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.overlay}>
+      <Scrim opacity={p} />
+      <Animated.View style={[styles.dock, { transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [leaving.height ?? window.height, leaving.y] }) }] }]}>
+        <Frosted leaving={leaving}><SheetFrame {...leaving.frame} startAtY={leaving.scroll} /></Frosted>
+      </Animated.View>
+    </View>
+  );
+}
+
+// ---- the dialog ----
+
+const DG = PEBBLE.spacing.dialog;
+/** .dialog top -30: it stands a little above the middle (:81). */
+const DIALOG_LIFT_DP = 30;
+
+type DialogFrameProps = { children?: React.ReactNode; actions?: React.ReactNode; testID?: string; actionsTestID?: string };
+
+/** The card in the middle: it pops in once, its body scrolls, its buttons stay on their bar; closed, it goes the way it came. */
+export function DialogCard(props: DialogFrameProps) {
+  const { motion } = usePG();
+  const { p, gate } = usePopOnFrost(motion.dialog.popMs, motion.dialog.easing);
+  const last = useRef<{ frost?: KeptFrost | null }>({});
+  const hold = useMemo(() => holdIn(last), []);
+  const heading = useLayerFocus(true, upMs(motion.dialog.popMs));
+  // Kept by a listener, as a sheet's place is: an Animated.Value cannot be read when it is wanted.
+  const shown = useRef(motion.dialog.popMs === 0 ? 1 : 0);
+  useEffect(() => { const id = p.addListener(({ value }) => { shown.current = value; }); return () => p.removeListener(id); }, [p]);
+  // Closed inside the short wait for its frost it was never on the screen: a copy that goes would be a flash of it (UI-1170).
+  useLeaving(() => (gate?.waiting() ? null : { dialog: true, shown: shown.current, y: 0, scroll: 0, ...last.current, frame: { children: props.children, actions: props.actions } }));
+  return <FrostGateContext.Provider value={gate}><FrostHoldContext.Provider value={hold}><LayerHeadingContext.Provider value={heading}><DialogFrame {...props} p={p} /></LayerHeadingContext.Provider></FrostHoldContext.Provider></FrostGateContext.Provider>;
+}
+
+function GoingDialog({ leaving, onGone }: { leaving: Leaving; onGone: () => void }) {
+  const { motion } = usePG();
+  const p = useRef(new Animated.Value(leaving.shown ?? 1)).current;
+  useEffect(() => {
+    run(p, 0, motion.leaveMs, motion.dialog.easing, 0, (finished) => { if (finished) onGone(); });
+    return () => p.stopAnimation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- it goes once
+  }, []);
+  return (
+    <View testID="dialog-leaving" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.overlay}>
+      <Scrim opacity={p} />
+      <Frosted leaving={leaving}><DialogFrame {...leaving.frame} p={p} /></Frosted>
+    </View>
+  );
+}
+
+function DialogFrame({ children, actions, testID, actionsTestID, p }: DialogFrameProps & { p: Animated.Value }) {
+  const env = usePG();
+  const window = useWindowDimensions();
+  const keyboard = useKeyboardLift();
+  const huge = env.fontScale >= HUGE_TEXT;
+  const { more, scroll } = useMoreBelow();
+  const from = { translateYDp: env.motion.dialog.fromTranslateYDp, scale: env.motion.dialog.fromScale };
+  return (
+    <Animated.View style={[styles.center, huge ? styles.centerHuge : null, { bottom: keyboard }, popStyle(p, from)]} pointerEvents="box-none">
+      <GlassPanel usage="dialogs" radius={PEBBLE.radius.dialog} testID={testID} style={[styles.card, { maxHeight: window.height - keyboard - (huge ? HUGE_DIALOG_INSET_DP : DG.maxHeightInsetDp), direction: env.direction }]}>
+        <PrimaryScope>
+          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...scroll} contentContainerStyle={[styles.cardContent, actions ? { paddingBottom: DG.gapDp + DIALOG_BAR_OVERLAP_DP } : null]}>{children}</ScrollView>
+          {actions ? <ActionBar where="dialog" testID={actionsTestID} padX={DG.padDp} padTop={0} padBottom={DG.padDp} overlap={DIALOG_BAR_OVERLAP_DP} more={more}>{actions}</ActionBar> : null}
+        </PrimaryScope>
+      </GlassPanel>
+    </Animated.View>
+  );
+}
+
+/** The bar's gradient starts this far over the body: its own top padding, 16 in a sheet (.sbar :153) and 12 in a dialog (.acts :152). */
+const BAR_OVERLAP_DP = 16;
+const DIALOG_BAR_OVERLAP_DP = 12;
+const SCROLL_THROTTLE_MS = 32;
+const TALL_FRACTION = 0.86;
+const HUGE_DIALOG_INSET_DP = 48;
+const MORE_THRESHOLD_DP = 4;
+const MORE_SHADE_DP = 24;
+const SYSTEM_CORNER_DP = 24;
+const SYSTEM_GAP_DP = 14;
+const styles = StyleSheet.create({
+  overlay: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
+  dock: { justifyContent: 'flex-end', ...StyleSheet.absoluteFill },
+  panel: { width: '100%' },
+  more: { position: 'absolute', left: 0, right: 0, top: -MORE_SHADE_DP, height: MORE_SHADE_DP, borderBottomWidth: BORDER_DP },
+  clearLine: { position: 'absolute', top: -BORDER_DP, height: BORDER_DP },
+  system: { width: '100%', borderTopLeftRadius: SYSTEM_CORNER_DP, borderTopRightRadius: SYSTEM_CORNER_DP },
+  systemContent: { alignItems: 'center', paddingTop: S.padTopDp, paddingHorizontal: S.padXDp, gap: SYSTEM_GAP_DP },
+  dragArea: { paddingTop: S.padTopDp, paddingHorizontal: S.padXDp, gap: S.gapDp, alignItems: 'stretch' },
+  handle: { alignSelf: 'center', width: HANDLE.widthDp, height: HANDLE.heightDp, borderRadius: PEBBLE.radius.pill },
+  body: { flexGrow: 0, flexShrink: 1 },
+  bodyContent: { paddingHorizontal: S.padXDp, paddingTop: S.gapDp, gap: S.gapDp },
+  actions: { gap: S.gapDp },
+  center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: DG.marginXDp, paddingBottom: DIALOG_LIFT_DP * 2 },
+  centerHuge: { paddingHorizontal: SPACE.s12, paddingBottom: SPACE.s0 },
+  card: { width: '100%', maxWidth: PEBBLE.layout.contentMaxWidth.dialogsMaxDp },
+  cardContent: { padding: DG.padDp, gap: DG.gapDp },
+});

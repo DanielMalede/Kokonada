@@ -52,7 +52,6 @@ afterAll(async () => {
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
 const nowSec = () => Math.floor(Date.now() / 1000);
-const utcDate = (sec) => new Date(sec * 1000).toISOString().slice(0, 10);
 
 async function consentedUser() {
   const userId = new mongoose.Types.ObjectId();
@@ -62,8 +61,8 @@ async function consentedUser() {
   return userId;
 }
 
-// A day's summary: a resting heart rate (VitalSample, and its median on MedicalProfile) and two
-// heart-rate readings a minute apart (BiometricLog). Three metrics.
+// A day's summary: a resting heart rate (VitalSample, and its median on MedicalProfile). The two heart-rate
+// readings it also carries are dropped at the normaliser (R-11, DEC-211): one metric.
 const daily = (start) => ({
   type: 'dailies',
   summary: { startTimeInSeconds: start, restingHeartRateInBeatsPerMinute: 52, timeOffsetHeartRateSamples: { 0: 61, 60: 62 } },
@@ -82,41 +81,39 @@ const stored = async (userId) => ({
 });
 
 describe('the Garmin seam drops what is stamped past the clock (BE-206)', () => {
-  it('a summary an hour ahead writes no row, and its three metrics are counted in droppedInFuture', async () => {
+  it('a summary an hour ahead writes no row, and its one metric is counted in droppedInFuture', async () => {
     const userId = await consentedUser();
 
     const res = await ingestSummaries(userId, [daily(nowSec() + HOUR)]);
 
-    expect(res.accepted).toBe(3); // still what cleared the consent gate and the normaliser
-    expect(res.droppedInFuture).toBe(3);
+    expect(res.accepted).toBe(1); // still what cleared the consent gate and the normaliser
+    expect(res.droppedInFuture).toBe(1);
     expect(res.inserted).toBe(0);
     expect(await stored(userId)).toEqual({ heartRate: 0, vitals: 0, profile: 0 });
   });
 
-  // RA-5 of #275: the far night is three years past the case's own clock, never a fixed date, which turned into a
-  // past night (and failed for good) once the real clock reached it. The case runs on today's clock and on one
-  // past the old fixed date, 2030-01-01.
+  // RA-5 of #275: the far summary is three years past the case's own clock, never a fixed date. Nights are
+  // no longer stored from Garmin (R-11, R-16), so the case runs on the resting heart rate the lane keeps.
   it.each([
     ['today', () => new Date()],
     ['a clock past 2030', () => new Date(Date.UTC(2031, 0, 1, 12))],
-  ])('on %s, a night that ends three years ahead is not stored, and lastNightSleep stays on the real night', async (_label, clock) => {
+  ])('on %s, a day three years ahead is not stored, and the resting rate stays on the real day', async (_label, clock) => {
     const userId = await consentedUser();
     const now = clock();
     const today = Math.floor(now.getTime() / 1000 / DAY) * DAY;
-    const realStart = today - DAY - 2 * HOUR; // ends yesterday, 06:00 UTC
-    await ingestSummaries(userId, [night(realStart, 3600)], { now });
-    const real = await MedicalProfile.findOne({ userId });
-    expect(real.lastNightSleep.date).toEqual(new Date(utcDate(realStart + 8 * HOUR)));
+    await ingestSummaries(userId, [daily(today - DAY)], { now });
+    expect(await VitalSample.countDocuments({ userId })).toBe(1);
 
-    const futureStart = today + 3 * 365 * DAY - 2 * HOUR; // ends three years ahead, 06:00 UTC
-    const res = await ingestSummaries(userId, [night(futureStart, 7200), nightHrv(futureStart)], { now });
+    const res = await ingestSummaries(userId, [
+      { type: 'dailies', summary: { startTimeInSeconds: today + 3 * 365 * DAY, restingHeartRateInBeatsPerMinute: 70 } },
+      night(today + 3 * 365 * DAY, 7200), nightHrv(today + 3 * 365 * DAY),
+    ], { now });
 
-    expect(res.droppedInFuture).toBe(4); // three sleep stages and the night's HRV
+    expect(res.droppedInFuture).toBe(1); // the far resting rate; the night and its HRV never left the normaliser
+    expect(await VitalSample.countDocuments({ userId })).toBe(1);
     const after = await MedicalProfile.findOne({ userId });
-    expect(after.lastNightSleep.date).toEqual(real.lastNightSleep.date);
-    expect(Number(after.lastNightSleep.deep)).toBe(60); // the far night's would be 120
-    expect(Number(after.sleepStages.deep)).toBe(60); // and it is in no median
-    expect(await VitalSample.countDocuments({ userId })).toBe(0);
+    expect(Number(after.restingHeartRate)).toBe(52);
+    expect(after.lastNightSleep?.date ?? null).toBeNull();
   });
 
   it('the allowance is exactly MAX_FUTURE_SKEW_MS: now + 5 min is kept, now + 5 min + 1 s is dropped', async () => {
@@ -125,15 +122,14 @@ describe('the Garmin seam drops what is stamped past the clock (BE-206)', () => 
     const now = new Date(nowSec() * 1000);
     const edge = now.getTime() / 1000 + MAX_FUTURE_SKEW_MS / 1000;
 
-    // Two summaries, so each reading is the first of its own minute (the normaliser keeps one a minute).
+    // Two summaries, each with its own resting rate (the one metric the Garmin lane keeps).
     const res = await ingestSummaries(userId, [
-      { type: 'dailies', summary: { startTimeInSeconds: edge, timeOffsetHeartRateSamples: { 0: 61 } } },
-      { type: 'dailies', summary: { startTimeInSeconds: edge + 1, timeOffsetHeartRateSamples: { 0: 62 } } },
+      { type: 'dailies', summary: { startTimeInSeconds: edge, restingHeartRateInBeatsPerMinute: 61 } },
+      { type: 'dailies', summary: { startTimeInSeconds: edge + 1, restingHeartRateInBeatsPerMinute: 62 } },
     ], { now });
 
     expect(res.droppedInFuture).toBe(1);
-    expect(res.inserted).toBe(1);
-    const rows = await BiometricLog.find({ userId });
+    const rows = await VitalSample.find({ userId });
     expect(rows.map((r) => r.recordedAt.getTime())).toEqual([edge * 1000]);
   });
 

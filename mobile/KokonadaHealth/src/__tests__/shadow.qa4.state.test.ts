@@ -104,7 +104,7 @@ describe('Q3 — persist allowlist under a poisoned-blob corpus (never throws, a
     for (const raw of corpus) {
       const out = deserializeForPersist(raw);
       expect(({} as any).polluted).toBeUndefined();     // no prototype pollution
-      expect(Object.keys(out).every((k) => ['taps', 'activity', 'textPrompt'].includes(k))).toBe(true);
+      expect(Object.keys(out).every((k) => ['taps', 'activity'].includes(k))).toBe(true);
       if (out.taps) expect(out.taps.length).toBeLessThanOrEqual(3); // never grows past cap
       if ('activity' in out) expect(out.activity === null || typeof out.activity === 'string').toBe(true);
       expect((out as any).accessToken).toBeUndefined(); // foreign fields refused
@@ -120,16 +120,17 @@ describe('Q3 — no token / secret ever reaches the persisted cold blob', () => 
       accessToken: 'secret', refresh: 'krt', liveHr: 88,
     };
     const parsed = JSON.parse(serializeForPersist(stateWithJunk));
-    expect(Object.keys(parsed).sort()).toEqual(['activity', 'taps', 'textPrompt']);
+    expect(Object.keys(parsed).sort()).toEqual(['activity', 'taps']); // typed text is never persisted (MB-493)
     expect(JSON.stringify(parsed)).not.toMatch(/secret|krt|88/);
   });
 
-  it('a sanitized textPrompt caps a 50k paste before it can be persisted', () => {
+  it('a 50k paste is not persisted at all: the blob carries the capped taps and no text (MB-493)', () => {
     const store = configureStore({ reducer: { emotion: emotionReducer } });
     store.dispatch(setTextPrompt('p'.repeat(50000)));
     for (let i = 0; i < 5; i++) store.dispatch(addTap({ x: 0, y: 0 }));
     const blob = serializeForPersist(store.getState().emotion);
-    expect(JSON.parse(blob).textPrompt.length).toBeLessThanOrEqual(500);
+    expect(JSON.parse(blob)).not.toHaveProperty('textPrompt');
+    expect(blob.length).toBeLessThan(200);
     expect(JSON.parse(blob).taps.length).toBe(3);
   });
 });

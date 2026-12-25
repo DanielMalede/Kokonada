@@ -27,14 +27,15 @@ afterAll(async () => {
 const MedicalProfile = require('../app/models/MedicalProfile');
 const VitalSample = require('../app/models/VitalSample');
 const MorningState = require('../app/models/MorningState');
+const { userLogId } = require('../app/services/privacy/logId');
 const User = require('../app/models/User');
 const { process: runDailyAnalysis } = require('../app/workers/dailyAnalysis.worker');
-const { localDayIndex } = require('../app/agents/runtime/physiology/baselineEngine');
 const baselinesService = require('../app/services/biosonic/baselines');
 
 beforeEach(async () => {
   await Promise.all([
     MedicalProfile.deleteMany({}), VitalSample.deleteMany({}), MorningState.deleteMany({}), User.deleteMany({}),
+    ConsentRecord.deleteMany({}),
   ]);
 });
 
@@ -43,7 +44,14 @@ const DAY = 86400000;
 
 // J2 (BE-094, S1; fixture F3): the job processes a profile only while its account exists, so every user
 // these tests mean to be processed has a User doc, as every real user does.
-const account = (userId) => User.create({ _id: userId, ssoProvider: 'google', ssoId: `sso-${userId}`, email: `${userId}@example.com` });
+// SEC-BP-1: the job reads a user's health data only under a current grant, so each such user also holds one.
+const ConsentRecord = require('../app/models/ConsentRecord');
+const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consentState');
+const account = async (userId) => {
+  const user = await User.create({ _id: userId, ssoProvider: 'google', ssoId: `sso-${userId}`, email: `${userId}@example.com` });
+  await ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date() });
+  return user;
+};
 
 // Seed N days of plausible restingHeartRate + hrv VitalSample rows ending "yesterday" relative
 // to `now`, plus a MedicalProfile whose lastNightSleep buckets to yesterday.
@@ -75,60 +83,23 @@ describe('dailyAnalysis.worker — wiring', () => {
 
     expect(summary.eligible).toBe(1);
     expect(summary.processed).toBe(1);
-    expect(await MorningState.countDocuments({ userId: withProfile })).toBe(1);
-    expect(await MorningState.countDocuments({ userId: without })).toBe(0);
+    // R-16 (DEC-212): no MorningState is written for anyone (this case used to count the one row).
+    expect(await MorningState.countDocuments({})).toBe(0);
   });
 
-  it('writes a well-formed MorningState row for today\'s local day, decrypted correctly', async () => {
+  // R-16 (DEC-212): the worker writes no MorningState and reads no night back. These cases used to pin the
+  // row's shape, its idempotent upsert and the sleep-debt continuity carried through the stored nights.
+  it('writes no MorningState row, with a night on file, on every run; the stationary CUSUM flags nothing', async () => {
     const userId = uid();
     const now = Date.now();
     await seedUser(userId, now);
 
-    await runDailyAnalysis({ data: {} });
+    const first = await runDailyAnalysis({ data: {} });
+    const second = await runDailyAnalysis({ data: { now: now + DAY } });
 
-    const dayIndex = localDayIndex(now, 0);
-    const row = await MorningState.findOne({ userId, date: new Date(dayIndex * DAY) });
-    expect(row).toBeTruthy();
-    expect(Number(row.readiness)).toBeGreaterThanOrEqual(0);
-    expect(Number(row.readiness)).toBeLessThanOrEqual(1);
-    expect(row.sleepDebt.nights).toBeGreaterThanOrEqual(1);
-    expect(Number(row.night.deep)).toBe(90);
-    expect(row.cusum.rhr.flagged).toBe(false); // stationary seed data
-  });
-
-  it('is idempotent: re-running the same night upserts the SAME row, not a duplicate', async () => {
-    const userId = uid();
-    const now = Date.now();
-    await seedUser(userId, now);
-
-    await runDailyAnalysis({ data: {} });
-    await runDailyAnalysis({ data: {} });
-
-    expect(await MorningState.countDocuments({ userId })).toBe(1);
-  });
-
-  it('carries sleep-debt continuity across nights via its OWN persisted history', async () => {
-    const userId = uid();
-    const day0 = Date.now();
-    await seedUser(userId, day0, { days: 5 });
-
-    await runDailyAnalysis({ data: { now: day0 } });
-    const first = await MorningState.findOne({ userId }).sort({ date: -1 });
-    expect(first.sleepDebt.nights).toBe(1); // only today's lastNightSleep counted so far
-
-    // Advance one day: a new lastNightSleep bucket, the OLD row becomes "prior night" history
-    // that `_priorNights` reads back — the continuity mechanism this test exists to prove.
-    // Injected via job.data.now (not a faked global clock, which would also stall the Mongo
-    // driver's own keepalive timers).
-    const day1 = day0 + DAY;
-    await MedicalProfile.updateOne(
-      { userId },
-      { $set: { lastNightSleep: { deep: 80, light: 280, rem: 80, date: new Date(day1 - DAY) } } },
-    );
-    await runDailyAnalysis({ data: { now: day1 } });
-
-    const second = await MorningState.findOne({ userId }).sort({ date: -1 });
-    expect(second.sleepDebt.nights).toBe(2); // yesterday's row's `night` + today's
+    expect(first).toEqual(expect.objectContaining({ processed: 1, failed: 0, flagged: 0 }));
+    expect(second).toEqual(expect.objectContaining({ processed: 1, failed: 0 }));
+    expect(await MorningState.countDocuments({})).toBe(0);
   });
 
   it('does not fail the whole batch when one user\'s consolidation throws', async () => {
@@ -151,8 +122,7 @@ describe('dailyAnalysis.worker — wiring', () => {
       expect(summary.eligible).toBe(2);
       expect(summary.processed).toBe(1);
       expect(summary.failed).toBe(1);
-      expect(await MorningState.countDocuments({ userId: good })).toBe(1);
-      expect(await MorningState.countDocuments({ userId: bad })).toBe(0);
+      expect(await MorningState.countDocuments({})).toBe(0); // R-16
     } finally {
       spy.mockRestore();
     }
@@ -191,7 +161,7 @@ describe('S1: a profile whose account is gone is skipped (BE-094)', () => {
   }
   const failPointOff = () => mongoose.connection.db.admin().command({ configureFailPoint: 'failCommand', mode: 'off' });
 
-  it('gets no MorningState, no baseline write and no [biometric-access] line; a real user is processed as before', async () => {
+  it('gets no baseline write and no [biometric-access] line; a real user is processed as before', async () => {
     const real = uid();
     const gone = uid();
     const now = Date.now();
@@ -215,11 +185,10 @@ describe('S1: a profile whose account is gone is skipped (BE-094)', () => {
     }
 
     expect(summary).toEqual(expect.objectContaining({ eligible: 1, processed: 1, failed: 0 }));
-    expect(await MorningState.countDocuments({ userId: gone })).toBe(0);
-    expect(await MorningState.countDocuments({ userId: real })).toBe(1);
+    expect(await MorningState.countDocuments({})).toBe(0); // R-16: for nobody, the real user included
     expect(cached).toEqual([String(real)]);
     // Not vacuous: the real user's lines are there (its baseline read and the analysis' own).
-    expect(lines.filter((l) => l.startsWith(`[biometric-access] user=${real} purpose=daily-analysis `))).toHaveLength(1);
+    expect(lines.filter((l) => l.startsWith(`[biometric-access] user=${userLogId(real)} purpose=daily-analysis `))).toHaveLength(1);
     expect(lines.join('\n')).not.toContain(String(gone));
     expect(await MedicalProfile.countDocuments({ userId: gone })).toBe(1); // left for the sweep, never deleted here
   });

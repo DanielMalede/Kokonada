@@ -186,6 +186,37 @@ describe('the config sweep', () => {
   });
 });
 
+// A rule enforced in ONE subtree (kokonada/no-hit-slop under src/design/pg) is policy there and
+// nowhere else: outside the subtree it is not "disarmed", inside it the gate must still notice.
+describe('the config sweep, scoped rules', () => {
+  let disarm: Record<string, unknown> = {};
+  const lintOne = (file: string) => ({
+    lintFiles: async () => [{ filePath: path.join(root, file), messages: [], suppressedMessages: [] }],
+    calculateConfigForFile: async () => ({ rules: disarm }),
+  });
+  const SCOPED = { 'kokonada/no-hit-slop': ['src/design/pg/**/*.ts', 'src/design/pg/**/*.tsx'] };
+  const sweep = async (file: string) => {
+    const found = await collectFindings(lintOne(file) as never, root, { sourceDir: 'src', scoped: SCOPED });
+    return (found as unknown as Found).disarmed;
+  };
+
+  it('flags a pg file whose scoped rule resolves to off', async () => {
+    disarm = {};
+    expect(await sweep('src/design/pg/components/Buttons.tsx'))
+      .toEqual([{ file: 'src/design/pg/components/Buttons.tsx', rule: 'kokonada/no-hit-slop' }]);
+  });
+
+  it('is quiet for a pg file where it is an error', async () => {
+    disarm = { 'kokonada/no-hit-slop': 'error' };
+    expect(await sweep('src/design/pg/components/Buttons.tsx')).toEqual([]);
+  });
+
+  it('does not ask for the rule outside its subtree', async () => {
+    disarm = {};
+    expect(await sweep('src/experience/Badge.ts')).toEqual([]);
+  });
+});
+
 describe('severityOf', () => {
   it.each([
     ['error', 2], [2, 2], [['error', {}], 2], [[2], 2],

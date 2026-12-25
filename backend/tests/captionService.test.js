@@ -47,6 +47,20 @@ afterEach(() => {
 });
 
 describe('captionService.captionDiscovery — compliance guard (load-bearing)', () => {
+  it('BE-717: a track that carries a cover URL (art, album.images) puts no image URL in the prompt', async () => {
+    llmClient.generateJson.mockResolvedValue(captionsResponse([{ i: 0, caption: 'A slow, smoky burner' }]));
+    await captionService.captionDiscovery([
+      disco('youtube:a', { bpm: 88 }, {
+        art: 'https://i.scdn.co/image/ZZZ_SECRET_COVER',
+        album: { images: [{ url: 'https://i.scdn.co/image/ZZZ_SECRET_COVER', width: 300, height: 300 }] },
+      }),
+    ], SESSION, { budgetMs: 2000 });
+    expect(llmClient.generateJson).toHaveBeenCalledTimes(1);
+    const everything = JSON.stringify(llmClient.generateJson.mock.calls);
+    expect(everything).not.toContain('ZZZ_SECRET_COVER');
+    expect(everything).not.toContain('scdn');
+  });
+
   it('the Groq prompt carries audio features + session context but NO title/artist/genre for any track', async () => {
     llmClient.generateJson.mockResolvedValue(captionsResponse([{ i: 0, caption: 'A slow, smoky burner' }]));
 

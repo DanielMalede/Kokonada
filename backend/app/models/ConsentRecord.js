@@ -21,11 +21,9 @@ const consentRecordSchema = new mongoose.Schema({
   // Bumped in services/privacy/consent.js (CURRENT_CONSENT_VERSION) whenever the consent text /
   // data categories materially change — a row at an older version reads as stale (re-prompt).
   consentVersion: { type: Number, required: true },
-  // The special-category data categories the user consented to — the provider-specific union across
-  // wearable lanes: Health Connect (heart_rate, hrv, sleep, resting_heart_rate, historical) plus the
-  // Garmin server-to-server lane (spo2, respiratory_rate, body_battery). mobile consentApi.ts
-  // CONSENT_DATA_CATEGORIES is the authoritative list; kept as the client sent it so the record
-  // reflects exactly what was shown.
+  // The special-category data categories the user consented to, kept as the client sent them so the record reflects
+  // exactly what was shown. At version 2 these are heart_rate and resting_heart_rate (consentState.js
+  // CONSENT_DATA_CATEGORIES); a version-1 row can still name the older, wider list (hrv, sleep, historical, Garmin).
   dataCategories: { type: [String], default: [] },
   status: {
     type: String,
@@ -37,11 +35,34 @@ const consentRecordSchema = new mongoose.Schema({
   // Provenance for the Art.7 record of consent — where/how it was captured. Optional.
   appVersion: { type: String },
   locale:     { type: String },
+
+  // D-08 (DEC-214): a withdrawal names the grant it withdraws. Set on `status:'withdrawn'` rows written by
+  // POST /api/consent/withdraw with a `grantId` (the outbox and the current app); absent on legacy rows.
+  withdrawsGrantId: { type: mongoose.Schema.Types.ObjectId, default: undefined },
+  clientAt:         { type: Date },                          // when the phone recorded the withdrawal
+  deviceId:         { type: String, maxlength: 64 },         // which phone sent it
+  idemKey:          { type: String, maxlength: 100 },        // the Idempotency-Key it was sent with
+  // The erasure it triggered: 'done', or 'pending' when a step failed and is owed (the app never reports
+  // success for a failed erasure, spec r15). `failed` holds closed step tokens only, never a message.
+  erasure: {
+    state:  { type: String, enum: ['done', 'pending'] },
+    at:     { type: Date },
+    failed: { type: [String], default: undefined },
+  },
+  // True when the withdrawn grant had already been superseded by a newer grant when the withdrawal arrived
+  // (a queued withdrawal from an old phone, OPEN-07). Such a row records the withdrawal and its erasure but
+  // does NOT change the current state: the newer grant stays current (see latestFor).
+  supersededTarget: { type: Boolean, default: undefined },
 }, {
   timestamps: true, // createdAt orders the append-only history so "latest" is deterministic
 });
 
 consentRecordSchema.index({ userId: 1, purpose: 1, consentVersion: 1 });
+// D-08 · T5, owner (b) at deploy: a grant is withdrawn once; a repeat or a race is idempotent.
+consentRecordSchema.index(
+  { withdrawsGrantId: 1 },
+  { unique: true, partialFilterExpression: { withdrawsGrantId: { $type: 'objectId' } } },
+);
 
 // How many of the newest rows the read scans to assemble the same-millisecond tie group. It must
 // cover the WHOLE tied millisecond for the fail-closed rule below to mean anything: ordering the
@@ -79,8 +100,9 @@ const sameWriter = (a, b) => {
 // written before it. The driver default is primary, but a `readPreference` in MONGO_URI would change
 // it for every read, and a lagging secondary answers "still granted". Proven on a real replica set in
 // tests/consentPrimaryRead.integration.test.js.
+// A withdrawal of an already-superseded grant (supersededTarget) never decides the current state.
 consentRecordSchema.statics.latestFor = async function (userId, purpose) {
-  const rows = await this.find({ userId, purpose })
+  const rows = await this.find({ userId, purpose, supersededTarget: { $ne: true } })
     .sort({ createdAt: -1, _id: -1 })
     .limit(TIE_SCAN_LIMIT)
     .read('primary')
@@ -94,7 +116,9 @@ consentRecordSchema.statics.latestFor = async function (userId, purpose) {
 
   if (tied.length === TIE_SCAN_LIMIT) {
     // The window is full, so it proves neither "one writer" nor "no withdrawal" — ask directly.
-    const withdrawn = await this.findOne({ userId, purpose, createdAt: newest.createdAt, status: 'withdrawn' }).read('primary').exec();
+    const withdrawn = await this.findOne({
+      userId, purpose, createdAt: newest.createdAt, status: 'withdrawn', supersededTarget: { $ne: true },
+    }).read('primary').exec();
     return withdrawn || newest;
   }
   // One writer: the sort already put that process's last-generated row first.

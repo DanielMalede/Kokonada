@@ -11,9 +11,11 @@
 // loaded model builds its indexes on connect (the HX-2 M1 lesson). Pinned by
 // tests/sessionHealthPolicy.test.js.
 
-// M1 (DEC-118): the moodKey a heart-rate session keeps after the erasure. It names no band and no
-// activity; it only says the session was Live, so History stays truthful (sessionsController shows
-// it as "A moment" / Live). Nothing else writes it: syntheticBioMoodKey always includes a band.
+// M1 (DEC-118): the moodKey a heart-rate session kept after the erasure until BE-567. It names no band and no
+// activity, but it still says the session was driven by the heart rate, so since the owner's ruling of
+// 2026-12-22 ("every heart-rate-derived trace", broad) the erasure writes null and clears a mark an earlier
+// erasure left (the `liveMarks` step). sessionsController still reads a stored mark as "A moment" / Live until
+// that step reaches it. Nothing else writes it: syntheticBioMoodKey always includes a band.
 const ERASED_LIVE_MARK = 'bio:';
 
 // A heart-rate moodKey that still names a band (`bio:<band>:<activity>`). It never matches the mark,
@@ -42,10 +44,10 @@ const TIE_SCAN_LIMIT = 16;
 
 const TARGETS_CLEARED = Object.freeze({ targetBpm: null, targetEnergy: null, targetValence: null });
 
-// What each kind of row loses. A heart session keeps its time, the Live mark, its placeholder taps,
+// What each kind of row loses. A heart session keeps its time (its moodKey goes to null, BE-567), its placeholder taps,
 // its provider, its skip count, its flags and its tracks (T1: HX-2's 29-day clock governs them).
 const HEART_SESSION_SET = Object.freeze({
-  moodKey: ERASED_LIVE_MARK,
+  moodKey: null,
   'biometricSnapshot.heartRate': null,
   'biometricSnapshot.activity': null,
   ...TARGETS_CLEARED,
@@ -159,6 +161,12 @@ function erasureSteps(userId, { heartRateBefore, targetsBefore }) {
       name: 'heartSessions', model: 'PlaylistSession', count: 'sessions',
       filter: { userId, createdAt: beforeHr, moodKey: BIO_KEY_WITH_BAND },
       set: fresh(HEART_SESSION_SET),
+    },
+    {
+      // BE-567: the Live mark an erasure made before the owner's ruling of 2026-12-22.
+      name: 'liveMarks', model: 'PlaylistSession', count: 'sessions',
+      filter: { userId, createdAt: beforeHr, moodKey: ERASED_LIVE_MARK },
+      set: { moodKey: null },
     },
     {
       name: 'heartRates', model: 'PlaylistSession', count: 'sessions',

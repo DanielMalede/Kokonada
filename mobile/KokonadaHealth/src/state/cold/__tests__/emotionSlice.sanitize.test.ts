@@ -34,19 +34,20 @@ describe('emotionSlice — setTextPrompt sanitizes in the reducer', () => {
     const s = reducer(initial, setTextPrompt('z'.repeat(50_000)));
     const blob = serializeForPersist(s);
     expect(blob.length).toBeLessThan(MAX_PROMPT_LENGTH + 100); // ~cap + json overhead
+    expect(blob).not.toContain('zzzz');                         // and (MB-493) none of the words is in it
   });
 });
 
 describe('emotionSlice — deserialize sanitizes a tampered/oversized persisted prompt', () => {
-  it('caps a planted 50k-char textPrompt from a poisoned MMKV blob', () => {
+  it('discards a planted 50k-char textPrompt from a poisoned MMKV blob (MB-493: typed text is never loaded)', () => {
     const poisoned = JSON.stringify({ taps: [], activity: null, textPrompt: 'q'.repeat(50_000) });
     const out = deserializeForPersist(poisoned);
-    expect((out.textPrompt ?? '').length).toBe(MAX_PROMPT_LENGTH);
+    expect(out).not.toHaveProperty('textPrompt');
   });
 
-  it('strips control bytes from a planted persisted prompt', () => {
+  it('discards a planted persisted prompt, control bytes and all (MB-493)', () => {
     const poisoned = JSON.stringify({ textPrompt: 'be\0ep\x1f' });
     const out = deserializeForPersist(poisoned);
-    expect(out.textPrompt).toBe('beep');
+    expect(out).toEqual({});
   });
 });

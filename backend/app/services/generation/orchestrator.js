@@ -1,7 +1,10 @@
 'use strict';
 
 const { buildTargets } = require('./targetsBuilder');
-const { selectPlaylist } = require('../selection/pipeline');
+const { selectPlaylist, MIN_FILL } = require('../selection/pipeline');
+const ledger = require('../ledger/serveLedger');
+const { orderLine } = require('../set/lineOrder');
+const { canonicalKey, isServed } = require('../identity/trackIdentity');
 
 // THE serving path (Phase 7 sealed the flip — the legacy mixer and its rollback
 // flag are gone): full biosonic inputs → translate() targets → the selection
@@ -9,6 +12,44 @@ const { selectPlaylist } = require('../selection/pipeline');
 // SAME band can be computed once and shared by discovery + the pipeline.
 
 const PLAYLIST_SIZE = () => parseInt(process.env.PLAYLIST_SIZE || '50', 10);
+
+// BE-661 · the one bounded discovery refresh. A listener with an EMPTY library draws every track from
+// discovery, and the same taps give the same cached params and so the same candidates (geminiEngine's 24 h
+// cache): once those sit in the serve window nothing is left, the L4 last resort replays FAMILIAR tracks
+// only, and the third build came back empty. When selection is under MIN_FILL with no familiar track in it,
+// ask the caller for fresh candidates ONCE, telling it the serve window so it can skip what that holds, and
+// select again. The window itself is never lifted: whatever comes back is selected under it like any
+// candidate, so a served discovery track is never resurrected. Fail-open at every step: the first
+// selection stands whenever the refresh or the second selection fails.
+async function _refreshIfStarved({ first, refreshDiscovery, args, k, now }) {
+  // No port (an older caller): nothing to judge. (The handler passes one on every branch; on the heart-rate
+  // branch its port is the per-user cache, which answers the same tracks, so the refresh adds none and stops.)
+  if (typeof refreshDiscovery !== 'function') return first;
+  const short = first.tracks.length < MIN_FILL(k) && !first.tracks.some((t) => !t?.isDiscovery);
+  if (!short) return first;
+  try {
+    const excludeCanonicalKeys = await ledger.hardExcluded(args.userId, now, ...ledgerWaitOf(args));
+    const fresh = await refreshDiscovery({ excludeCanonicalKeys });
+    const known = new Set((args.discoveryTracks || []).filter(Boolean).map((t) => canonicalKey(t)));
+    const added = [];
+    for (const t of Array.isArray(fresh) ? fresh : []) {
+      const key = t ? canonicalKey(t) : null;
+      if (!key || known.has(key) || isServed(excludeCanonicalKeys, t)) continue;
+      known.add(key);
+      added.push(t);
+    }
+    const stats = { fetched: Array.isArray(fresh) ? fresh.length : 0, added: added.length };
+    if (!added.length) return { ...first, telemetry: { ...first.telemetry, discoveryRefresh: stats } };
+    const second = await selectPlaylist({ ...args, discoveryTracks: [...(args.discoveryTracks || []), ...added] });
+    const chosen = second.tracks.length > first.tracks.length ? second : first;
+    return { ...chosen, telemetry: { ...chosen.telemetry, discoveryRefresh: stats } };
+  } catch {
+    return first; // a stalled or failed refresh is the first selection, never a failed generation
+  }
+}
+
+// RA-329: the cap on the ledger's wait for the account's running writes, handed down only when the caller has a wall clock to keep.
+const ledgerWaitOf = (args) => (Number.isFinite(args?.ledgerWaitMs) ? [{ waitMaxMs: args.ledgerWaitMs }] : []);
 
 async function generateV2({
   userId,
@@ -22,14 +63,25 @@ async function generateV2({
   k = PLAYLIST_SIZE(),
   now = Date.now(),
   crossPlatform = false,
+  refreshDiscovery = null,
+  variety = null, // "כמה גיוון": the set's step; null (a request_playlist) is today's lambda
+  reserve = 0, // BE-417: a set asks for the best songs not chosen, for a later press
+  slope = null, // BE-815: { side, setLenMin } of a set that goes softer or livelier; read only when no song has features
+  ledgerWaitMs = null, // RA-329: the most the selection may wait for the account's running ledger writes (null: the ledger's own ceiling)
 }) {
   // Use a precomputed band verbatim when the caller supplies one (band-aware
   // discovery threads the SAME object so discovery and the pipeline never drift);
   // otherwise compute it here (mood-fallback + legacy callers).
   const resolvedTargets = targets != null ? targets : await buildTargets({ userId, live, moodKey, now });
-  const { tracks, telemetry, gradients } = await selectPlaylist({
-    userId, musicProfile, moodKey, provider, aiParams, targets: resolvedTargets, discoveryTracks, k, now, crossPlatform,
-  });
+  const selectArgs = {
+    userId, musicProfile, moodKey, provider, aiParams, targets: resolvedTargets, discoveryTracks, k, now, crossPlatform, variety, ...(reserve > 0 ? { reserve } : {}),
+    ...(Number.isFinite(ledgerWaitMs) ? { ledgerWaitMs } : {}),
+  };
+  const first = await selectPlaylist(selectArgs);
+  const { tracks: chosen, telemetry, gradients, reserve: held } = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now });
+
+  // planTrajectory lays the arc along measured energy; without features the songs know only their mood
+  const tracks = slope && telemetry?.featured === 0 ? orderLine(chosen, slope) : chosen;
 
   return {
     familiar:  tracks.filter(t => !t.isDiscovery),
@@ -41,6 +93,7 @@ async function generateV2({
     // the scorer's per-term values and the weight table in force both die with the request.
     gradients,
     targets: resolvedTargets,
+    ...(held ? { reserve: held } : {}),
   };
 }
 

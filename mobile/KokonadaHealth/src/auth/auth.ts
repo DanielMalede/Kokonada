@@ -2,11 +2,13 @@ import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { appleAuth } from '@invertase/react-native-apple-authentication';
 import { BACKEND_URL, GOOGLE_WEB_CLIENT_ID } from '../health/config';
 import { authSession } from './session';
+import { base64UrlText } from './base64Url';
 import { SESSION_UID_PATTERN, type SessionRecord } from './authSession';
 import {
   AuthError, authErrorKindForStatus, googleErrorCode, googleErrorKind, refusalKind, GOOGLE_STATUS, type SignInFailureKind,
 } from './authErrors';
 import { parseRetryAfter } from '../net/serverWait';
+import type { Installation } from './wire';
 
 // C7: a native Google failure, typed by the literal codes authErrors.ts owns (never the library's
 // run-time statusCodes). A cancel never gets here — v16 resolves it.
@@ -72,6 +74,13 @@ export interface KokonadaUser {
   email: string;
   avatarUrl?: string;
   wearableProvider?: string | null;
+  /** An email account's only: whether Google opens it too (http.md H-69). Absent on a Google account. */
+  googleLinked?: boolean;
+  /** The versions in force, when the server names them (state/v3/legalVersions.ts reads them). */
+  terms?: { version?: unknown; accepted?: unknown };
+  policy?: { version?: unknown };
+  /** The phone before this one, as the server sent it (state/v3/previousPhone.ts reads it). */
+  previousPhone?: unknown;
 }
 
 let configured = false;
@@ -159,9 +168,20 @@ export async function isLoggedIn(): Promise<boolean> {
   return authSession.bootstrap();
 }
 
+const GOOGLE_OUT_WAIT_MS = 3_000;
+
+// MB-825: the session goes first, so Play services that never answer cannot keep its tokens on the phone. Google is still signed
+// out after it, or the next Google window would take the same account without asking; that wait has the limit the server's
+// sign-out call has (app/accountPort.ts), and what ends after it still counts for that window.
 export async function signOut(): Promise<void> {
-  try { await GoogleSignin.signOut(); } catch { /* ignore */ }
-  await authSession.clear();
+  try { await authSession.clear(); } finally {
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // The SDK refuses signOut until configure() ran in this process, and a restored session never ran the sign-in that does.
+      ensureConfigured();
+      await Promise.race([GoogleSignin.signOut(), new Promise((r) => { limit = setTimeout(r, GOOGLE_OUT_WAIT_MS); })]);
+    } catch { /* ignore */ } finally { clearTimeout(limit); }
+  }
 }
 
 // ── C7 (B1 P11 charter §2): the v2 sign-in port's parts ─────────────────────────────────────────────
@@ -200,6 +220,30 @@ export async function googleStep(): Promise<GoogleStepOutcome> {
   return { type: 'idToken', stage: 'google', idToken };
 }
 
+// Google's own window, always shown, whoever Google remembers here: the account to link (H-69) is the one picked in it. The token
+// goes to the server that checks it, and nowhere else.
+export async function googlePick(): Promise<GoogleStepOutcome> {
+  try { ensureConfigured(); await GoogleSignin.signOut(); } catch { /* not signed in there */ }
+  return googleStep();
+}
+
+// The confirmation of a sensitive action on a phone with no screen lock: Google's own window, always shown (the SDK
+// answers without one while it is signed in, so it is signed out first), and the address picked there. No request is
+// made to our server and the Kokonada session is not touched. The token is read for its address and dropped.
+export async function googleConfirm(): Promise<{ type: 'ok'; email: string | null } | { type: 'cancelled' } | { type: 'failed' }> {
+  const step = await googlePick();
+  if (step.type === 'cancelled' || step.type === 'inProgress') return { type: 'cancelled' };
+  if (step.type === 'failed') return { type: 'failed' };
+  return { type: 'ok', email: emailClaim(step.idToken) };
+}
+
+function emailClaim(idToken: string): string | null {
+  try {
+    const claims = JSON.parse(base64UrlText(idToken.split('.')[1] ?? '') ?? '') as { email?: unknown };
+    return typeof claims.email === 'string' && claims.email ? claims.email : null;
+  } catch { return null; }
+}
+
 export interface AgeConsentSent { version: string; language: 'en' | 'he'; hash: string }
 
 // What the exchange may carry beside the idToken. The adapter passes each only while its switch is on
@@ -211,10 +255,13 @@ export interface ExchangeSends {
   ageConsent?: AgeConsentSent;
   // termsVersion always travels with its termsLanguage (item 93, RA-169).
   terms?: { version: string; language: 'en' | 'he' };
+  // This phone's id, public key and signature (http.md H-51); a sign-in without it still works.
+  installation?: Installation;
 }
 
 export type ExchangeOutcome =
-  | { type: 'exchanged'; stage: 'exchange'; record: SessionRecord; user: KokonadaUser; policyVersion?: number }
+  // `eraseToken` goes from here straight to the native outbox and is kept nowhere in JS.
+  | { type: 'exchanged'; stage: 'exchange'; record: SessionRecord; user: KokonadaUser; policyVersion?: number; eraseToken?: string }
   | { type: 'failed'; stage: 'exchange'; kind: SignInFailureKind; retryAfterSec?: number; holdSec?: number };
 
 type ExchangeFailure = Extract<ExchangeOutcome, { type: 'failed' }>;
@@ -231,6 +278,8 @@ function exchangeBody(idToken: string, sends: ExchangeSends): Record<string, unk
     body.termsVersion = sends.terms.version;
     body.termsLanguage = sends.terms.language;
   }
+  const i = sends.installation;
+  if (i) body.installation = { installationId: i.installationId, publicKey: i.publicKey, model: i.model, nonce: i.nonce, sig: i.sig };
   return body;
 }
 
@@ -277,6 +326,7 @@ async function readExchange(res: Response, body: Record<string, unknown>): Promi
     record: { v: 2, access: a.token, refresh: a.refreshToken, uid: user.id },
     user: user as KokonadaUser,
     ...(Number.isInteger(policy) && policy > 0 ? { policyVersion: policy as number } : {}),
+    ...(typeof a.eraseToken === 'string' && a.eraseToken ? { eraseToken: a.eraseToken } : {}),
   };
 }
 
@@ -296,15 +346,22 @@ export async function exchangeGoogle(idToken: string, sends: ExchangeSends = {},
     signal?.addEventListener('abort', end);
   });
   const run = (async (): Promise<ExchangeOutcome> => {
+    const post = (b: Record<string, unknown>) => fetch(`${BACKEND_URL}/api/auth/google`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), signal: controller.signal,
+    });
+    let sent = body;
     let res: Response;
     try {
-      res = await fetch(`${BACKEND_URL}/api/auth/google`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal,
-      });
+      res = await post(sent);
+      if (res.status === 400 && body.installation !== undefined) {
+        // The server refused this phone's signature, not the person: they sign in without it, once.
+        sent = { ...body, installation: undefined };
+        res = await post(sent);
+      }
     } catch {
       return failed('network');
     }
-    return readExchange(res, body);
+    return readExchange(res, sent);
   })();
   try {
     return await Promise.race([run, stop]);

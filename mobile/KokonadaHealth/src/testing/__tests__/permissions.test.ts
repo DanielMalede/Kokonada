@@ -30,7 +30,8 @@ describe('QA-049 · Health Connect outcomes through the real healthConnect.ts', 
     fakes.healthConnect.nextRequest('grant');
     expect(await requestHealthPermissions()).toHaveLength(ALL);
     expect(await getGranted()).toHaveLength(ALL);
-    expect(await hasHistoryAccess()).toBe(true);
+    // DEC-212 (R-15): the >30-day history permission is never asked, so a full grant does not hold it.
+    expect(await hasHistoryAccess()).toBe(false);
     expect(fakes.healthConnect.sheetsShown()).toBe(1);
   });
 
@@ -73,9 +74,9 @@ describe('QA-049 · Health Connect outcomes through the real healthConnect.ts', 
   it('a second partial grant answers both grants, not only the newest', async () => {
     fakes.healthConnect.nextRequest({ grant: ['HeartRate'] });
     await requestHealthPermissions();
-    fakes.healthConnect.nextRequest({ grant: ['ReadHealthDataHistory'] });
+    fakes.healthConnect.nextRequest({ grant: ['RestingHeartRate'] });
     const answer = await requestHealthPermissions();
-    expect(answer.map((p: any) => p.recordType).sort()).toEqual(['HeartRate', 'ReadHealthDataHistory']);
+    expect(answer.map((p: any) => p.recordType).sort()).toEqual(['HeartRate', 'RestingHeartRate']);
   });
 
   it('permanently denied after an earlier grant: the throttled answer is still the granted subset', async () => {

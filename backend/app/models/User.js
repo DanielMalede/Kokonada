@@ -42,6 +42,11 @@ const userSchema = new mongoose.Schema({
   // `spotifyErasedAfterRefusal`, so the Profile row can say Spotify refused access and the Spotify data
   // was erased.
   spotifyRevocationErasedAt: { type: Date, default: null },
+  // BE-865: the server's time of the current Spotify link, written when the OAuth callback stores the token and cleared by every
+  // unlink (spotifyUnlinkFields). H-67's optional `clientAt` (the phone's time of the press) is compared with it, so a disconnect
+  // pressed offline before a link another phone made later cannot remove that newer link. Null: no link, or one made before this
+  // field existed (nothing to compare, so the disconnect goes through as it always did).
+  spotifyLinkedAt: { type: Date, default: null },
   // BE-016 (F1): set when a withdrawal's session-health erasure starts, cleared (compare-and-set) once
   // every step has run. A non-null value is an erasure still owed; the daily sessionTrim job finishes
   // it, including the user-scoped Redis purge, whose failure leaves no other trace.
@@ -91,6 +96,20 @@ const userSchema = new mongoose.Schema({
     currentPeriodEnd: { type: Date, default: null },
     updatedAt:        { type: Date, default: null },
   },
+
+  // D-10 (track 6, BE-124): carried as `ep` in access, offer and stepup tokens. Every "sign out elsewhere" (a new
+  // active phone, revoke-others, a password reset or change, an email change or its undo) bumps it, and every
+  // route and socket refuses a token whose `ep` is not the current value (services/auth/session.js).
+  authEpoch:       { type: Number, default: 0, min: 0 },
+  // SEC-382-1: no default. Mongoose writes a default it filled at load on the next save() (gh-2558), which would
+  // stamp every legacy account false. A missing value is a legacy, verified account; only signupPendingAt marks a
+  // signup that was never verified.
+  emailVerified:   { type: Boolean },
+  // Set only by the email signup (H-30) and cleared when its code is verified (H-31) or a reset proves the address.
+  signupPendingAt: { type: Date },
+  emailVerifiedAt: { type: Date, default: null },
+  // The one active phone: Device.installationId of the account's active device (D-11), or null.
+  activeDeviceId:  { type: String, default: null },
 
   deletedAt: { type: Date, default: null }, // GDPR soft-delete
 }, {

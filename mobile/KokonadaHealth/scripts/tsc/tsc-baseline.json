@@ -1,7 +1,7 @@
 {
-  "sha": "c012c1322eb6fb184c913f55572ab9d9f3e4d29c",
+  "sha": "b5e1b6e9e2dd18131f0253f372cde2ed9ca4921f",
   "typescript": "5.9.3",
-  "total": 38,
+  "total": 24,
   "diagnostics": {
     "src/__tests__/shadow.context.test.ts|TS2739": 1,
     "src/__tests__/shadow.qa4.network.test.ts|TS2322": 7,
@@ -10,10 +10,6 @@
     "src/design/lab/probe/Probe.tsx|TS2339": 1,
     "src/design/lab/probe/Probe.tsx|TS7006": 4,
     "src/experience/connect/__tests__/ProviderRow.test.tsx|TS2345": 1,
-    "src/experience/generate/GenerateScreen.tsx|TS2322": 2,
-    "src/experience/generate/GenerateScreen.tsx|TS2339": 3,
-    "src/experience/generate/GenerateScreen.tsx|TS7006": 8,
-    "src/experience/generate/__tests__/GenerateScreen.test.tsx|TS18046": 1,
     "src/experience/history/HistoryScreen.tsx|TS2322": 1,
     "src/experience/playback/UpNextSheet.tsx|TS2322": 1,
     "src/experience/profile/__tests__/ConsentSheet.test.tsx|TS2367": 2,

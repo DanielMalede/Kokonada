@@ -29,6 +29,8 @@ export interface ReadyTrack {
   readonly recordingKey: string | null;
   readonly title: string | null;
   readonly artist: string | null;
+  /** BE-717: the cover, one `https://i.scdn.co/...` URL string; null when the server sent none or anything else. */
+  readonly art: string | null;
   readonly codes: ReceiptCodes | null;
 }
 
@@ -70,6 +72,10 @@ const oneOf = <T extends string>(v: unknown, allowed: readonly T[]): T | null =>
   (typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : null);
 
 const HR_TRIGGERS: readonly string[] = ['biometric', 'heart'];
+
+/** BE-717: a cover is a Spotify image URL and nothing else: https, the exact host, a plain path (no user part, port, query or space). */
+const ART_URL = /^https:\/\/i\.scdn\.co\/[A-Za-z0-9._~\-/%]{1,260}$/;
+export const artUrlOf = (v: unknown): string | null => (typeof v === 'string' && ART_URL.test(v) ? v : null);
 
 function aimsOf(v: unknown): SetAims | null {
   if (!isObj(v)) return null;
@@ -116,6 +122,7 @@ function trackOf(v: unknown, hrSet: boolean): ReadyTrack | null {
     recordingKey: str(own(v, 'recordingKey')),
     title: str(own(v, 'title')),
     artist: str(own(v, 'artist')),
+    art: artUrlOf(own(v, 'art')),
     codes: codesOf(own(v, 'receipt'), hrSet),
   };
 }

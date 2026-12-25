@@ -11,10 +11,10 @@ beforeEach(() => {
 });
 
 describe('fetchSixMonthHistory · the read gate (C-P6-4)', () => {
-  it('reads the four record types while the gate is open', async () => {
+  it('reads the two heart-rate record types while the gate is open (DEC-212: no sleep, no HRV)', async () => {
     const h = await fetchSixMonthHistory({ allowed: () => true });
     expect(mockReadRecords.mock.calls.map((c) => c[0]).sort()).toEqual(
-      ['HeartRate', 'HeartRateVariabilityRmssd', 'RestingHeartRate', 'SleepSession'],
+      ['HeartRate', 'RestingHeartRate'],
     );
     expect(h.heartRate).toHaveLength(1);
   });
@@ -42,5 +42,20 @@ describe('fetchSixMonthHistory · the read gate (C-P6-4)', () => {
   it('the default gate is the real one: no account bound means no read', async () => {
     await expect(fetchSixMonthHistory()).rejects.toBeInstanceOf(HealthReadBlockedError);
     expect(mockReadRecords).not.toHaveBeenCalled();
+  });
+});
+
+// MB-789: an upload that goes on from its mark reads only what is left.
+describe('fetchSixMonthHistory · since', () => {
+  const start = () => Date.parse(mockReadRecords.mock.calls[0][1].timeRangeFilter.startTime);
+  const DAY = 24 * 3_600_000;
+
+  it('starts at the given time, and never further back than 30 days', async () => {
+    const since = Date.now() - 3 * DAY;
+    await fetchSixMonthHistory({ allowed: () => true, since });
+    expect(start()).toBe(since);
+    mockReadRecords.mockClear();
+    await fetchSixMonthHistory({ allowed: () => true, since: Date.now() - 90 * DAY });
+    expect(Math.abs(start() - (Date.now() - 30 * DAY))).toBeLessThan(60_000);
   });
 });

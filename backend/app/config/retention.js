@@ -11,6 +11,10 @@ const SERVE_EVENT_TTL_SECONDS = SERVE_EVENT_TTL_DAYS * 24 * 3600; // 2592000
 
 const UNCLASSIFIED_TTL_SECONDS = PROVIDER_CONTENT_MAX_DAYS * 24 * 3600; // 2505600
 
+// BE-843 / BE-887 (P-44, parameters.md): a sentence report (H-13, models/SentenceReport.js) is kept this long from the
+// report. T5: the value is the one first shipped.
+const SENTENCE_REPORT_DAYS = 90;
+
 // A PlaylistSession still holding ANY of the five provider fields. Kept HERE, beside the windows and
 // free of any model import, because the read-only production verifier needs it: requiring a model
 // registers it, and a connected Mongoose then builds its indexes on the production database (M1).
@@ -25,5 +29,5 @@ const HOLDS_PROVIDER_CONTENT = Object.freeze({
 });
 
 module.exports = {
-  PROVIDER_CONTENT_MAX_DAYS, SERVE_EVENT_TTL_DAYS, SERVE_EVENT_TTL_SECONDS, UNCLASSIFIED_TTL_SECONDS, HOLDS_PROVIDER_CONTENT,
+  PROVIDER_CONTENT_MAX_DAYS, SERVE_EVENT_TTL_DAYS, SERVE_EVENT_TTL_SECONDS, UNCLASSIFIED_TTL_SECONDS, HOLDS_PROVIDER_CONTENT, SENTENCE_REPORT_DAYS,
 };

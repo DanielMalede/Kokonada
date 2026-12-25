@@ -44,7 +44,9 @@ function statefulRedis() {
   const z = (key) => { if (!zsets.has(key)) zsets.set(key, new Map()); return zsets.get(key); };
   return {
     zsets,
-    zadd: jest.fn(async (key, score, member) => { z(key).set(member, Number(score)); return 1; }),
+    zadd: jest.fn(async (key, ...rest) => { for (let i = 0; i < rest.length; i += 2) z(key).set(rest[i + 1], Number(rest[i])); return rest.length / 2; }), // real ZADD: score and member pairs (BE-899)
+    renamenx: jest.fn(async (from, to) => { if (zsets.has(to)) return 0; zsets.set(to, zsets.get(from)); zsets.delete(from); return 1; }), // BE-910
+    del: jest.fn(async (key) => (zsets.delete(key) ? 1 : 0)),
     zremrangebyscore: jest.fn(async (key, min, max) => {
       const set = zsets.get(key); if (!set) return 0;
       let removed = 0;

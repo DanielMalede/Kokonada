@@ -669,3 +669,27 @@ describe('AuthSession C1 — a read-only refreshHold()', () => {
     expect(session.refreshHold()).toBeNull();
   });
 });
+
+// MB-442: the 24 h new-phone window (spec r12) runs from the sign-in time, which lives and dies with the session record.
+describe('AuthSession — when this phone signed in', () => {
+  const uid = 'a'.repeat(24);
+  it('is kept with the record, survives a rotation and a new start, and goes with the session', async () => {
+    const { session, stored } = build({ stored: null });
+    await session.setSession({ v: 2, access: 'a', refresh: 'r', uid, signedInAt: 1_000 });
+    await session.refresh();
+    expect(stored.value).toEqual({ v: 2, access: 'access-2', refresh: 'krt-2', uid, signedInAt: 1_000 });
+    const next = build({ stored: stored.value });
+    await next.session.bootstrap();
+    expect(next.session.getSignedInAt()).toBe(1_000);
+    await next.session.clear();
+    expect(next.session.getSignedInAt()).toBeNull();
+  });
+
+  it('a record without it, or with a value that is not a time, has none', async () => {
+    for (const extra of [{}, { signedInAt: 'x' }, { signedInAt: -1 }]) {
+      const { session } = build({ stored: { v: 2, access: 'a', refresh: 'r', uid, ...extra } });
+      await session.bootstrap();
+      expect([session.getSessionUid(), session.getSignedInAt()]).toEqual([uid, null]);
+    }
+  });
+});

@@ -2,21 +2,18 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A normal permission, no prompt: reads which network is the default one and whether the system has validated
+         it (KokonadaConnectivity). The merged manifest already carried it through androidx.work; declared here so the
+         app does not depend on a library for it. It reads capabilities only, never the network name or address. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Health Connect: data read for the medical profile (scope-minimized to the types THIS
-         Android client reads VIA Health Connect: HR / HRV / sleep / resting HR). SpO2 /
-         respiratory rate are deliberately NOT requested here — this client does not read them
-         via Android Health Connect. (This is NOT "unread by any shipped feature": the backend
-         mood context DOES read spO2/respiration when Garmin- or Apple-Health-sourced values
-         reach it through other channels — see backend/app/sockets/biometricHandler.js
-         resolveBiometricContext.) -->
+    <!-- Health Connect: heart rate only (DEC-212, R-14, R-15). Heart rate, and resting heart rate for the body
+         screen's resting tile (OPEN-11). Sleep, heart-rate variability and the over-30-days history permission
+         are not requested: the history window is 30 days (HISTORY_DAYS), which Health Connect grants without
+         the history permission. No background read: every Health Connect read happens in the foreground, so
+         READ_HEALTH_DATA_IN_BACKGROUND is not requested either. -->
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
-    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
-    <uses-permission android:name="android.permission.health.READ_SLEEP" />
     <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
-    <!-- History (>30 days) needed for the ~6-month backfill. No background read: every read
-         happens in the foreground, so READ_HEALTH_DATA_IN_BACKGROUND is not requested. -->
-    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
 
     <!-- Live heart-rate over BLE (Garmin "Broadcast Heart Rate" -> HR Service 0x180D).
          Android 12+ uses runtime BLE permissions; neverForLocation drops the FINE_LOCATION need. -->
@@ -36,6 +33,15 @@
          filters devices on. The app requires neither: it works mood-only, with no wearable. -->
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
+
+    <!-- ADR-0022 (N-06): the set's foreground service of type connectedDevice, kept up only while a set plays
+         with a strap; its ongoing notification (asked in context, N-08); the Kokonada lock (BiometricPrompt).
+         The strap is chosen in the CompanionDeviceManager picker (N-05), optional hardware for Play. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
 
     <!-- Android 11+ (API 30+) package visibility. The Spotify App Remote connects to the
          Spotify app over IPC via bindService(); on modern Android a target package the app
@@ -58,11 +64,13 @@
       android:allowBackup="false"
       android:theme="@style/AppTheme"
       android:usesCleartextTraffic="${usesCleartextTraffic}"
+      android:dataExtractionRules="@xml/data_extraction_rules"
+      android:localeConfig="@xml/locales_config"
       android:supportsRtl="true">
       <activity
         android:name=".MainActivity"
         android:label="@string/app_name"
-        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection"
         android:launchMode="singleTask"
         android:windowSoftInputMode="adjustResize"
         android:exported="true"
@@ -82,6 +90,29 @@
             <data android:scheme="kokonada" android:host="integrations" />
         </intent-filter>
       </activity>
+
+      <!-- N-01 (ADR-0022): the set's foreground service and the receiver of its notification actions. Neither is
+           reachable from another app: the receiver has no intent filter, and only the app's own explicit,
+           immutable PendingIntents (setId and offerId only) reach it. -->
+      <service
+          android:name=".background.SetService"
+          android:foregroundServiceType="connectedDevice"
+          android:exported="false" />
+      <receiver
+          android:name=".background.OfferActionReceiver"
+          android:exported="false" />
+
+      <!-- Sharing a moment: hands the one picture in cache/share to the app the person picked, by the read grant on
+           the share intent. Not exported, and res/xml/share_paths.xml allows no other folder. -->
+      <provider
+          android:name=".share.ShareFileProvider"
+          android:authorities="${applicationId}.share"
+          android:exported="false"
+          android:grantUriPermissions="true">
+        <meta-data
+            android:name="android.support.FILE_PROVIDER_PATHS"
+            android:resource="@xml/share_paths" />
+      </provider>
 
       <!-- The privacy policy, as Health Connect opens it from its privacy-policy link (HX-5).
            Android <=13: Health Connect sends this action, declared here and nowhere else. -->
@@ -106,4 +137,13 @@
         </intent-filter>
       </activity-alias>
     </application>
+
+    <!-- Android 11+ package visibility (N-14): lets the app see whether the phone has a mail inbox, for the "open the mail app"
+         link of the code step. The one intent, no scheme, no permission; the person's list of apps is not readable by it. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_EMAIL" />
+        </intent>
+    </queries>
 </manifest>

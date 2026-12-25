@@ -21,7 +21,7 @@ jest.mock('../app/models/PlaylistSession', () => ({
 }));
 jest.mock('../app/services/spotify', () => ({
   getValidToken: jest.fn(), getRecommendations: jest.fn(), fetchVibeDiscovery: jest.fn(),
-  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true), markDiscoveryUnavailable: jest.fn(),
+  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false), markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({ getValidToken: jest.fn(), searchRecommendations: jest.fn() }));
 jest.mock('../app/services/playlistMixer', () => ({
@@ -80,15 +80,15 @@ const featureRepo    = require('../app/repositories/audioFeatureRepo');
 const baselines      = require('../app/services/biosonic/baselines');
 const sleepHistory   = require('../app/repositories/sleepHistoryRepo');
 const { vectorDiscoveryFetch } = require('../app/services/discovery/discoveryFetch');
-const { generateAndEmitPlaylist } = require('../app/sockets/biometricHandler');
+const { generateAndEmitPlaylist, _resetDebounceState } = require('../app/sockets/biometricHandler');
 
 const PARAMS = {
   target_bpm: 110, target_energy: 0.6, target_valence: 0.5, target_acousticness: 0.3,
   seed_artists: [], seed_genres: ['electronic'], mood_keywords: ['calm'],
 };
 const DISCO = {
-  id: 'disco1', provider: 'spotify', recordingKey: 'youtube:disco1',
-  title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1',
+  id: 'disco1ZZZZZZZZZZZZZZZZ', provider: 'spotify', recordingKey: 'youtube:disco1',
+  title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1ZZZZZZZZZZZZZZZZ',
 };
 const USER = { _id: 'user-123', spotifyToken: { blob: 'x' }, youtubeMusicToken: null, getToken: jest.fn(), save: jest.fn().mockResolvedValue(true) };
 
@@ -109,8 +109,10 @@ async function run() {
   return ready;
 }
 
+// BE-624: one account may build ten sets, then one a minute; every case here builds for the same account, so each starts with a full budget.
 beforeEach(() => {
   jest.clearAllMocks();
+  _resetDebounceState();
   axios.post.mockImplementation(async (_u, req) => {
     const p = req.messages.map((m) => m.content).join('\n');
     const body = p.includes('"captions"') ? { captions: [{ i: 0, caption: 'A slow burner' }] } : PARAMS;
@@ -119,7 +121,7 @@ beforeEach(() => {
   for (const l of ['warn', 'info', 'error', 'log']) jest.spyOn(console, l).mockImplementation(() => {});
   User.findById.mockResolvedValue(USER);
   MusicProfile.findOne.mockReturnValue(profileQuery({
-    userId: 'user-123', library: [{ id: 'fam1', provider: 'spotify', name: 'F', artist: 'A', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1' }],
+    userId: 'user-123', library: [{ id: 'fam1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'F', artist: 'A', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1ZZZZZZZZZZZZZZZZZZ' }],
     lastAnalyzed: new Date('2026-07-01'), topGenres: ['pop'], genreSet: ['pop'], knownArtistIds: [],
   }));
   MedicalProfile.findOne.mockResolvedValue(null); // no stored profile: profileShaped stays false
@@ -139,23 +141,25 @@ afterEach(() => {
   delete process.env.VECTOR_DISCOVERY;
 });
 
-describe('RA-1 / BE-227: targets generateV2 built from stored health inputs never caption', () => {
+describe('RA-1 / BE-227: no stored health input builds the targets, so none can block a caption (DEC-208)', () => {
   it('control: no health input anywhere → exactly one caption request (the instrument is live)', async () => {
     await run();
     expect(captionRequests()).toHaveLength(1);
   });
 
-  it('stored baselines, no profile, no heart rate → no caption request', async () => {
+  // DEC-208 / R-04 (2026-12-17): buildTargets no longer reads stored baselines or nights, so the targets are
+  // never health-built and the run captions exactly like the control, with the store left unread.
+  it('stored baselines are never read, so the run captions like the control', async () => {
     baselines.peekBaselines.mockResolvedValue({ rhrMedian: 52, hrvMedian: 61 });
     await run();
-    expect(baselines.peekBaselines).toHaveBeenCalledWith('user-123'); // buildTargets read them
-    expect(captionRequests()).toHaveLength(0);
+    expect(baselines.peekBaselines).not.toHaveBeenCalled();
+    expect(captionRequests()).toHaveLength(1);
   });
 
-  it('a stored night history, no profile, no baselines → no caption request', async () => {
+  it('a stored night history is never read, so the run captions like the control', async () => {
     sleepHistory.readNightHistory.mockResolvedValue([{ date: '2026-10-26', totalMin: 290 }]);
     await run();
-    expect(sleepHistory.readNightHistory).toHaveBeenCalled();
-    expect(captionRequests()).toHaveLength(0);
+    expect(sleepHistory.readNightHistory).not.toHaveBeenCalled();
+    expect(captionRequests()).toHaveLength(1);
   });
 });

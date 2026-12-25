@@ -6,6 +6,9 @@
  * the v2 inset port.
  * AppFlow runs the full ignition sequence (startApp) behind the native BootSplash, reveals
  * the JS splash, then routes: Splash → Onboarding (first run) / SignIn / the tab shell.
+ * With PEBBLE_APP_ENABLED on (src/app/flags.ts), the v3 mount site (PebbleEntry) takes AppFlow's place inside the same
+ * shell and starts, signs in and routes on its own: nothing of the v2 flow is mounted or started (MB-441).
+ * AppErrorBoundary is outside the store and the providers, so a failure of any of them shows the crash screen (P13).
  */
 import React from 'react';
 import { Provider } from 'react-redux';
@@ -14,17 +17,23 @@ import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-c
 import { store } from './src/state/store';
 import { AppFlow } from './src/navigation/AppFlow';
 import { SystemInsetsRoot } from './src/app/SystemInsetsRoot';
+import { PEBBLE_APP_ENABLED } from './src/app/flags';
+import { PebbleEntry } from './src/app/PebbleEntry';
+import { AppErrorBoundary } from './src/pages/P13/v3/AppErrorBoundary';
+import { APP_VERSION_NAME } from './src/appVersion';
 
 export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <Provider store={store}>
-        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-          <SystemInsetsRoot>
-            <AppFlow />
-          </SystemInsetsRoot>
-        </SafeAreaProvider>
-      </Provider>
+      <AppErrorBoundary appVersion={APP_VERSION_NAME}>
+        <Provider store={store}>
+          <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+            <SystemInsetsRoot>
+              {PEBBLE_APP_ENABLED ? <PebbleEntry /> : <AppFlow />}
+            </SystemInsetsRoot>
+          </SafeAreaProvider>
+        </Provider>
+      </AppErrorBoundary>
     </GestureHandlerRootView>
   );
 }

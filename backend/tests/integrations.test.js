@@ -36,7 +36,6 @@ jest.mock('../app/services/spotify', () => ({
   getTopTrackFeatures:    jest.fn(),
   paginateLikedSongs:     jest.fn(),
   paginatePlaylistTracks: jest.fn(),
-  batchAudioFeatures:     jest.fn(),
   getRecommendations:     jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({
@@ -58,7 +57,7 @@ jest.mock('../app/services/wearable/garmin', () => ({
   getAuthUrl:              jest.fn(),
   exchangeCode:            jest.fn(),
   getUserId:               jest.fn(),
-  requestSixMonthBackfill: jest.fn().mockResolvedValue(undefined),
+  requestRestingHrBackfill: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../app/services/wearable/garminIngest', () => ({
   ingestSummaries: jest.fn(),
@@ -96,6 +95,9 @@ jest.mock('../app/models/ServeEvent', () => ({ deleteMany: jest.fn().mockResolve
 // (proven on real Mongo in spotifyDisconnectErasure.integration.test.js); stubbed here like its siblings.
 jest.mock('../app/models/PlaylistSession', () => ({ updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }) }));
 jest.mock('../app/models/UnclassifiedTrack', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) }));
+// BE-560: the disconnect purge also erases the Spotify tracks listed in History (proven on real Mongo in
+// moment.spotifyErasure.integration.test.js); stubbed here like its siblings.
+jest.mock('../app/models/MomentTracks', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) }));
 // patternsFor stays real: the Spotify disconnect deletes the registered namespaces strictly (HX-2).
 jest.mock('../app/utils/userRedisPurge', () => ({
   ...jest.requireActual('../app/utils/userRedisPurge'),
@@ -313,7 +315,8 @@ describe('Spotify OAuth flow', () => {
 
   describe('spotifyDisconnect', () => {
     it('nulls the spotifyToken and saves', async () => {
-      const user = buildUser({ spotifyToken: { blob: 'encrypted' } });
+      // BE-570: the purge takes one account's id only (an ObjectId's 24 hex).
+      const user = buildUser({ _id: '64b0000000000000000a0123', spotifyToken: { blob: 'encrypted' } });
       const req  = { user };
       const res  = buildRes();
 

@@ -16,7 +16,8 @@ export interface TokenPair {
 // language and hash travel only in the sign-in exchange and are never written to the device. A stored
 // pair without a uid reads as v1, and v1's sign-in still installs a bare pair (v1 call sites unchanged).
 export interface AgePass { over16: true; on: string }
-export interface SessionRecord extends TokenPair { v: 2; uid: string; age?: AgePass }
+// MB-442: `signedInAt` (ms) is when this phone signed in; the 24 h new-phone window (spec r12) runs from it.
+export interface SessionRecord extends TokenPair { v: 2; uid: string; age?: AgePass; signedInAt?: number }
 export type StoredSession = TokenPair | SessionRecord;
 
 export const SESSION_UID_PATTERN = /^[a-f0-9]{24}$/;
@@ -32,13 +33,23 @@ export type RefreshOutcome =
   | { kind: 'unavailable'; retryAfterMs?: number };
 
 // `dead`: the server refused the refresh family (or an access-only session's access was refused);
-// `cleared`: clear() ended it (sign-out, account deletion, a withdrawal teardown).
-export type SessionEndReason = 'dead' | 'cleared';
+// `cleared`: clear() ended it (sign-out, account deletion, a withdrawal teardown);
+// `revoked`: the server said `auth_revoked` (S-17): the account's epoch moved, so the held tokens are dead.
+export type SessionEndReason = 'dead' | 'cleared' | 'revoked';
+// S-17's reasons (docs/contracts/socket.md). An unknown one still ends the session, named null.
+export type RevokedReason = 'other_phone' | 'signed_out_everywhere' | 'password_reset' | 'email_changed' | 'account_deleted';
+const REVOKED_REASONS: ReadonlySet<string> = new Set<RevokedReason>([
+  'other_phone', 'signed_out_everywhere', 'password_reset', 'email_changed', 'account_deleted',
+]);
 // C1 (RA-118): `epoch` is the epoch of the session that ended, captured before the end moves it, so the
-// event never names the next session.
-export interface SessionEvent { type: 'ended'; reason: SessionEndReason; epoch: number }
+// event never names the next session. `revokedReason` is present only on a `revoked` end.
+export type SessionEvent =
+  | { type: 'ended'; reason: 'dead' | 'cleared'; epoch: number }
+  | { type: 'ended'; reason: 'revoked'; revokedReason: RevokedReason | null; epoch: number };
 
 const isToken = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+
+const readTime = (t: unknown): number | null => (typeof t === 'number' && Number.isFinite(t) && t > 0 ? t : null);
 
 function readAge(age: unknown): AgePass | undefined {
   const a = age as { over16?: unknown; on?: unknown } | null | undefined;
@@ -48,14 +59,14 @@ function readAge(age: unknown): AgePass | undefined {
 
 // What bootstrap() holds from a stored item: a v2 record only when its uid is well formed; any other
 // pair keeps its tokens as v1, exactly as v1 installed whatever it loaded. A malformed age is dropped.
-function readStored(stored: StoredSession | null): { tokens: TokenPair; uid: string | null; age: AgePass | null } | null {
+function readStored(stored: StoredSession | null): { tokens: TokenPair; uid: string | null; age: AgePass | null; at: number | null } | null {
   if (!stored) return null;
   const r = stored as Partial<SessionRecord> & { v?: unknown };
   if (r.v === 2 && typeof r.uid === 'string' && SESSION_UID_PATTERN.test(r.uid)) {
-    return { tokens: { access: r.access as string, refresh: r.refresh as string }, uid: r.uid, age: readAge(r.age) ?? null };
+    return { tokens: { access: r.access as string, refresh: r.refresh as string }, uid: r.uid, age: readAge(r.age) ?? null, at: readTime(r.signedInAt) };
   }
-  if (r.v === 2) return { tokens: { access: r.access as string, refresh: r.refresh as string }, uid: null, age: null };
-  return { tokens: stored, uid: null, age: null };
+  if (r.v === 2) return { tokens: { access: r.access as string, refresh: r.refresh as string }, uid: null, age: null, at: null };
+  return { tokens: stored, uid: null, age: null, at: null };
 }
 
 // RA-11: whatever the endpoint hands back, refresh() reads a verdict it can use, or `unavailable` —
@@ -101,6 +112,7 @@ export class AuthSession {
   // C1: set only for a v2 record; null for a v1 pair. Ended with the tokens.
   private uid: string | null = null;
   private age: AgePass | null = null;
+  private at: number | null = null;
   private inFlightRefresh: Promise<string | null> | null = null;
   // Bumped whenever the held session is replaced or ended, so a refresh answer that lands after a
   // sign-out (or a sign-in as another account) can never install or clear the newer session.
@@ -110,6 +122,10 @@ export class AuthSession {
   private holdUntil = 0;
   private holdLength = 0;
   private unavailableInARow = 0;
+
+  // BE-856: the calls out now whose answer renews this session, and the refresh token the server refused meanwhile.
+  private renewals = 0;
+  private refusedMeanwhile: string | null = null;
 
   constructor(private readonly deps: AuthSessionDeps) {}
 
@@ -150,6 +166,7 @@ export class AuthSession {
       this.tokens = loaded.tokens;
       this.uid = loaded.uid;
       this.age = loaded.age;
+      this.at = loaded.at;
     }
     return this.tokens !== null;
   }
@@ -181,6 +198,11 @@ export class AuthSession {
     return this.tokens ? this.uid : null;
   }
 
+  // MB-442: when this phone signed in, from the held record; null for a record without it.
+  getSignedInAt(): number | null {
+    return this.tokens ? this.at : null;
+  }
+
   // C1: read-only. The ms left of the hold after an unavailable refresh, or null when none holds; for
   // the connection port's retryAfterMs. Reading it changes nothing.
   refreshHold(): number | null {
@@ -205,7 +227,7 @@ export class AuthSession {
       if (typeof r.uid !== 'string' || !SESSION_UID_PATTERN.test(r.uid)) throw new Error('session record: malformed uid');
       const age = r.age === undefined ? undefined : readAge(r.age);
       if (r.age !== undefined && !age) throw new Error('session record: malformed age');
-      record = { v: 2, access: r.access, refresh: r.refresh, uid: r.uid, ...(age ? { age } : {}) };
+      record = { v: 2, access: r.access, refresh: r.refresh, uid: r.uid, ...(age ? { age } : {}), ...(readTime(r.signedInAt) !== null ? { signedInAt: r.signedInAt } : {}) };
     }
     this.epoch += 1;
     this.inFlightRefresh = null; // a new session never joins the old one's refresh
@@ -214,19 +236,51 @@ export class AuthSession {
       this.tokens = { access: record.access, refresh: record.refresh };
       this.uid = record.uid;
       this.age = record.age ?? null;
+      this.at = record.signedInAt ?? null;
       await this.deps.saveTokens(record);
     } else {
       this.tokens = input;
       this.uid = null;
       this.age = null;
+      this.at = null;
       await this.deps.saveTokens(input);
+    }
+  }
+
+  // The server answered the held session's own request with a fresh pair (a password change, "sign out every other
+  // phone"): the same account on the same phone, so it is a rotation, not a sign-in. The epoch, the age pass and the
+  // sign-in time stay, and a refresh of the replaced pair that is still out is answered to nobody.
+  async renewSession(tokens: TokenPair, opts: { onlyIfEpoch: number }): Promise<boolean> {
+    if (!isToken(tokens.access) || !isToken(tokens.refresh)) throw new Error('session renewal: tokens required');
+    if (opts.onlyIfEpoch !== this.epoch || !this.tokens) return false;
+    this.inFlightRefresh = null;
+    this.endHold();
+    this.tokens = { access: tokens.access, refresh: tokens.refresh };
+    try { await this.deps.saveTokens(this.stored(this.tokens)); } catch { /* it works this run; persistence is best-effort */ }
+    return true;
+  }
+
+  // BE-856: runs a call whose answer renews this session ("sign out every other phone", a password or an address change). The
+  // server revokes the held pair before it answers, so a refusal of that pair in the meantime (the socket's way back, another
+  // request's 401) is no verdict on the session yet: it counts when the call is over and brought no new pair.
+  async whileRenewing<T>(run: () => Promise<T>): Promise<T> {
+    this.renewals += 1;
+    try {
+      return await run();
+    } finally {
+      this.renewals -= 1;
+      if (this.renewals === 0) {
+        const refused = this.refusedMeanwhile;
+        this.refusedMeanwhile = null;
+        if (refused !== null && this.tokens?.refresh === refused) await this.endQuietly('dead');
+      }
     }
   }
 
   // The item a held session is stored as: a v2 record keeps its uid and age through a rotation.
   private stored(tokens: TokenPair): StoredSession {
     if (this.uid === null) return tokens;
-    return { v: 2, access: tokens.access, refresh: tokens.refresh, uid: this.uid, ...(this.age ? { age: this.age } : {}) };
+    return { v: 2, access: tokens.access, refresh: tokens.refresh, uid: this.uid, ...(this.age ? { age: this.age } : {}), ...(this.at !== null ? { signedInAt: this.at } : {}) };
   }
 
   // C1 (RA-119): a hold whose remaining time exceeds its own length is over, so a clock that stepped
@@ -251,6 +305,8 @@ export class AuthSession {
     // after the hold asks again.
     if (this.holdRemaining() > 0) return null;
 
+    if (this.refusedMeanwhile === refreshToken) return null; // BE-856: refused already; the renewal that is out decides
+
     const flight = this.rotate(refreshToken, this.epoch);
     this.inFlightRefresh = flight;
     const settle = () => { if (this.inFlightRefresh === flight) this.inFlightRefresh = null; };
@@ -270,7 +326,17 @@ export class AuthSession {
   async endAsDead(opts: { onlyIfEpoch?: number } = {}): Promise<boolean> {
     if (opts.onlyIfEpoch !== undefined && opts.onlyIfEpoch !== this.epoch) return false;
     if (!this.tokens) return false;
+    if (this.renewals > 0) { this.refusedMeanwhile = this.tokens.refresh; return false; }
     await this.endQuietly('dead');
+    return true;
+  }
+
+  // S-17: the server revoked this account's sessions. Scoped like clear(); never rejects. False when nothing was held.
+  async endAsRevoked(reason: unknown, opts: { onlyIfEpoch?: number } = {}): Promise<boolean> {
+    if (opts.onlyIfEpoch !== undefined && opts.onlyIfEpoch !== this.epoch) return false;
+    if (!this.tokens) return false;
+    const named = typeof reason === 'string' && REVOKED_REASONS.has(reason) ? reason as RevokedReason : null;
+    try { await this.end('revoked', named); } catch { /* ended in memory; a Keychain failure must not reject */ }
     return true;
   }
 
@@ -282,6 +348,8 @@ export class AuthSession {
       outcome = { kind: 'unavailable' }; // a throw is not the server's verdict
     }
     if (epoch !== this.epoch) return null; // the session changed while this answer was in flight
+    if (this.tokens?.refresh !== refreshToken) return this.tokens?.access ?? null; // renewed meanwhile: the new pair stands
+    if (outcome.kind === 'dead' && this.renewals > 0) { this.refusedMeanwhile = refreshToken; return null; }
     if (outcome.kind === 'dead') { await this.endQuietly('dead'); return null; }
     if (outcome.kind !== 'ok') { this.holdAfterUnavailable(outcome.retryAfterMs); return null; }
     this.endHold();
@@ -294,7 +362,7 @@ export class AuthSession {
     try { await this.end(reason); } catch { /* ended in memory; a Keychain failure must not make refresh throw */ }
   }
 
-  private async end(reason: SessionEndReason): Promise<void> {
+  private async end(reason: SessionEndReason, revokedReason: RevokedReason | null = null): Promise<void> {
     const held = this.tokens !== null;
     const endedEpoch = this.epoch; // RA-118: captured before the end moves it
     this.epoch += 1;
@@ -303,14 +371,36 @@ export class AuthSession {
     this.tokens = null;
     this.uid = null;
     this.age = null;
+    this.at = null;
     try {
       await this.deps.clearTokens();
     } finally {
       if (held) {
         for (const listener of [...this.listeners]) {
-          try { listener({ type: 'ended', reason, epoch: endedEpoch }); } catch { /* a listener never breaks the session */ }
+          const event: SessionEvent = reason === 'revoked'
+            ? { type: 'ended', reason, revokedReason, epoch: endedEpoch }
+            : { type: 'ended', reason, epoch: endedEpoch };
+          try { listener(event); } catch { /* a listener never breaks the session */ }
         }
       }
     }
   }
+}
+
+// S-17 seam for track 2: the socket's `auth_revoked` handler calls handleRevoked(payload or reason). The target is the
+// app's one AuthSession, bound by session.ts (bound here rather than imported, so this module has no cycle).
+let boundTarget: AuthSession | null = null;
+
+export function bindRevokeTarget(session: AuthSession | null): void {
+  boundTarget = session;
+}
+
+export function revokeTarget(): AuthSession | null {
+  return boundTarget;
+}
+
+export async function handleRevoked(payload: unknown): Promise<boolean> {
+  if (!boundTarget) return false;
+  const reason = payload !== null && typeof payload === 'object' ? (payload as { reason?: unknown }).reason : payload;
+  return boundTarget.endAsRevoked(reason);
 }

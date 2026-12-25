@@ -118,10 +118,13 @@ describeRealRedis('J2 T11: the #verify, literally (slow)', (url) => {
     expect(await leftovers(user._id)).toEqual({ profiles: 0, keys: 0 });
   });
 
-  // NF-A (the privacy-page re-check): the serving lane queues a recompute for any account whose baseline
-  // is not cached, whatever its consent. Cases 4 and 5 run that job to the end and show the gate keeps it
-  // from reading or writing any health data. The job is promoted instead of waiting out its 5 seconds.
-  describe('NF-A: a playlist for an account without a current grant', () => {
+  // NF-A (the privacy-page re-check): an account without a current grant asks for a playlist. Since R-04 (DEC-208)
+  // the playlist's targets read no health data (generation/targetsBuilder.js), so the playlist queues NO recompute,
+  // which cases 4 and 5 pin first. The recompute is still queued for an uncached baseline by the one caller left,
+  // the live biometric lane's `peekBaselines` (sockets/biometricHandler.js), whatever the consent; the cases then
+  // queue it that way and run it to the end, and show the gate keeps it from reading or writing any health data.
+  // The job is promoted instead of waiting out its 5 seconds.
+  describe('NF-A: an account without a current grant (a playlist queues no recompute since R-04; one the live lane queues is gated)', () => {
     const IORedis = require('ioredis');
     const { Queue } = require('bullmq');
     const MorningState = require('../app/models/MorningState');
@@ -144,17 +147,26 @@ describeRealRedis('J2 T11: the #verify, literally (slow)', (url) => {
         connection.disconnect();
       }
     }
-    /** The playlist, then its one queued recompute run to the end; what the job did is returned. */
+    /**
+     * The playlist, which queues nothing; then the recompute the live lane's baseline peek queues, run to the end.
+     * What the job did is returned.
+     */
     async function playlistThenJob(user) {
       baselinesService._resetRefreshCooldown();
       for (const level of ['log', 'info', 'warn', 'error']) console[level].mockClear();
       const compute = jest.spyOn(baselinesService, 'computeBaselines');
+      const peek = jest.spyOn(baselinesService, 'peekBaselines');
 
       const targets = await buildTargets({ userId: String(user._id), moodKey: 'calm' });
-      expect(targets).toEqual(expect.objectContaining({ hourOfDay: expect.any(Number) }));
+      expect(targets).toEqual(expect.objectContaining({ hourOfDay: expect.any(Number), healthInputs: false }));
+      // R-04: a refresh used to land a moment after buildTargets returned (it is not awaited); give it the time.
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(peek).not.toHaveBeenCalled();
+      expect(await redis.zcard(`${S}delayed`)).toBe(0);
+      expect(await redis.llen(`${S}wait`)).toBe(0);
 
-      // The serving lane queues the refresh without awaiting it (baselines._scheduleRefresh), so it lands
-      // a moment after buildTargets returns.
+      // The live lane's peek on an uncached baseline: it queues the refresh without awaiting it.
+      expect(await baselinesService.peekBaselines(String(user._id))).toBeNull();
       const deadline = Date.now() + 10_000;
       while ((await redis.zcard(`${S}delayed`)) === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
       await new Promise((r) => setTimeout(r, 100)); // and nothing else is still landing
@@ -174,7 +186,7 @@ describeRealRedis('J2 T11: the #verify, literally (slow)', (url) => {
       ]);
     }
 
-    it('4. never granted: the playlist queues one job, which runs and writes no health data', async () => {
+    it('4. never granted: the playlist queues no recompute; a recompute queued by the live lane runs and writes no health data', async () => {
       const user = await User.create({ ssoProvider: 'google', ssoId: 'sso-nfa-never', email: 'nfa-never@example.com' });
       expect(await ConsentRecord.countDocuments({ userId: user._id })).toBe(0);
       expect(await MedicalProfile.countDocuments({ userId: user._id })).toBe(0);
@@ -185,7 +197,7 @@ describeRealRedis('J2 T11: the #verify, literally (slow)', (url) => {
       await expectNothingRead(user, run);
     });
 
-    it('5. granted, then withdrawn: the playlist that follows leaves the profile count as the withdrawal left it', async () => {
+    it('5. granted, then withdrawn: the playlist that follows queues no recompute, and one the live lane queues leaves the profile count as the withdrawal left it', async () => {
       const user = await User.create({ ssoProvider: 'google', ssoId: 'sso-nfa-withdrawn', email: 'nfa-withdrawn@example.com' });
       await ConsentRecord.create({ userId: user._id, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date() });
       await MedicalProfile.create({ userId: user._id, fitnessLevel: 'active' });

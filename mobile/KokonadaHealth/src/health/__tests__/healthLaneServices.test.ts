@@ -13,8 +13,14 @@ export {};
 
 const mockPlatform = { OS: 'android', Version: 31 as number | string };
 const mockBleGrants = new Map<string, boolean>();
+// R-08: the Bluetooth feed connects only to the strap associated through the CompanionDeviceManager
+// picker, which the Strap facade reads from the KokonadaStrap module.
+const MOCK_STRAP_ADDRESS = 'AA:BB:CC:DD:EE:01';
 jest.mock('react-native', () => ({
   get Platform() { return mockPlatform; },
+  NativeModules: {
+    KokonadaStrap: { associations: async () => [{ associationId: 1, address: MOCK_STRAP_ADDRESS, name: 'HRM' }] },
+  },
   PermissionsAndroid: {
     PERMISSIONS: { BLUETOOTH_SCAN: 'scan', BLUETOOTH_CONNECT: 'connect', ACCESS_FINE_LOCATION: 'loc' },
     RESULTS: { GRANTED: 'granted', DENIED: 'denied' },
@@ -612,16 +618,19 @@ describe('compliance B6 — withdraw, Disconnect and logout end the feed for goo
     running = w.svc.healthLane;
     w.svc.healthLane.setPushDemand(true); // Live on: the feed sends
     await w.svc.healthLane.evaluate({ allowStart: true });
+    await settle(); // the association is read before the scan starts (R-08)
     const manager = mockBleManagers[0] as unknown as { startDeviceScan: jest.Mock; destroy: jest.Mock };
     const onScan = manager.startDeviceScan.mock.calls[0][2];
 
     let onReading: (err: unknown, ch: { value: string } | null) => Promise<void> = async () => {};
     interface FakeStrap {
+      id: string;
       connect: jest.Mock; discoverAllServicesAndCharacteristics: jest.Mock;
       monitorCharacteristicForService: jest.Mock; cancelConnection: jest.Mock;
     }
     const makeStrap = (): FakeStrap => {
       const strap: FakeStrap = {
+        id: MOCK_STRAP_ADDRESS,
         connect: jest.fn(async () => strap),
         discoverAllServicesAndCharacteristics: jest.fn(async () => strap),
         monitorCharacteristicForService: jest.fn((_s: string, _c: string, listener: typeof onReading) => {
@@ -843,5 +852,37 @@ describe('createInterimPushDemand — the uid a choice is recorded under (RA-5)'
     expect(d.current()).toBe(false);
     s.verified = 'session-uid';
     expect(d.current()).toBe(true);
+  });
+});
+
+// MB-789: the mark of a half-finished history upload belongs to the grant the server named, for this account only.
+describe('currentGrantId', () => {
+  it('is the grant of the last answer; an answer that did not come changes nothing; a withdrawal ends it', async () => {
+    const w = load();
+    running = w.svc.healthLane;
+    w.signIn('user-1');
+    mockHc.granted = [HC_GRANT];
+    backend.consent = { granted: true, staleVersion: false, grantId: 'g1' } as FakeBackend['consent'];
+    expect(w.svc.currentGrantId('user-1')).toBeNull();
+    await w.svc.healthLane.evaluate();
+    expect([w.svc.currentGrantId('user-1'), w.svc.currentGrantId('user-2')]).toEqual(['g1', null]);
+    backend.consentMode = 'offline';
+    await w.svc.healthLane.evaluate();
+    expect(w.svc.currentGrantId('user-1')).toBe('g1');
+    backend.consentMode = 'ok';
+    backend.consent = { granted: false, staleVersion: false, grantId: null } as FakeBackend['consent'];
+    await w.svc.healthLane.evaluate();
+    expect(w.svc.currentGrantId('user-1')).toBeNull();
+  });
+
+  it('a withdrawal made here ends it at once', async () => {
+    const w = load();
+    running = w.svc.healthLane;
+    w.signIn('user-1');
+    mockHc.granted = [HC_GRANT];
+    backend.consent = { granted: true, staleVersion: false, grantId: 'g1' } as FakeBackend['consent'];
+    await w.svc.healthLane.evaluate();
+    await w.svc.onConsentWithdrawn();
+    expect(w.svc.currentGrantId('user-1')).toBeNull();
   });
 });

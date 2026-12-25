@@ -29,8 +29,14 @@ const without = (xml: string, row: string) => {
   if (!xml.includes(row)) throw new Error(`fixture anchor missing: ${row}`);
   return xml.replace(row, '');
 };
-// Today's merged release manifest with rxandroidble's two rows taken out: what the fix produces.
-const CLEAN = RX_ROWS.reduce(without, TODAY);
+// 55d68cc with rxandroidble's two rows taken out: what the MB-093 fix produced. Since DEC-212 it is still
+// refused, for the three Health Connect permissions track 5 removed (R-14).
+const LEGACY_CLEAN = RX_ROWS.reduce(without, TODAY);
+// The merged release manifest after track 5 (ADR-0022, DEC-212), as Gradle wrote it
+// (processReleaseMainManifest): the set's foreground service, its notification, WorkManager's outbox and
+// the Kokonada lock in; sleep, HRV and the >30-day history out. The fixture every rule below plants into.
+const CLEAN = fs.readFileSync(path.join(__dirname, '../__fixtures__/merged-release-manifest-t5.xml'), 'utf8');
+const DEC_212_REMOVED = ['health.READ_HEART_RATE_VARIABILITY', 'health.READ_SLEEP', 'health.READ_HEALTH_DATA_HISTORY'];
 
 const APP_OPEN = '<application';
 const plant = (row: string, xml = CLEAN) => {
@@ -65,25 +71,45 @@ describe('manifestFacts reads every permission element with the attributes the g
 });
 
 describe('the release permission gate on real Gradle output', () => {
-  it('today\'s merged release manifest (55d68cc) fails on exactly its two rxandroidble rows, lines 90-91', () => {
+  it('the merged release manifest of 55d68cc fails on its two rxandroidble rows (lines 90-91) and the three DEC-212 rows', () => {
     const lines = TODAY.split(/\r?\n/).map((l) => l.trim());
     expect(lines[89]).toBe(RX_ROWS[0]);
     expect(lines[90]).toBe(RX_ROWS[1]);
     const problems = checkUploadManifest(TODAY, 'release');
-    expect(problems).toHaveLength(2);
-    expect(problems[0]).toMatch(/<uses-permission-sdk-23> android\.permission\.ACCESS_COARSE_LOCATION: location for API 23 and up/);
-    expect(problems[1]).toMatch(/<uses-permission-sdk-23> android\.permission\.ACCESS_FINE_LOCATION: location for API 23 and up/);
+    expect(problems).toHaveLength(5);
+    expect(problems.filter((p: string) => /<uses-permission-sdk-23> android\.permission\.ACCESS_(COARSE|FINE)_LOCATION: location for API 23 and up/.test(p))).toHaveLength(2);
+    for (const removed of DEC_212_REMOVED) {
+      expect(problems.filter((p: string) => p.includes(`${P(removed)}: removed by DEC-212`))).toHaveLength(1);
+    }
   });
 
-  it('passes once those two rows are gone, with FINE still declared, capped at API 30', () => {
+  it('55d68cc without the two rxandroidble rows fails on exactly the three DEC-212 rows (R-14)', () => {
+    const problems = checkUploadManifest(LEGACY_CLEAN, 'release');
+    expect(problems).toHaveLength(3);
+    expect(problems.join('\n')).toMatch(/health\.READ_SLEEP: removed by DEC-212/);
+  });
+
+  it('the track 5 manifest passes, with FINE still declared, capped at API 30, and no sleep', () => {
     expect(checkUploadManifest(CLEAN, 'release')).toEqual([]);
     expect(manifestFacts(CLEAN).permissionEntries.filter((e: { name: string }) => /LOCATION/.test(e.name)))
       .toEqual([{ element: 'uses-permission', name: P('ACCESS_FINE_LOCATION'), maxSdkVersion: '30', flags: null }]);
+    expect(namesIn(CLEAN)).not.toContain(P('health.READ_SLEEP'));
   });
 
-  it('the release allow-list is exactly the permission set of that manifest, less the two refused rows', () => {
+  it('the release allow-list is exactly the permission set of the track 5 manifest', () => {
     expect([...allowedPermissions('release', 'com.kokonadahealth')].sort()).toEqual(namesIn(CLEAN));
-    expect(namesIn(CLEAN)).toHaveLength(15);
+    expect(namesIn(CLEAN)).toEqual([
+      P('ACCESS_FINE_LOCATION'), P('ACCESS_NETWORK_STATE'), P('BLUETOOTH'), P('BLUETOOTH_ADMIN'), P('BLUETOOTH_CONNECT'),
+      P('BLUETOOTH_SCAN'), P('FOREGROUND_SERVICE'), P('FOREGROUND_SERVICE_CONNECTED_DEVICE'), P('INTERNET'),
+      P('POST_NOTIFICATIONS'), P('RECEIVE_BOOT_COMPLETED'), P('USE_BIOMETRIC'), P('USE_FINGERPRINT'), P('VIBRATE'),
+      P('WAKE_LOCK'), 'com.kokonadahealth.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION', P('health.READ_HEART_RATE'),
+      P('health.READ_RESTING_HEART_RATE'),
+    ].sort());
+  });
+
+  it.each(DEC_212_REMOVED)('%s, planted back, is refused as removed by DEC-212', (removed) => {
+    const problems = checkUploadManifest(plant(`<uses-permission android:name="${P(removed)}" />`), 'release');
+    expect(problems).toEqual([expect.stringContaining(`${P(removed)}: removed by DEC-212`)]);
   });
 });
 
@@ -137,7 +163,7 @@ describe('the debug build types', () => {
   });
 
   it('every other rule holds for debug too', () => {
-    expect(checkUploadManifest(TODAY, 'debug')).toHaveLength(2);
+    expect(checkUploadManifest(TODAY, 'debug')).toHaveLength(5);
     expect(checkUploadManifest(plant(`<uses-permission android:name="${P('CAMERA')}" />`), 'debug').join('\n')).toMatch(/CAMERA, which is not on the debug permission allow-list/);
   });
 });
@@ -185,13 +211,17 @@ describe('the CLI runs the gate on every merged manifest of an uploadable varian
   });
 
   it('exits 0 on the fixed manifests and says how many permissions it checked', () => {
-    place('release', CLEAN);
+    // Track 5's manifest is older than the share provider, which the same command requires (assertManifests.test.ts).
+    const withShare = (xml: string) => xml.replace('</application>', `<provider android:name="com.kokonadahealth.share.ShareFileProvider"
+      android:authorities="com.kokonadahealth.share" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" /></provider></application>`);
+    place('release', withShare(CLEAN));
     place('lab', LAB);
-    place('debug', plant(`<uses-permission android:name="${P('SYSTEM_ALERT_WINDOW')}" />`));
+    place('debug', withShare(plant(`<uses-permission android:name="${P('SYSTEM_ALERT_WINDOW')}" />`)));
     const r = cli();
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/release \(merged_manifest\): no Design Lab; 15 permissions, all on the release allow-list/);
-    expect(r.stdout).toMatch(/debug \(merged_manifest\): no Design Lab; 16 permissions, all on the debug allow-list/);
+    expect(r.stdout).toMatch(/release \(merged_manifest\): no Design Lab; 18 permissions, all on the release allow-list/);
+    expect(r.stdout).toMatch(/debug \(merged_manifest\): no Design Lab; 19 permissions, all on the debug allow-list/);
   });
 });

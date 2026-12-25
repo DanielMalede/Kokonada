@@ -1,6 +1,6 @@
 'use strict';
 
-const { byId } = require('./stateTaxonomy');
+const { byId, HR_DEPENDENT_AXES } = require('./stateTaxonomy');
 
 /**
  * §0.4 S13 — THE HONEST "WHY THIS MIX" LINE.
@@ -79,6 +79,9 @@ function evidencedTemplate(affect) {
   const text = typeof template?.text === 'string' ? template.text.trim() : '';
   if (!text || !Array.isArray(template?.claims)) return null;
 
+  // A degraded run withheld the heart rate, so a sentence that leans on a heart-rate axis is not evidenced,
+  // whatever mass a declared activity prior lent that axis (R-07's HR path).
+  if (affect?.degraded && template.claims.some((axis) => HR_DEPENDENT_AXES.includes(axis))) return null;
   for (const axis of template.claims) {
     if (massOf(affect?.axes, axis) <= EXPLAIN_MIN_MASS) return null;
   }

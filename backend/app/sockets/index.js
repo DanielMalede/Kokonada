@@ -1,7 +1,8 @@
 'use strict';
 
 const { Server } = require('socket.io');
-const { verifyToken } = require('../utils/jwt');
+const { verifyTyped } = require('../services/auth/typedTokens');
+const { epochHolds, tokenEpoch } = require('../services/auth/epoch');
 const { isRevoked } = require('../utils/tokenDenylist');
 const User = require('../models/User');
 const { registerBiometricHandler } = require('./biometricHandler');
@@ -11,7 +12,35 @@ const { captureException } = require('../config/sentry');
 // (e.g. the watch HR ingest controller) can look up a user's browser socket.
 let _io = null;
 
-function createSocketServer(httpServer) {
+// Seam SM-2: one handlers file per track (set = track 3, offers = track 4, account = track 6), each an array of
+// register(socket, deps) functions, required by literal path so the source guards can follow every module.
+// Registered on every connection in that order, after the biometric handler. A malformed entry stops the server.
+const HANDLER_GROUPS = Object.freeze([
+  { file: 'set', handlers: require('./handlers.d/set') },
+  { file: 'offers', handlers: require('./handlers.d/offers') },
+  { file: 'account', handlers: require('./handlers.d/account') },
+]);
+function loadHandlers(groups) {
+  const out = [];
+  for (const { file, handlers } of groups) {
+    if (!Array.isArray(handlers)) throw new Error(`handlers.d/${file}.js must export an array of register(socket, deps)`);
+    handlers.forEach((register, i) => {
+      if (typeof register !== 'function') throw new Error(`handlers.d/${file}.js[${i}] must be a register(socket, deps) function`);
+      out.push({ file, register });
+    });
+  }
+  return out;
+}
+
+// The wire version the client declared in handshake.auth.wire (socket.md § Versioning). A client that declares
+// none, or anything but a small positive integer, is a wire v2 client: what every shipping client is today.
+const LEGACY_WIRE = 2;
+function parseWire(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 1000 ? value : LEGACY_WIRE;
+}
+
+function createSocketServer(httpServer, { handlerGroups = HANDLER_GROUPS } = {}) {
+  const handlers = loadHandlers(handlerGroups);
   // No `cors` option at all. Engine.IO only builds a CORS middleware when `opts.cors` is truthy,
   // so omitting it emits no Access-Control-Allow-Origin and no browser page can open this socket.
   // It was never a real gate anyway — Engine.IO wires the same `cors` npm middleware, which sets
@@ -41,7 +70,9 @@ function createSocketServer(httpServer) {
 
       if (!token) return next(new Error('unauthorized'));
 
-      const payload = verifyToken(token);
+      // Handshake (socket.md, BE-124): an access token only. An offer, erase, stepup, reset or connect token
+      // opens no socket.
+      const { claims: payload } = verifyTyped(token, ['access']);
 
       // A logged-out (revoked-jti) token must not open a socket either — the
       // HTTP middleware already refuses it; this door has to match. (audit S8-1)
@@ -54,6 +85,8 @@ function createSocketServer(httpServer) {
       );
 
       if (!user || user.deletedAt) return next(new Error('unauthorized'));
+      // ...issued under the account's current epoch: a phone signed out elsewhere opens nothing.
+      if (!epochHolds(payload, user)) return next(new Error('unauthorized'));
 
       socket.data.user = user;
       // Sockets outlive JWTs. Remember the expiry so in-session packets can be
@@ -61,12 +94,16 @@ function createSocketServer(httpServer) {
       // and the jti so logout can kill exactly this token's socket. (audit S8-4)
       socket.data.tokenExp = payload.exp || null;
       socket.data.jti = payload.jti || null;
+      socket.data.wire = parseWire(socket.handshake.auth?.wire);
+      socket.data.ep = tokenEpoch(payload);
+      socket.data.did = payload.did ?? null;
       next();
     } catch (err) {
       // Bad/expired tokens are routine and expected — don't report those. Anything
       // else caught here (e.g. a DB error while loading the user) is a real fault that
       // was previously swallowed silently; surface it.
-      const expected = err && (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError');
+      const expected = err && (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError'
+        || err.name === 'TypedTokenError');
       if (!expected) captureException(err, { scope: 'socket.auth' });
       next(new Error('unauthorized'));
     }
@@ -104,6 +141,16 @@ function createSocketServer(httpServer) {
       captureException(err, { scope: 'socket', userId: String(socket.data.user?._id) });
     });
     registerBiometricHandler(socket);
+    const deps = Object.freeze({ io });
+    for (const { file, register } of handlers) {
+      const report = (err) => captureException(err, { scope: 'socket.handlers', file });
+      try {
+        const out = register(socket, deps);
+        if (out && typeof out.then === 'function') out.then(undefined, report);
+      } catch (err) {
+        report(err);
+      }
+    }
   });
 
   _io = io;
@@ -114,4 +161,4 @@ function getIo() {
   return _io;
 }
 
-module.exports = { createSocketServer, getIo };
+module.exports = { createSocketServer, getIo, loadHandlers, parseWire, HANDLER_GROUPS };

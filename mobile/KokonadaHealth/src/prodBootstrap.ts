@@ -8,11 +8,12 @@ import type { KokonadaUser } from './auth/auth';
 import { playbackSocket, player, orchestrator, kokoSocket } from './experience/playback/playbackServices';
 import { connectPlayerIfLinked } from './experience/player/playerBootGate';
 import type { IntegrationsStatus } from './experience/profile/profileController';
-import { healthLane, createInterimPushDemand } from './health/healthLaneServices';
+import { healthLane, countPairedStrap, createInterimPushDemand, latestHealthConnectHr, currentGrantId, onConsentWithdrawn, onWearableLinked, strapReady } from './health/healthLaneServices';
 import { configureHealthReadGate } from './health/healthReadGate';
-import { bindLiveHrSwitchKV } from './health/liveHrSwitch';
-import { syncMedicalProfile } from './health/healthSync';
-import { store } from './state/store';
+import { bindLiveHrSwitchKV, liveHrLinkKey, liveHrSwitch } from './health/liveHrSwitch';
+import { forgetImport, holdImport, importState, openImport, subscribeImport, syncMedicalProfile } from './health/healthSync';
+import { store, warmStore } from './state/store';
+import { resetEmotion } from './state/cold/emotionSlice';
 import { ColdPersistence } from './state/cold/coldPersistence';
 import { setColdPersistence } from './state/cold/coldPersistenceHolder';
 import { createSecureStore } from './storage/secureStoreFactory';
@@ -22,6 +23,7 @@ import { nowPlayingStore } from './experience/playback/nowPlayingStore';
 import { bindOnboardingKV } from './onboarding/onboardingStore';
 import { bindConnectKV, connectStore } from './experience/connect/connectStore';
 import type { SecureStore } from './storage/secureStore';
+import { createV3Health } from './app/v3Health';
 
 // Production ignition. Composes the tested `bootstrapApp` sequence with the real
 // singletons, adds identity recovery (a stored session → GET /api/auth/me → currentUser
@@ -39,7 +41,10 @@ export function bootSecureStore(): SecureStore | null {
 let coldPersistence: ColdPersistence | null = null;
 
 function makeColdPersistence(): ColdPersistenceLike {
-  if (!secureStore) return { rehydrate() {}, attach() {} };
+  // SA-V2NT-7 (b), RA-16: with no store there is nothing to load, but the previous account's taps and activity may still sit in
+  // memory (a session that died without a logout), and the socket would send them under the next account. So a load with
+  // no store is a reset.
+  if (!secureStore) return { rehydrate() { store.dispatch(resetEmotion()); }, attach() {} };
   // RA-3: one writer at a time. A session that ended without a logout (a dead refresh) never had its
   // writer wiped, and a write it still had pending would land under the next account's key.
   coldPersistence?.detach();
@@ -228,6 +233,18 @@ export async function startApp(): Promise<void> {
 // After a fresh login: wire the authenticated session (socket + biometrics + cold
 // persistence for the now-known user). Mirrors bootstrapApp's post-auth steps.
 export async function onSignedIn(): Promise<void> {
+  // SA-V2NT-7: the account swap of the emotional state comes FIRST and in its own try. It used to follow resume() and
+  // ensureConnected() in one try, so a throw in either left the previous account's writer attached under the new
+  // account's id. Whatever else fails, the swap has happened, or the state has been reset.
+  try {
+    if (getCurrentUserId()) {
+      const cp = makeColdPersistence();
+      cp.rehydrate();
+      cp.attach();
+    }
+  } catch {
+    try { coldPersistence?.detach(); store.dispatch(resetEmotion()); } catch { /* best-effort */ }
+  }
   try {
     // HX-2 B1: a Spotify disconnect suspends the playback conductor (a late playlist must not
     // reconnect Spotify). A fresh sign-in starts clean; the player still connects only on the
@@ -243,9 +260,6 @@ export async function onSignedIn(): Promise<void> {
     // consented.
     void healthLane.stop({ forgetToken: true }).then(() => healthLane.evaluate({ allowStart: true }));
     if (getCurrentUserId()) {
-      const cp = makeColdPersistence();
-      cp.rehydrate();
-      cp.attach();
       // §4: hydrate the Connect gate for the freshly-signed-in account — a returning account that
       // already resolved on this device skips Connect Services; a new one sees it.
       if (secureStore) {
@@ -533,3 +547,48 @@ export async function completeSignIn(input: SignInCompletion): Promise<SignInCom
   if (input.policyVersion !== undefined) state.deps.policy.serverVersion(input.policyVersion);
   return { ok: true, uid: record.uid, epoch: mine };
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// MB-441: what the v3 app needs of this file (src/app/pebbleIgnition.ts runs it). The encrypted store, the health-read
+// gate and the live-HR switch over it, and the health lane. No push demand: under v3 nothing sets it, so it stays off.
+export async function openV3Store(): Promise<void> {
+  countPairedStrap();
+  if (secureStore) return;
+  try { secureStore = await createSecureStore(); } catch { secureStore = null; }
+  const s = secureStore;
+  if (s) bindLiveHrSwitchKV({ ...kvOver(s), delete: (k: string) => { s.removeItem(k); } });
+  runStep('readGate', () => configureHealthReadGate({ kv: s ? { getString: (k: string) => s.getItem(k) } : null }));
+}
+
+/** MB-557: when the lane runs under v3 (src/app/v3Health.ts), bound to this phone. */
+export const v3Health = createV3Health({
+  lane: healthLane,
+  // Before GET /me named the person, the stored session's own account says whether it was linked here.
+  isLinked: () => {
+    if (getCurrentUserId()) return liveHrSwitch.isLinkedHere();
+    const uid = authSession.getSessionUid();
+    return !!uid && !!secureStore?.getItem(liveHrLinkKey(uid));
+  },
+  link: () => onWearableLinked(),
+  withdrawn: () => onConsentWithdrawn(),
+  sync: () => syncMedicalProfile({
+    kv: syncKv(secureStore),
+    grant: () => { const uid = getCurrentUserId(); return uid ? currentGrantId(uid) : null; },
+  }),
+  history: {
+    account: () => getCurrentUserId() ?? authSession.getSessionUid(),
+    open: (uid) => openImport(syncKv(secureStore), uid),
+    forget: (uid, withdrawn) => forgetImport(syncKv(secureStore), uid, withdrawn),
+    state: () => importState(),
+    subscribe: (cb) => subscribeImport(cb),
+    hold: (on) => holdImport(on),
+  },
+  strapReady,
+  feedIsStrap: () => warmStore.getState().biometricSource === 'ble',
+  latestHc: latestHealthConnectHr,
+  resetWarm: () => warmStore.getState().reset(),
+  onForeground: (cb) => {
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') cb(true); else if (st === 'background') cb(false); });
+    return () => sub?.remove(); // the test preset's AppState mock returns no subscription
+  },
+});

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Developer F6 (N-06): the languages the app ships, for Android 13+'s per-app language setting. Hebrew first. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="he" />
+    <locale android:name="en" />
+</locale-config>

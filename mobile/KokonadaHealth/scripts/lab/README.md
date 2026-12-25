@@ -47,9 +47,10 @@ Every command below is a direct `node scripts/lab/<name>.mjs` call.
     their cutover. The guard walks the import graph from `App.tsx`, and from the release entry
     `index.js` when it exists. It fails (exit 1) when that graph reaches any file under `src/pages/`,
     matched without regard to case, and prints the import chain to each such file.
-  - In `index.js`, the walk skips one edge, `./src/design/v2/preview/devRoot.tsx`, and only when every
-    occurrence of it is inside `if (__DEV__) { ... }`. Metro folds that branch away with
-    `--dev false`. Every other edge out of `index.js` is walked.
+  - In `index.js`, the walk skips two edges, `./src/design/v2/preview/devRoot.tsx` and
+    `./scripts/lab/parity/devRoot.tsx` (the parity walk), and each only when every occurrence of it is
+    inside `if (__DEV__) { ... }`. Metro folds that branch away with `--dev false`. Every other edge
+    out of `index.js` is walked.
   - The walk follows relative imports on every platform, through `importGraph.mjs`. It also follows
     the names of local packages: every `file:` or `link:` dependency in `package.json` (today
     `@kokonada/spotify-remote` and `eslint-plugin-kokonada`). A local package resolves through its
@@ -175,6 +176,23 @@ cannot prove.
   and 2.0. Beside it are a dark battery-saver shot (+DB) and a light still shot for the items with motion.
 - `capture-plans/g8-b1.json` is the session it runs in, apart from the V1 evidence session `v1.json`. Every part plan is in
   exactly one session.
+
+## The parity walk
+
+`scripts/lab/parity/` compares the app with the design prototype, state by state. It is not the lab:
+it runs in the debug build of the real package through Metro, and only while its driver answers.
+
+- `stateTable.json` is the one table: a state's name, the words that must show, the prototype's way to it
+  and what the driver has to press. `states.ts` holds the app's way to each. A state in one and not
+  in the other fails `parity/__tests__/states.test.tsx`, and so does a state that does not mount.
+- At start, `devRoot.tsx` asks `http://127.0.0.1:8099/hello` once. When a driver answers (it comes
+  through `adb reverse`), the walk is shown **instead of** the app, which is never mounted: its store,
+  session, services and saved words are not read. With no driver the app starts as usual. The
+  developer menu has the item "Parity walk" too.
+- Everything shown runs on the tests' in-memory fakes, with a fixed clock, and with the theme, the
+  language, the text size and the motion setting of the state. No setting of the phone is changed.
+- It is absent from a release: `scripts/jest/__tests__/parityWalkExcluded.test.ts` walks what Metro
+  would bundle with `--dev false`, with a planted import as the control.
 
 ## iOS
 

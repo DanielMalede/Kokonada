@@ -157,6 +157,7 @@ const withLocal = (pkg: object, files: Record<string, string> = {}) => ({
   ...files,
 });
 const DEV_ROOT = './src/design/v2/preview/devRoot.tsx';
+const PARITY_ROOT = './scripts/lab/parity/devRoot.tsx';
 const symlinked = () => {
   const root = tree({ ...BASE, 'App.tsx': "export * from './src/shared/alias';\n" });
   fs.mkdirSync(path.join(root, 'src/shared'), { recursive: true });
@@ -179,6 +180,13 @@ describe('RA-1: the release entry index.js is walked too', () => {
     expect(r.closure).not.toContain('src/design/v2/preview/devRoot.tsx');
   });
 
+  it('the parity walk is a debug-only edge too: green inside if (__DEV__), red outside it', () => {
+    const files = { ...BASE, 'scripts/lab/parity/devRoot.tsx': "export * from '../../../src/pages/alpha';\n" };
+    const guarded = checkPagesBoundary(tree({ ...files, 'index.js': `import App from './App';\nif (__DEV__) { require('${PARITY_ROOT}'); }\n` }));
+    expect(guarded.code).toBe(0);
+    expect(checkPagesBoundary(tree({ ...files, 'index.js': `import App from './App';\nrequire('${PARITY_ROOT}');\n` })).code).toBe(1);
+  });
+
   it('the devRoot edge outside if (__DEV__) is walked, and so is any other edge inside it', () => {
     const files = { ...BASE, 'src/design/v2/preview/devRoot.tsx': "export * from '../../../pages/alpha';\n", 'src/dev/other.ts': "export * from '../pages/alpha';\n" };
     expect(checkPagesBoundary(tree({ ...files, 'index.js': `import App from './App';\nimport '${DEV_ROOT}';\n` })).code).toBe(1);
@@ -187,10 +195,10 @@ describe('RA-1: the release entry index.js is walked too', () => {
     expect(checkPagesBoundary(tree({ ...files, 'index.js': `import App from './App';\nif (__DEV__) {} else { require('${DEV_ROOT}'); }\n` })).code).toBe(1);
   });
 
-  it('the real index.js names no app module beyond App, app.json and the __DEV__ devRoot', () => {
+  it('the real index.js names no app module beyond App, app.json and the two __DEV__ roots', () => {
     const file = path.join(APP, 'index.js');
     const rel = moduleSpecifiers(fs.readFileSync(file, 'utf8'), file).filter((s: string) => s.startsWith('.')).sort();
-    expect(rel).toEqual(['./App', './app.json', DEV_ROOT]);
+    expect(rel).toEqual(['./App', './app.json', PARITY_ROOT, DEV_ROOT]);
     expect(checkPagesBoundary(APP).closure).toContain('index.js');
   });
 });

@@ -36,7 +36,7 @@ jest.mock('../app/models/MusicProfile', () => ({
   findOne: jest.fn(() => {
     const profile = {
       topGenres: ['pop'], genreSet: ['pop'], knownArtistIds: ['artist-a'],
-      library: [{ id: 'lib-1', provider: 'spotify', genres: ['pop'], artist: 'Artist A' }],
+      library: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', genres: ['pop'], artist: 'Artist A' }],
     };
     const q = Promise.resolve(profile);
     q.lean = () => Promise.resolve(profile);
@@ -47,21 +47,20 @@ jest.mock('../app/services/spotify', () => ({
   getValidToken: jest.fn(async () => 'spotify-access-token'),
   fetchVibeDiscovery: jest.fn(async () => []),
   getArtistsGenres: jest.fn(async () => ({})),
-  artistGenresAvailable: jest.fn(() => true),
+  artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false),
   markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({ getValidToken: jest.fn() }));
 jest.mock('../app/services/geminiEngine', () => ({
   buildEmotionPlaylist: jest.fn(async () => ({ params: { target_bpm: 100 }, tracks: [] })),
-  adjustBiometricPlaylist: jest.fn(async () => ({ params: { target_bpm: 100 }, tracks: [] })),
 }));
 jest.mock('../app/services/playlistMixer', () => ({ personalizeWhitelist: jest.fn((t) => t) }));
 jest.mock('../app/services/features/featureService', () => ({ enqueueHydration: jest.fn(async () => ({})) }));
 jest.mock('../app/services/generation/orchestrator', () => ({
   generateV2: jest.fn(async () => ({
-    familiar: [{ id: 'lib-1', name: 'Familiar 1' }],
+    familiar: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }],
     discovery: [],
-    merged: [{ id: 'lib-1', name: 'Familiar 1' }],
+    merged: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }],
     targets: { bpmCenter: 100 },
   })),
   buildTargets: jest.fn(async () => ({ bpmCenter: 100 })),
@@ -91,7 +90,7 @@ const User = require('../app/models/User');
 const ConsentRecord = require('../app/models/ConsentRecord');
 const { recordConsent, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
 const PlaylistSession = require('../app/models/PlaylistSession');
-const { buildEmotionPlaylist, adjustBiometricPlaylist } = require('../app/services/geminiEngine');
+const { buildEmotionPlaylist } = require('../app/services/geminiEngine');
 const { registerBiometricHandler, _resetDebounceState, _debounceMap } = require('../app/sockets/biometricHandler');
 
 jest.setTimeout(120000);
@@ -222,33 +221,32 @@ describe('emotion_update keeps at most three valid taps, and the moment is writt
     ['a string', 'abc'],
     ['an object with a length', { length: 2, 0: A, 1: B }],
     ['a number', 5],
-  ])('taps that are %s are no taps: the prompt still drives the mood and the row is written', async (_label, taps) => {
+  ])('taps that are %s are no taps: the request is built from no taps, no note is sent, and the row is written', async (_label, taps) => {
     const { heldTaps, session, asked } = await generationAfter({ taps, textPrompt: 'calm evening' });
     expect(heldTaps).toEqual([]);
     expect(asked.emotionTaps).toEqual([]);
-    expect(asked.textPrompt).toBe('calm evening');
+    expect(JSON.stringify(asked)).not.toContain('calm evening'); // R-24: the note is never sent
     expect(plainTaps(session.emotionTaps)).toEqual([{ x: 0, y: 0 }]); // the schema's no-tap placeholder
-    expect(session.contextPrompt).toBe(''); // DAN-131: no health grant, so the note shapes the mix and is not kept
+    expect(session.contextPrompt).toBe('');
   });
 
-  it('control — with a current health grant the same prompt-only moment stores its note', async () => {
+  it('with a current health grant the same prompt-only moment stores no note either (R-24)', async () => {
     const { session, asked } = await generationAfter({ taps: 'abc', textPrompt: 'calm evening' }, { consenting: true });
-    expect(asked.textPrompt).toBe('calm evening');
-    expect(session.contextPrompt).toBe('calm evening');
+    expect(JSON.stringify(asked)).not.toContain('calm evening');
+    expect(session.contextPrompt).toBe('');
   });
 
-  // Dropping, not clamping, has one visible consequence, pinned so it is deliberate: when every tap is
-  // malformed and nothing else was chosen, there is no mood intent, so no mood is claimed. The request
-  // takes the heart-rate branch, as a request with no intent always has, and the row is still written.
-  it('every tap malformed and no other intent: no mood is claimed, and the row is written', async () => {
+  // Dropping, not clamping: when every tap is malformed and nothing else was chosen, the request is built from no
+  // taps (DEC-208: there is no heart-rate branch to fall to any more), and the row is still written.
+  it('every tap malformed and no other intent: the request is built from no taps, and the row is written', async () => {
     const user = await listener();
     const socket = openSocket(user);
     socket._trigger('emotion_update', { taps: [{ x: 5, y: 0 }, null], textPrompt: '', activity: null, mode: 'manual' });
     socket._trigger('request_playlist', { mode: 'manual', reqId: 8 });
     await until(() => socket.emit.mock.calls.find(([e]) => e === 'playlist_ready'), 'playlist_ready');
     const session = await until(() => PlaylistSession.findOne({ userId: user._id }), 'the PlaylistSession write');
-    expect(buildEmotionPlaylist).not.toHaveBeenCalled();
-    expect(adjustBiometricPlaylist).toHaveBeenCalledTimes(1);
+    expect(buildEmotionPlaylist).toHaveBeenCalledTimes(1);
+    expect(buildEmotionPlaylist.mock.calls[0][0].emotionTaps).toEqual([]);
     expect(plainTaps(session.emotionTaps)).toEqual([{ x: 0, y: 0 }]);
     expect(session.contextPrompt).toBe('');
   });
@@ -264,24 +262,16 @@ describe('emotion_update keeps a bounded string prompt, and the moment is writte
   ])('a prompt that is %s is no prompt: stored as "" and never sent to the model', async (_label, textPrompt) => {
     const { heldPrompt, session, asked } = await generationAfter({ taps: [A], textPrompt });
     expect(heldPrompt).toBe('');
-    expect(asked.textPrompt).toBeNull();
+    expect(asked).not.toHaveProperty('textPrompt');
     expect(session.contextPrompt).toBe('');
     expect(plainTaps(session.emotionTaps)).toEqual([A]);
   });
 
-  it('a 501-character prompt is cut to its first 500 characters, held, asked and stored', async () => {
-    const prompt = `${'a'.repeat(499)}bc`;
+  // R-24: a string prompt, of any length and under a current grant, is now dropped unread like any other value.
+  it.each([['a 501-character', `${'a'.repeat(499)}bc`], ['a 500-character', `${'z'.repeat(499)}!`]])('%s prompt is neither held, asked nor stored', async (_label, prompt) => {
     const { heldPrompt, session, asked } = await generationAfter({ taps: [A], textPrompt: prompt }, { consenting: true });
-    expect(heldPrompt).toBe(`${'a'.repeat(499)}b`);
-    expect(asked.textPrompt).toBe(`${'a'.repeat(499)}b`);
-    expect(session.contextPrompt).toBe(`${'a'.repeat(499)}b`);
-  });
-
-  it('control: a 500-character prompt is kept whole', async () => {
-    const prompt = `${'z'.repeat(499)}!`;
-    const { heldPrompt, session, asked } = await generationAfter({ taps: [A], textPrompt: prompt }, { consenting: true });
-    expect(heldPrompt).toBe(prompt);
-    expect(asked.textPrompt).toBe(prompt);
-    expect(session.contextPrompt).toBe(prompt);
+    expect(heldPrompt).toBe('');
+    expect(JSON.stringify(asked)).not.toContain(prompt.slice(0, 40));
+    expect(session.contextPrompt).toBe('');
   });
 });

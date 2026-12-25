@@ -55,3 +55,38 @@ describe('createBackendSocket — the SocketLike port over a real socket.io-clie
     expect(refused).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('createV3Socket — RA-6: the token is read at every handshake and the socket never gives up', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { createV3Socket } = require('../socketFactory');
+  afterEach(() => { for (const s of mockBuilt.splice(0)) s.disconnect(); });
+
+  it('auth is a function: a reconnect after a refresh hands the server the current token, with wire 3', () => {
+    let current = 'tok-1';
+    createV3Socket(() => current);
+    const raw = mockBuilt[0];
+    expect(typeof raw.auth).toBe('function');
+    const seen: unknown[] = [];
+    raw.auth((a: unknown) => seen.push(a));
+    current = 'tok-2';
+    raw.auth((a: unknown) => seen.push(a));
+    expect(seen).toEqual([{ token: 'tok-1', wire: 3 }, { token: 'tok-2', wire: 3 }]);
+  });
+
+  it('RA-30: the port carries socket.io\'s `active` (false once the socket will not reconnect on its own)', () => {
+    const port = createV3Socket(() => 'tok');
+    const raw = mockBuilt[0];
+    expect(port.active).toBe(raw.active);
+    port.connect();
+    expect(port.active).toBe(true);
+    port.disconnect();
+    expect(port.active).toBe(false);
+  });
+
+  it('reconnects without an attempt cap (the backoff is capped instead)', () => {
+    createV3Socket(() => 'tok');
+    const raw = mockBuilt[0];
+    expect(raw.io.reconnectionAttempts()).toBe(Infinity);
+    expect(raw.io.reconnectionDelayMax()).toBeLessThanOrEqual(30_000);
+  });
+});

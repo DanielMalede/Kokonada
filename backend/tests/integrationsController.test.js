@@ -28,7 +28,6 @@ jest.mock('../app/services/spotify', () => ({
   getTopTrackFeatures:    jest.fn(),
   paginateLikedSongs:     jest.fn(),
   paginatePlaylistTracks: jest.fn(),
-  batchAudioFeatures:     jest.fn(),
   getRecommendations:     jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({
@@ -41,7 +40,7 @@ jest.mock('../app/services/youtube', () => ({
   paginatePlaylistItems: jest.fn(),
   searchRecommendations: jest.fn(),
 }));
-jest.mock('../app/services/wearable/garmin',      () => ({ isConfigured: jest.fn().mockReturnValue(true), generatePKCE: jest.fn().mockReturnValue({ codeVerifier: 'cv', codeChallenge: 'cc' }), getAuthUrl: jest.fn(), exchangeCode: jest.fn(), getUserId: jest.fn(), requestSixMonthBackfill: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../app/services/wearable/garmin',      () => ({ isConfigured: jest.fn().mockReturnValue(true), generatePKCE: jest.fn().mockReturnValue({ codeVerifier: 'cv', codeChallenge: 'cc' }), getAuthUrl: jest.fn(), exchangeCode: jest.fn(), getUserId: jest.fn(), requestRestingHrBackfill: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../app/services/wearable/appleHealth', () => ({ ingestBatch: jest.fn() }));
 jest.mock('../app/services/wearable/healthStore', () => ({ ingestBatch: jest.fn() }));
 jest.mock('../app/services/wearable/suunto',      () => ({ verifyWebhookSignature: jest.fn(), handleWebhook: jest.fn() }));
@@ -53,6 +52,9 @@ jest.mock('../app/models/ServeEvent',    () => ({ deleteMany: jest.fn().mockReso
 // (proven on real Mongo in spotifyDisconnectErasure.integration.test.js); stubbed here like its siblings.
 jest.mock('../app/models/PlaylistSession', () => ({ updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }) }));
 jest.mock('../app/models/UnclassifiedTrack', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) }));
+// BE-560: the disconnect purge also erases the Spotify tracks listed in History (proven on real Mongo in
+// moment.spotifyErasure.integration.test.js); stubbed here like its siblings.
+jest.mock('../app/models/MomentTracks', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) }));
 // The namespace registry stays real (patternsFor): the Spotify disconnect deletes those keys strictly
 // through it (HX-2 M6), against the small stateful Redis below.
 jest.mock('../app/utils/userRedisPurge', () => ({
@@ -65,6 +67,8 @@ jest.mock('../app/config/redis', () => {
     __keys: keys,
     scan: async (_c, _m, pattern) => ['0', [...keys].filter((k) => k.startsWith(pattern.replace(/\*$/, '')))],
     del: async (...ks) => ks.reduce((n, k) => n + (keys.delete(k) ? 1 : 0), 0),
+    // The keys here hold no values; a disconnect first reads the user's set index (RA-1, #379), and no set plays.
+    get: async () => null,
   };
   return { getRedis: () => fake, connectRedis: jest.fn(), createConnection: jest.fn(), __fake: fake };
 });
@@ -94,6 +98,7 @@ const musicProfileService = require('../app/services/musicProfileService');
 const User               = require('../app/models/User');
 const MusicProfile       = require('../app/models/MusicProfile');
 const ServeEvent         = require('../app/models/ServeEvent');
+const MomentTracks       = require('../app/models/MomentTracks');
 const { __fake: redisFake } = require('../app/config/redis');
 const { signOauthState } = require('../app/utils/jwt');
 const { getConsentStatus } = require('../app/services/privacy/consent');
@@ -130,31 +135,58 @@ const nextTick = () => new Promise(r => setImmediate(r));
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
 describe('spotifyDisconnect', () => {
+  // BE-570: the purge takes one account's id only, so these users carry a real one (an ObjectId's 24 hex), and each
+  // delete filter carries it as an ObjectId.
+  const UID = '64b0000000000000000a0123';
+  const OID = new (require('mongoose').Types.ObjectId)(UID);
+  const spotifyUser = () => buildUser({ _id: UID, spotifyToken: { blob: 'x' }, musicProvider: 'spotify' });
   beforeEach(() => jest.clearAllMocks());
 
   it('clears the token and deletes the cached MusicProfile (Spotify data-handling)', async () => {
-    const user = buildUser({ spotifyToken: { blob: 'x' }, musicProvider: 'spotify' });
+    const user = spotifyUser();
     const res = buildRes();
     await ctrl.spotifyDisconnect({ user }, res, jest.fn());
 
     expect(user.spotifyToken).toBeNull();
     expect(user.musicProvider).toBeNull();
-    expect(MusicProfile.deleteOne).toHaveBeenCalledWith({ userId: 'user-123' });
+    expect(MusicProfile.deleteOne).toHaveBeenCalledWith({ userId: OID });
     expect(res.json).toHaveBeenCalledWith({ message: 'Spotify disconnected' });
   });
 
   it('erases the personalized serve history and user Redis state (Spotify retention containment)', async () => {
-    const user = buildUser({ spotifyToken: { blob: 'x' }, musicProvider: 'spotify' });
+    const user = spotifyUser();
     const res = buildRes();
-    redisFake.__keys.add('ledger:user-123:served');
+    redisFake.__keys.add(`ledger:${UID}:served`);
     redisFake.__keys.add('ledger:someone-else:served');
     await ctrl.spotifyDisconnect({ user }, res, jest.fn());
 
-    expect(ServeEvent.deleteMany).toHaveBeenCalledWith({ userId: 'user-123' });
+    expect(ServeEvent.deleteMany).toHaveBeenCalledWith({ userId: OID });
     // HX-2: observed on the Redis state itself rather than on the best-effort purgeUserKeys spy —
     // the disconnect now deletes these keys strictly (a Redis failure is a failed erasure, M6).
-    expect(redisFake.__keys.has('ledger:user-123:served')).toBe(false);
+    expect(redisFake.__keys.has(`ledger:${UID}:served`)).toBe(false);
     expect(redisFake.__keys.has('ledger:someone-else:served')).toBe(true);
+  });
+
+  it('erases only the Spotify tracks listed in History, and answers only after they are gone (BE-560)', async () => {
+    const user = spotifyUser();
+    const res = buildRes();
+    const next = jest.fn();
+    await ctrl.spotifyDisconnect({ user }, res, next);
+
+    expect(MomentTracks.deleteMany).toHaveBeenCalledWith({ userId: OID, provider: 'spotify' });
+    expect(next).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ message: 'Spotify disconnected' });
+  });
+
+  it('a failed History erasure fails the disconnect instead of reporting success (BE-560)', async () => {
+    MomentTracks.deleteMany.mockRejectedValueOnce(Object.assign(new Error('down'), { name: 'MongoNetworkError' }));
+    const user = spotifyUser();
+    const res = buildRes();
+    const next = jest.fn();
+    await ctrl.spotifyDisconnect({ user }, res, next);
+
+    expect(res.json).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('momentTracks:MongoNetworkError') }));
   });
 });
 
@@ -448,10 +480,12 @@ describe('integrationsController — buildProfile wiring', () => {
       expect(garmin.getUserId).toHaveBeenCalledWith('gat');
       expect(user.garminUserId).toBe('garmin-99');
       expect(user.setToken).toHaveBeenCalledWith('wearableToken', expect.objectContaining({ accessToken: 'gat', garminUserId: 'garmin-99' }));
+      // RA-2: the consented path asks Garmin for the resting heart rate, with the access token just exchanged.
+      expect(garmin.requestRestingHrBackfill).toHaveBeenCalledWith('gat');
       expect(res.redirect).toHaveBeenCalledWith('kokonada://integrations?biometric=garmin');
     });
 
-    it('skips the 6-month backfill when the user has no current Art.9 consent (still connects)', async () => {
+    it('skips the resting-heart-rate backfill when the user has no current Art.9 consent (still connects)', async () => {
       garmin.exchangeCode.mockResolvedValue({ accessToken: 'gat', refreshToken: 'grt', expiresAt: Date.now() + 3600000 });
       garmin.getUserId.mockResolvedValue({ garminUserId: 'garmin-99' });
       getConsentStatus.mockResolvedValueOnce({ granted: false, currentVersion: 1, staleVersion: false });
@@ -461,7 +495,7 @@ describe('integrationsController — buildProfile wiring', () => {
       await ctrl.garminCallback({ query: { code: 'auth-code', state: validState() }, cookies: {} }, res);
       await nextTick(); // let any (wrongly) scheduled setImmediate backfill run
 
-      expect(garmin.requestSixMonthBackfill).not.toHaveBeenCalled(); // never asks Garmin to push history
+      expect(garmin.requestRestingHrBackfill).not.toHaveBeenCalled(); // never asks Garmin to push history
       expect(res.redirect).toHaveBeenCalledWith('kokonada://integrations?biometric=garmin'); // connection still succeeds
     });
 

@@ -49,7 +49,7 @@ describe('GenerateController — CTA mode', () => {
     expect(controller.ctaMode()).toBe('listen-to-heart');
   });
 
-  it('is "generate" whenever any emotion input exists (even with a live HR)', () => {
+  it('is "generate" whenever any emotion input (a tap or a chip) exists, even with a live HR', () => {
     const { store, warm, controller } = build();
     warm.getState().setLiveHr(78);
     controller.commitTap({ x: 0.2, y: 0.2 });
@@ -60,8 +60,8 @@ describe('GenerateController — CTA mode', () => {
     expect(b.controller.ctaMode()).toBe('generate');
 
     const c = build();
-    c.store.dispatch(setTextPrompt('rainy'));
-    expect(c.controller.ctaMode()).toBe('generate');
+    c.store.dispatch(setTextPrompt('rainy')); // MB-491: typed text is no emotion input
+    expect(c.controller.ctaMode()).toBe('disabled');
     void store;
   });
 });
@@ -155,6 +155,16 @@ describe('GenerateController — undo / clear passthroughs (§5, zero new socket
     controller.clearTaps();
     expect(socket.requestPlaylist).not.toHaveBeenCalled();
     expect(socket.requestHeartPlaylist).not.toHaveBeenCalled();
+  });
+
+  it('typed text alone never enables GENERATE: it affects nothing, so it is not an intent (MB-491)', () => {
+    const { store, controller, socket } = build();
+    store.dispatch(setTextPrompt('rainy sunday'));
+    expect(controller.ctaMode()).toBe('disabled');
+    expect(controller.submit()).toBeNull();
+    expect(socket.requestPlaylist).not.toHaveBeenCalled();
+    controller.commitTap({ x: 0.4, y: 0.4 });
+    expect(controller.ctaMode()).toBe('generate');
   });
 
   it('ctaMode reflects the reduced input — clearTaps of the only input returns to disabled', () => {

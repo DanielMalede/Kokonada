@@ -34,7 +34,7 @@ jest.mock('../app/models/PlaylistSession', () => ({
 }));
 jest.mock('../app/services/spotify', () => ({
   getValidToken: jest.fn(), getRecommendations: jest.fn(), fetchVibeDiscovery: jest.fn(),
-  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true), markDiscoveryUnavailable: jest.fn(),
+  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false), markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({ getValidToken: jest.fn(), searchRecommendations: jest.fn() }));
 jest.mock('../app/services/playlistMixer', () => ({
@@ -101,12 +101,12 @@ const biosonic       = require('../app/services/biosonic/translate');
 const { vectorDiscoveryFetch } = require('../app/services/discovery/discoveryFetch');
 
 const fc = require('fast-check');
-const { buildEmotionPlaylist, adjustBiometricPlaylist, inferArtistGenres, _buildEmotionPrompt } = require('../app/services/geminiEngine');
+const { buildEmotionPlaylist, inferArtistGenres, _buildEmotionPrompt } = require('../app/services/geminiEngine');
 const captionService = require('../app/services/discovery/captionService');
 const llmEstimator   = require('../app/services/features/llmEstimatorAdapter');
 const embeddingWorker = require('../app/workers/embedding.worker');
 const { MOOD_DESCRIPTORS, _ACTIVITY_LEXICON, promptSafeActivity } = require('../app/services/moodDescriptors');
-const { generateAndEmitPlaylist } = require('../app/sockets/biometricHandler');
+const { generateAndEmitPlaylist, _resetDebounceState } = require('../app/sockets/biometricHandler');
 
 // ── The fake Groq: answers each caller in its own schema, records every request ───────────────
 
@@ -162,8 +162,10 @@ const HEALTH_CONTEXTS = [
   { heartRate: 72, activity: 'cycling', stateLabel: 'Resting / Meditative', hrRatio: 1.05, restingHeartRate: 68, hrv: 88, bodyBattery: 95 },
 ];
 
+// BE-624: one account may build ten sets, then one a minute; every case here builds for the same account, so each starts with a full budget.
 beforeEach(() => {
   jest.clearAllMocks();
+  _resetDebounceState();
   installFakeGroq();
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(console, 'info').mockImplementation(() => {});
@@ -255,32 +257,26 @@ describe('buildEmotionPlaylist — a note about sleep sends nothing about sleep 
     expect(body).toBe(empty);
   });
 
-  it('only the sleep part of a note is withheld: "calm music before bed" sends what "calm music" sends', async () => {
+  // DEC-215 / R-24: the WHOLE note is withheld now, not only its sleep part: no derived intent line exists.
+  it('the whole note is withheld: "calm music" and "calm music before bed" both send what an empty note sends', async () => {
+    const { body: empty } = await run('');
     const { body: calm } = await run('calm music');
     const { body: calmBeforeBed } = await run('calm music before bed');
-    expect(calm).toContain('Derived listener intent');
-    expect(calmBeforeBed).toBe(calm);
+    expect(calm).not.toMatch(/Derived listener intent|calm music/);
+    expect(calm).toBe(empty);
+    expect(calmBeforeBed).toBe(empty);
   });
 
-  it('"before bed" still yields calm, resting-tempo music, applied after the model returns', async () => {
+  it('a note shapes nothing after the model returns either: "before bed" serves the params of an empty note', async () => {
     const { params: plain } = await run('');
     const { params: beforeBed } = await run('music before bed');
-    // The fake model answers both prompts alike (they are byte-identical), so every difference
-    // below is the deterministic post-return step: the targets blend half-way toward the resting
-    // band (bpm 88, energy 0.2, acousticness 0.8), and the tempo band is resting.
-    expect(plain.target_bpm).toBe(PARAMS.target_bpm);
-    expect(beforeBed.tempo_category).toBe('resting');
-    expect(beforeBed.target_bpm).toBe(Math.round(0.5 * PARAMS.target_bpm + 0.5 * 88));
-    expect(beforeBed.target_energy).toBeCloseTo(0.5 * PARAMS.target_energy + 0.5 * 0.2, 10);
-    expect(beforeBed.target_acousticness).toBeCloseTo(0.5 * PARAMS.target_acousticness + 0.5 * 0.8, 10);
-    expect(beforeBed.target_bpm).toBeLessThan(plain.target_bpm);
-    expect(beforeBed.target_energy).toBeLessThan(plain.target_energy);
+    expect(beforeBed).toEqual(plain);
   });
 
-  it('a chip the user picked is unaffected: it is sent, and the note does not change the body', async () => {
+  it('a context the user picked is unaffected: it is sent, and the note does not change the body', async () => {
     const { body: chipOnly } = await run('', 'running');
     const { body: chipAndNote } = await run('music before bed', 'running');
-    expect(chipOnly).toContain('Current activity: running');
+    expect(chipOnly).toContain('The listener chose this context: running.');
     expect(chipAndNote).toBe(chipOnly);
   });
 
@@ -300,18 +296,15 @@ describe('buildEmotionPlaylist — a note about sleep sends nothing about sleep 
     expect(params.target_acousticness).toBe(PARAMS.target_acousticness);
   });
 
-  // RA-3 on #281: stored vitals and a sleep note compose — the body band first, then half-way to resting.
-  it('stored vitals plus a sleep note: the body band applies first, then the resting blend', async () => {
+  // DEC-208 + DEC-215: stored vitals and a sleep note together change nothing at all, not even after the model.
+  it('stored vitals plus a sleep note: the params are those of an empty note with no vitals', async () => {
+    const { params: plain } = await run('');
     axios.post.mockClear();
     const { params } = await buildEmotionPlaylist({
       musicProfile: MUSIC_PROFILE, emotionTaps: CALM, textPrompt: 'music before bed', activity: null,
       biometricContext: { hrRatio: 1.5 }, fetchTracks: jest.fn().mockResolvedValue([]),
     });
-    // bpm 110 → peak 151: 131 → resting 88: 110; energy .6 → .75 → .475; acousticness .3 → .2 → .5
-    expect(params.target_bpm).toBe(110);
-    expect(params.target_energy).toBeCloseTo(0.475, 10);
-    expect(params.target_acousticness).toBeCloseTo(0.5, 10);
-    expect(params.tempo_category).toBe('resting');
+    expect(params).toEqual(plain);
   });
 
   // BE-261 (security-auditor L1 on #293): the sleep row precedes the relaxing row, and a note's
@@ -333,8 +326,9 @@ describe('buildEmotionPlaylist — a note about sleep sends nothing about sleep 
     });
 
     it.each(PAIRS)('%p with %p: the body is byte-identical to the relaxing word alone, in either order', async (relax, sleep) => {
+      const { body: empty } = await run('');
       const { body: alone } = await run(relax);
-      expect(alone).toContain('Current activity: relaxing');
+      expect(alone).toBe(empty); // R-24: no word of a note reaches the request, relaxing or not
       const { body: after } = await run(`${relax} ${sleep}`);
       const { body: before } = await run(`${sleep} ${relax}`);
       expect(after).toBe(alone);
@@ -365,41 +359,26 @@ describe('buildEmotionPlaylist — a note about sleep sends nothing about sleep 
       fc.constantFrom(...terms),
       fc.array(fc.constantFrom('a', 'b', ' ', 'z', 'q', 'calm'), { maxLength: 6 }).map((xs) => xs.join(' ')),
       (term, pad) => {
-        const withTerm = _buildEmotionPrompt(MUSIC_PROFILE, CALM, `${pad} ${term} ${pad}`);
+        // R-24: the builder has no place for a note; handed one under any key, the prompt is that of no note.
+        const note = `${pad} ${term} ${pad}`;
+        const withTerm = _buildEmotionPrompt({ taps: CALM, note, textPrompt: note });
         expect(withTerm).not.toMatch(/Current activity|sleep/i);
-        expect(withTerm).toBe(_buildEmotionPrompt(MUSIC_PROFILE, CALM, `${pad}  ${pad}`));
+        expect(withTerm).toBe(_buildEmotionPrompt({ taps: CALM }));
       },
     ), { numRuns: 300 });
   });
 });
 
-// ── 2 · The heart-rate branch makes no LLM call at all ────────────────────────────────────────
+// ── 2 · The heart-rate branch is gone (DEC-208 / R-01) ────────────────────────────────────────
 
-describe('adjustBiometricPlaylist — no request leaves the process', () => {
-  it('calls axios.post zero times for every health context, and still returns {params, tracks}', async () => {
-    for (const ctx of HEALTH_CONTEXTS.filter(Boolean)) {
-      const fetchTracks = jest.fn().mockResolvedValue([{ id: 't1' }]);
-      const result = await adjustBiometricPlaylist({ musicProfile: MUSIC_PROFILE, biometric: ctx, fetchTracks });
-      expect(result.tracks).toEqual([{ id: 't1' }]);
-      // BE-231: the second, positional argument is the health-free query: top genres only.
-      expect(fetchTracks).toHaveBeenCalledWith(result.params, { seed_genres: ['electronic', 'indie'], mood_keywords: [], playlist_queries: [] });
-      expect(Number.isFinite(result.params.target_bpm)).toBe(true);
-    }
-    expect(axios.post).toHaveBeenCalledTimes(0);
+describe('the heart-rate branch — deleted, not only silent', () => {
+  it('geminiEngine exports no heart-rate builder', () => {
+    expect(require('../app/services/geminiEngine')).not.toHaveProperty('adjustBiometricPlaylist');
   });
 
-  it('makes no request even with no vetted key configured (nothing to fail closed on)', async () => {
-    const saved = process.env.LLM_API_KEY;
-    delete process.env.LLM_API_KEY;
-    try {
-      const { params } = await adjustBiometricPlaylist({
-        musicProfile: MUSIC_PROFILE, biometric: { heartRate: 150, activity: 'running' }, fetchTracks: jest.fn().mockResolvedValue([]),
-      });
-      expect(params.seed_genres.length).toBeGreaterThan(0);
-    } finally {
-      process.env.LLM_API_KEY = saved;
-    }
-    expect(axios.post).not.toHaveBeenCalled();
+  it('no socket path starts a generation from a heart rate (no biometric, heart or skip_loop trigger)', () => {
+    const src = require('fs').readFileSync(require.resolve('../app/sockets/biometricHandler'), 'utf8');
+    expect(src).not.toMatch(/generateAndEmitPlaylist\([^)]*'(biometric|heart|skip_loop)'/);
   });
 });
 
@@ -445,10 +424,10 @@ describe('generateAndEmitPlaylist — the requests the real generate path sends'
     getToken: jest.fn(), save: jest.fn().mockResolvedValue(true),
   };
   const DISCO = {
-    id: 'disco1', provider: 'spotify', recordingKey: 'youtube:disco1',
-    title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1',
+    id: 'disco1ZZZZZZZZZZZZZZZZ', provider: 'spotify', recordingKey: 'youtube:disco1',
+    title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1ZZZZZZZZZZZZZZZZ',
   };
-  const LIBRARY = [{ id: 'fam1', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1' }];
+  const LIBRARY = [{ id: 'fam1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1ZZZZZZZZZZZZZZZZZZ' }];
   const HEALTH_PROFILE = { restingHeartRate: 70, hrv: 40, bodyBattery: 30, dailyReadiness: 45, sleepStages: { deep: 50, light: 200, rem: 60 } };
 
   function musicProfileQuery(value) {
@@ -514,28 +493,30 @@ describe('generateAndEmitPlaylist — the requests the real generate path sends'
     expect(a).not.toMatch(/cycling|swimming/);
   });
 
-  it('with no chip, a watch-detected activity shapes the run, so no caption request is sent', async () => {
-    await run('emotion', state({ lastActivity: null, latestActivity: 'cycling' }));
-    expect(captionRequests()).toHaveLength(0);
-    expect(outbound()).not.toMatch(/cycling/);
+  // DEC-208 / R-01, R-04: a watch activity, a held heart rate and a stored profile shape nothing, so the run they sit
+  // beside is the mood-only run byte for byte, its caption request included (the guard has nothing to stop).
+  it('with no chip, a watch-detected activity shapes nothing: the run equals the run with no watch at all', async () => {
+    const none = await run('emotion', state({ lastActivity: null, latestActivity: null }));
+    const watch = await run('emotion', state({ lastActivity: null, latestActivity: 'cycling' }));
+    expect(watch).toBe(none);
+    expect(watch).not.toMatch(/cycling/);
   });
 
-  it('a heart rate at 50 or at 180 on the mood branch: no caption request, and the emotion request is unchanged', async () => {
+  it('a heart rate at 50 or at 180 held by the socket: the requests, caption included, equal the mood-only run', async () => {
     const moodOnly = await run('emotion', state());
-    const emotionOnly = moodOnly.split('\n---\n')[0];
+    expect(captionRequests()).toHaveLength(1);
     for (const hr of [50, 180]) {
       const body = await run('emotion', state({ stableHR: hr, latestActivity: 'running' }));
-      expect(captionRequests()).toHaveLength(0);
-      expect(body).toBe(emotionOnly);
+      expect(body).toBe(moodOnly);
     }
   });
 
-  it('a stored health profile on the mood branch: no caption request, and the emotion request is unchanged', async () => {
-    const emotionOnly = (await run('emotion', state())).split('\n---\n')[0];
+  it('a stored health profile: never read, so the requests, caption included, equal the mood-only run', async () => {
+    const moodOnly = await run('emotion', state());
     MedicalProfile.findOne.mockResolvedValue(HEALTH_PROFILE);
     const body = await run('emotion', state());
-    expect(captionRequests()).toHaveLength(0);
-    expect(body).toBe(emotionOnly);
+    expect(body).toBe(moodOnly);
+    expect(MedicalProfile.findOne).not.toHaveBeenCalled();
   });
 
   it('band-aware targets on the mood branch: no caption request, and the emotion request is unchanged', async () => {
@@ -550,30 +531,30 @@ describe('generateAndEmitPlaylist — the requests the real generate path sends'
     expect(body).toBe(emotionOnly);
   });
 
-  // BE-227 (RA-1 on #279): generateV2 builds its own targets when band-aware discovery is off, and
-  // those read stored health inputs the handler never sees. Each one alone stops the caption request.
+  // R-04: generateV2 builds its targets from the user's choices only; the stored health inputs it used to read
+  // (BE-227) are never read, so each one alone changes nothing: the caption request still leaves, unchanged.
   it.each([
     ['cached baselines', () => baselines.peekBaselines.mockResolvedValue({ rhrMedian: 52, hrvMedian: 61 })],
     ['a stored night', () => sleepHistory.readNightHistory.mockResolvedValue([{ date: '2026-10-26', totalMin: 290 }])],
     ['an affect state', () => affectService.resolveAffect.mockResolvedValue({ label: 'calm', confidence: 0.2, axes: {} })],
-  ])('targets generateV2 built from %s alone: no caption request, and the emotion request is unchanged', async (_name, arrange) => {
-    const emotionOnly = (await run('emotion', state())).split('\n---\n')[0];
+  ])('%s alone: never read, so the requests, caption included, equal the control run', async (_name, arrange) => {
+    const control = await run('emotion', state());
     expect(captionRequests()).toHaveLength(1); // the control captioned: the instrument is live
     arrange();
     const body = await run('emotion', state());
-    expect(captionRequests()).toHaveLength(0);
-    expect(body).toBe(emotionOnly);
+    expect(captionRequests()).toHaveLength(1);
+    expect(body).toBe(control);
   });
 
-  it('the heart branch sends nothing at all — any heart rate, ratio, state or watch activity', async () => {
-    process.env.DISCOVERY_BAND_AWARE = 'true';
+  it('a heart rate, a ratio, a state or a watch activity with no taps and no chip: the requests equal those with none', async () => {
+    const plain = await run('emotion', state({ lastEmotionTaps: [], lastActivity: null }));
     for (const [hr, rhr, stateId, activity] of [[50, 60, null, 'resting'], [180, 55, 'exertion', 'running'], [120, null, 'stress', 'cycling']]) {
       baselines.peekBaselines.mockResolvedValue(rhr ? { rhrMedian: rhr } : null);
-      biosonic.translate.mockReturnValue(stateId ? { stateId, bpmCenter: 140 } : {});
-      const body = await run('biometric', state({ stableHR: hr, latestActivity: activity, lastEmotionTaps: [], lastActivity: null }));
-      expect(body).toBe('');
+      affectService.resolveAffect.mockResolvedValue(stateId ? { label: stateId, confidence: 0.9, axes: {} } : null);
+      const body = await run('emotion', state({ stableHR: hr, latestActivity: activity, lastEmotionTaps: [], lastActivity: null }));
+      expect(body).toBe(plain);
     }
-    expect(axios.post).toHaveBeenCalledTimes(0);
+    expect(baselines.peekBaselines).not.toHaveBeenCalled();
   });
 });
 

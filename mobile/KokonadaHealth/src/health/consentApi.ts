@@ -12,52 +12,31 @@ import type { GrantProvenance } from './grantProvenance';
 //   currentVersion ← services/privacy/consent.js CURRENT_CONSENT_VERSION
 export const CONSENT_PURPOSE = 'health_biometric_processing' as const;
 
-// The special-category categories the user is agreeing to, kept PROVIDER-SPECIFIC so the umbrella
-// consent (one purpose: health_biometric_processing) is honest about BOTH wearable lanes. The
-// consent-document copy (ConsentSheet) enumerates exactly the union, so the record reflects
-// precisely what was shown. Do not invent alternatives; a change here is a versioned, reviewed
-// change that bumps CURRENT_CONSENT_VERSION server-side (see CONSENT_SCREEN_VERSION note below).
-
-// Health Connect lane — scope-minimized to the REAL OS request set (permissions.ts /
-// AndroidManifest.xml, PR #152 T3): spo2, respiratory_rate and background_access were dropped
-// because those scopes had zero readers on this client. The mobile OS ask must never be broader
-// than this list.
+// The special-category categories the user is agreeing to. They are exactly what the app asks the phone for and
+// reads: the Health Connect permissions in AndroidManifest.xml (READ_HEART_RATE, READ_RESTING_HEART_RATE) and the OS
+// request set in permissions.ts. A record that names more than that says something the user was not shown and the app
+// does not do (BE-566, MB-415; compliance F4), so the gate in consentApi.test.ts compares this list with the manifest.
+// Sleep, heart-rate variability and the 182-day history are not read (DEC-212, R-15); the Garmin-only types
+// (SpO2, respiration, Body Battery, Training Readiness) are not read or shown by this app either, so none of them is
+// named here. A change to this list is a versioned, reviewed change: it bumps CONSENT_SCREEN_VERSION below and the
+// server's CURRENT_CONSENT_VERSION together.
 export const HEALTH_CONNECT_DATA_CATEGORIES = [
   'heart_rate',
-  'hrv',
-  'sleep',
   'resting_heart_rate',
-  'historical_access_182d',
 ] as const;
 
-// Garmin server-to-server lane — Garmin's Health API additionally reports these special-category
-// types (backend services/wearable/adapter.js normalizeGarminSummaries). Health Connect on this
-// client does NOT read them, so they are disclosed here as provider-specific (labelled as
-// Garmin-sourced in the ConsentSheet) — the umbrella consent must cover them before that lane goes
-// live. This is now ENFORCED, not just documented: the backend DROPS these four special-category
-// metrics at ingest (services/wearable/garminIngest.js) unless the user's granted consent version
-// is >= consent.js GARMIN_CONSENT_MIN_VERSION (guard: backend tests/garminConsentVersionGate.test.js).
-// daily_readiness (Garmin Training Readiness, 0-100) has no normalizer of its own yet, but the
-// backend keeps it as an encrypted MedicalProfile scalar, weights it into the recovery axis and
-// serves it on Pulse — so it is disclosed and gated on exactly the same footing as the other three.
-// Go-live (GARMIN_WEBHOOK_SECRET + Garmin production approval) = bump the server's
-// CURRENT_CONSENT_VERSION to GARMIN_CONSENT_MIN_VERSION and CONSENT_SCREEN_VERSION here in lockstep;
-// the gate then admits these only for users who re-consented at that version.
-export const GARMIN_ONLY_DATA_CATEGORIES = ['spo2', 'respiratory_rate', 'body_battery', 'daily_readiness'] as const;
+// What grantConsent sends. The one list: the consent sheet names these and the server records these.
+export const CONSENT_DATA_CATEGORIES = HEALTH_CONNECT_DATA_CATEGORIES;
 
-// Full disclosure = the union across every wearable lane. grantConsent sends exactly this.
-export const CONSENT_DATA_CATEGORIES = [
-  ...HEALTH_CONNECT_DATA_CATEGORIES,
-  ...GARMIN_ONLY_DATA_CATEGORIES,
-] as const;
-
-// The contract version THIS BUILD's consent copy/CONSENT_DATA_CATEGORIES represent — sent on
-// every grant so the server can reject a mismatch (resilience-audit finding). Without this, a
-// server-only CURRENT_CONSENT_VERSION bump would let an un-updated app's grant silently record
-// as "current" even though the user was shown the OLD terms. Bump this — in lockstep with a real
-// copy/category change here — whenever the backend's CURRENT_CONSENT_VERSION bumps; keeping the
-// two in sync is a manual, reviewed step (there is no single shared source across the repo split).
-export const CONSENT_SCREEN_VERSION = 1;
+// The contract version THIS BUILD's consent copy/CONSENT_DATA_CATEGORIES represent — sent on every grant so the
+// server can reject a mismatch (resilience-audit finding). Without this, a server-only CURRENT_CONSENT_VERSION bump
+// would let an un-updated app's grant silently record as "current" even though the user was shown the OLD terms.
+// Bump this — in lockstep with a real copy/category change here — whenever the backend's CURRENT_CONSENT_VERSION
+// bumps; backend/tests/consentVersionLockstep.test.js reads this line and fails if the two differ.
+// Version 2 (owner ruling 2026-12-22, one bump with BE-566): the categories above are the two the app reads, and the
+// consent wording says so. A grant held at version 1 reads as "the wording was updated" (staleVersion: the store's
+// consentOutdated); nothing is erased by the bump alone.
+export const CONSENT_SCREEN_VERSION = 2;
 
 // The status the server gate and the client both consume. staleVersion = granted, but at an
 // older contract version → the client must re-prompt before the OS health sheet.
@@ -65,6 +44,8 @@ export interface ConsentStatus {
   granted: boolean;
   currentVersion: number;
   staleVersion: boolean;
+  /** H-24: the current grant's id, or null. */
+  grantId?: string | null;
 }
 
 // resilience-audit finding: apiClient's `res.json() as T` cast has no runtime shape check. A

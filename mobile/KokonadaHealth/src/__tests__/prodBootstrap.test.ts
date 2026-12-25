@@ -14,6 +14,7 @@ export {};
 // what actually leaves the device — and in what order, and on which credential.
 
 const mockAppState = { current: 'active' as string, listeners: new Set<(state: string) => void>() };
+jest.setTimeout(20000); // the first load of the module graph is slow on a cold transform cache (a 5 s default failed the first case)
 jest.mock('react-native', () => ({
   Platform: { OS: 'android', Version: 31 },
   AppState: {
@@ -841,6 +842,55 @@ describe('prodBootstrap — one cold-persistence writer at a time (RA-3)', () =>
     store.dispatch(setTextPrompt('after the switch'));
     jest.advanceTimersByTime(500);
     expect(writes.filter((k) => k.startsWith('cold.'))).toEqual(['cold.emotion.account-b']);
+  });
+});
+
+// SA-V2NT-7 (MB-541): the account swap of the emotional state is the FIRST step of a sign-in and runs in its own
+// try. It used to sit after orchestrator.resume() and ensureConnected() in one try, so a throw there left the previous
+// account's writer attached and the new account's key received the old account's taps. With no encrypted store the
+// state was never reset at all (RA-16).
+describe('prodBootstrap — the cold swap on sign-in does not depend on the steps before it (SA-V2NT-7)', () => {
+  it('(a) a step that throws before the swap: the next account starts clean and its key holds only its own taps', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    const writes: string[] = [];
+    mockSecure = makeSecureStore({}, writes);
+    const w = load({ signedIn: true });
+    await w.prod.startApp();
+    await settle();
+    const { store } = require('../state/store');
+    const { addTap, setActivity } = require('../state/cold/emotionSlice');
+    store.dispatch(addTap({ x: 0.1, y: 0.1 }));
+    store.dispatch(setActivity('running'));
+    jest.advanceTimersByTime(500);
+    await w.authSession.clear(); // u1's session dies with no logout
+    w.playbackSocket.ensureConnected.mockImplementationOnce(() => { throw new Error('socket step failed'); });
+    await w.signIn('account-b');
+    await settle();
+    expect(store.getState().emotion.taps).toEqual([]);
+    expect(store.getState().emotion.activity).toBeNull();
+    writes.length = 0;
+    store.dispatch(addTap({ x: 0.9, y: 0.9 }));
+    jest.advanceTimersByTime(500);
+    expect(writes.filter((k) => k.startsWith('cold.'))).toEqual(['cold.emotion.account-b']);
+    const stored = JSON.parse((mockSecure as any).getItem('cold.emotion.account-b'));
+    expect(stored.taps).toEqual([{ x: 0.9, y: 0.9 }]);
+    expect(stored.activity ?? null).toBeNull();
+  });
+
+  it('(b) with no encrypted store the next account starts clean, in memory and in its first emotion_update', async () => {
+    mockSecure = null; // the store could not be opened
+    const w = load({ signedIn: true });
+    await w.prod.startApp();
+    await settle();
+    const { store } = require('../state/store');
+    const { addTap, setActivity } = require('../state/cold/emotionSlice');
+    store.dispatch(addTap({ x: 0.4, y: 0.4 }));
+    store.dispatch(setActivity('walking'));
+    await w.authSession.clear();
+    await w.signIn('account-b');
+    await settle();
+    expect(store.getState().emotion.taps).toEqual([]);
+    expect(store.getState().emotion.activity).toBeNull();
   });
 });
 

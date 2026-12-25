@@ -34,7 +34,7 @@ jest.mock('../app/models/MusicProfile', () => ({
   findOne: jest.fn(() => {
     const profile = {
       topGenres: ['pop'], genreSet: ['pop'], knownArtistIds: ['artist-a'],
-      library: [{ id: 'lib-1', provider: 'spotify', genres: ['pop'], artist: 'Artist A' }],
+      library: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', genres: ['pop'], artist: 'Artist A' }],
     };
     const q = Promise.resolve(profile);
     q.lean = () => Promise.resolve(profile);
@@ -45,7 +45,7 @@ jest.mock('../app/services/spotify', () => ({
   getValidToken: jest.fn(async () => 'spotify-access-token'),
   fetchVibeDiscovery: jest.fn(async () => []),
   getArtistsGenres: jest.fn(async () => ({})),
-  artistGenresAvailable: jest.fn(() => true),
+  artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false),
   markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({ getValidToken: jest.fn() }));
@@ -57,9 +57,9 @@ jest.mock('../app/services/playlistMixer', () => ({ personalizeWhitelist: jest.f
 jest.mock('../app/services/features/featureService', () => ({ enqueueHydration: jest.fn(async () => ({})) }));
 jest.mock('../app/services/generation/orchestrator', () => ({
   generateV2: jest.fn(async () => ({
-    familiar: [{ id: 'lib-1', name: 'Familiar 1' }],
+    familiar: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }],
     discovery: [],
-    merged: [{ id: 'lib-1', name: 'Familiar 1' }],
+    merged: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }],
     targets: { bpmCenter: 100 },
   })),
   buildTargets: jest.fn(async () => ({ bpmCenter: 100 })),
@@ -93,7 +93,7 @@ const ConsentRecord = require('../app/models/ConsentRecord');
 const PlaylistSession = require('../app/models/PlaylistSession');
 const { signToken } = require('../app/utils/jwt');
 const { recordConsent, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
-const { registerBiometricHandler, _resetDebounceState } = require('../app/sockets/biometricHandler');
+const { registerBiometricHandler, _resetDebounceState, _settleLiveWrites } = require('../app/sockets/biometricHandler');
 const consentRouter = require('../app/routes/consent');
 
 jest.setTimeout(120000);
@@ -108,6 +108,9 @@ beforeAll(async () => {
   await mongoose.connect(mem.getUri(), { dbName: 'kokonada_withdrawal_live_state_it' });
 });
 afterAll(async () => {
+  // BE-842: a reading pushed above starts a fire-and-forget live write (biometricHandler); let it finish before the database goes,
+  // or it logs "Cannot log after tests are done" ten seconds later in whatever file runs then (the same cure as sim.replay, BE-813).
+  await _settleLiveWrites();
   await mongoose.disconnect();
   await mem.stop();
 });
@@ -184,11 +187,15 @@ describe('consent withdrawal reaches the still-open socket (H3b, real Mongo)', (
     expect(await BiometricLog.countDocuments({ userId: user._id })).toBe(0); // the erasure ran too
   });
 
-  it('control — without a withdrawal the same socket records the held heart rate (the fakes are live)', async () => {
+  // DEC-208 (2026-12-17): a generation never stores a heart rate, grant or not. The control now proves the
+  // fakes are live another way: the granted reading was persisted, and the mood session was written.
+  it('control — without a withdrawal the reading is persisted, and the mood session still stores no heart rate', async () => {
     const user = await consentingListener('stays');
     const socket = await openSocketHolding(user, 131);
 
     const session = await nextMoodGeneration(socket, user);
-    expect(session.biometricSnapshot.heartRate).toBe(131);
+    expect(await until(() => BiometricLog.countDocuments({ userId: user._id }), 'the persisted reading')).toBeGreaterThan(0);
+    expect(session.biometricSnapshot.heartRate ?? null).toBeNull();
+    expect(session.biometricSnapshot.activity ?? null).toBeNull();
   });
 });

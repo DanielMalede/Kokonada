@@ -4,38 +4,36 @@ const { normalize }  = require('../services/wearable/adapter');
 const User           = require('../models/User');
 const MusicProfile   = require('../models/MusicProfile');
 const BiometricLog   = require('../models/BiometricLog');
-const MedicalProfile = require('../models/MedicalProfile');
 const PlaylistSession = require('../models/PlaylistSession');
-const { computeStateVector } = require('../services/medicalProfileService');
 const spotify        = require('../services/spotify');
 const youtube        = require('../services/youtube');
-const { buildEmotionPlaylist, adjustBiometricPlaylist } = require('../services/geminiEngine');
+const { buildEmotionPlaylist } = require('../services/geminiEngine');
 const { personalizeWhitelist } = require('../services/playlistMixer');
-const { buildMoodParams, resolveMoodKey, syntheticBioMoodKey, bandFromHeartRate, BAND_LOWER_CUT, extractIntent } = require('../services/moodDescriptors');
+const { buildMoodParams, resolveMoodKey, bandFromHeartRate, BAND_LOWER_CUT } = require('../services/moodDescriptors');
 const serveLedger = require('../services/ledger/serveLedger');
 const orchestrator = require('../services/generation/orchestrator');
 const { buildDeterministicFallback } = require('../services/generation/deterministicFallback');
+const { isProviderFault, requestTally, providerDown } = require('../services/generation/providerDown');
 const { resolveMusicProvider, resolvePlaybackProvider } = require('../utils/providerSelect');
 const { captureException } = require('../config/sentry');
 const { translateToSpotify } = require('../services/crossPlatform');
 const { withoutYoutube } = require('../services/musicProfileService');
 const { withoutSpotifyTaste } = require('../services/musicProfileView');
 const { canonicalKey } = require('../services/identity/trackIdentity');
-const { logBiometricAccess } = require('../utils/biometricAudit');
+const { artOf } = require('../utils/trackArt');
 const { disabled } = require('../utils/envFlag');
 const { createFilterState, filterReading } = require('../agents/runtime/ingestion/anomalyFilter');
-const { onlineUpdate: liveStateOnlineUpdate } = require('../agents/runtime/physiology/liveStateAdapter');
-// W4-011 (wiring half): the feedback loop's three socket-side jobs — bound the payload, hold the
-// play window, hand the verdict to the write lane. The kill switch is READ from the dispatcher
-// rather than re-declared here: one flag, one reading of it (D11's lesson, again).
-const { sanitizePlaybackEvent, createRateLimitState, admitPlaybackEvent } = require('../agents/runtime/learning/playbackEvent');
-const { createPlayWindowState, contextFromTargets, discoveryKeysOf, gradientsOf, openWindow, recordSample, noteEvent } = require('../agents/runtime/learning/playWindow');
-const { dispatchReward, feedbackDisabled, FEEDBACK_FLAG } = require('../services/learning/rewardDispatch');
+// DEC-213 / R-05, R-17: the old feedback lane is off the socket; the flag's name stays exported for its suites.
+const { FEEDBACK_FLAG } = require('../services/learning/rewardDispatch');
 const { insertManyAccounted } = require('../services/wearable/insertAccounted');
 const featureService = require('../services/features/featureService');
 const shadowBufferRepo = require('../repositories/shadowBufferRepo');
 const { vectorDiscoveryFetch } = require('../services/discovery/discoveryFetch');
-const { bioDiscoveryQuery } = require('../services/discovery/discoveryQuery');
+const { makeRefreshDiscovery } = require('../services/discovery/discoveryRefresh');
+const { toDiscoveryQuery, bioDiscoveryQuery } = require('../services/discovery/discoveryQuery');
+const { shapeQuery } = require('../services/discovery/varietyPlan');
+const { slopeOf } = require('../services/set/lineOrder');
+const { STYLE_GENRES } = require('../services/discovery/styleWords');
 const { readDiscoveryCandidates, writeDiscoveryCandidates, claimDiscoveryRefresh } = require('../services/discovery/discoveryCache');
 const captionService = require('../services/discovery/captionService');
 const { peekBaselines } = require('../services/biosonic/baselines');
@@ -45,9 +43,17 @@ const { readNightHistory } = require('../repositories/sleepHistoryRepo');
 const { admitHealthProcessing, healthProcessingVerdict } = require('../services/privacy/healthConsentGate');
 // HX-1 (F1): the erasure's own derived-aggregate rule, re-applied by the live lane's compensation.
 const { purgeOrphanedAggregates } = require('../services/privacy/wearableErasure');
+const { userLogId } = require('../services/privacy/logId');
 // BE-016 (R-A): a generation's writes that land after a withdrawal undo themselves.
 const { undoRunWrites } = require('../services/privacy/sessionHealthErasure');
 const { Types: { ObjectId } } = require('mongoose');
+const setBus = require('../services/set/setBus');
+const setEngine = require('../services/set/setEngine');
+const setParams = require('../services/set/params');
+const { socketGate, _resetUsers } = require('../services/set/rateLimit');
+const features = require('../config/features');
+const { publicPlan } = require('../services/set/planSnapshot');
+const { isVocab } = require('../contracts/wire');
 
 // A heart rate must be physiologically plausible before it can drive a playlist.
 // The biometric_push content is attacker-controlled and a watch can momentarily
@@ -56,7 +62,6 @@ const { Types: { ObjectId } } = require('mongoose');
 const { isPhysiologicalHR } = require('../services/wearable/hrRange');
 
 const debounceMap = new Map();
-const HR_DELTA_THRESHOLD = 10;
 // Sensor noise floor. Consumer optical (PPG) heart rate carries a few bpm of
 // error against ECG even at rest, so a band crossing SMALLER than that is not
 // evidence of a physiological change — it is the sensor breathing across the cut.
@@ -97,11 +102,6 @@ const _serveLatchDisabled = () => disabled(process.env[SERVE_LATCH_FLAG]);
 // backfill. RAW (not filtered) values are stored, matching the batch lane's convention —
 // this table is the ground-truth device record, not a derived estimate.
 const LIVE_PERSIST_MIN_INTERVAL_MS = 60_000;
-const DEBOUNCE_MS        = 60_000;
-// Watch (5-min cadence) path: each ping is trusted as the new sustained HR, so it skips
-// the debounce entirely. It used to need its own 25 bpm gate to avoid churning Spotify on
-// a flat HR; the band trigger (D11) subsumes that — a same-band ping produces the same
-// buffer key and is therefore inert by construction, at any delta.
 // Over-fetch discovery candidates so the mixer can filter to the user's taste and
 // still fill 50 (15 discovery + library backfill, or all 50 from discovery when
 // the library is empty). The mixer trims to the 30% target / fills the rest.
@@ -130,7 +130,21 @@ const DISCOVERY_CAPTION_LLM = () => process.env.DISCOVERY_CAPTION_LLM === 'true'
 // Opt-in boundary tracing for debugging the generation pipeline. Enable with
 // DEBUG_PLAYLIST=1 (always on in `development`; silent in test/production).
 const DEBUG = process.env.DEBUG_PLAYLIST === '1' || process.env.NODE_ENV === 'development';
+// RA-22: how long one stalled Spotify discovery request pauses discovery for everyone.
+const DISCOVERY_STALL_PAUSE_MS = 5 * 60_000;
+// One Spotify call's own timeout (services/spotify.js): a request pending this long when the budget ends
+// is Spotify not answering, and shorter than that is not.
+const SPOTIFY_CALL_TIMEOUT_MS = 8_000;
+const SPOTIFY_TIMEOUT_SLACK_MS = 100; // a timer may fire a hair early; a request that ended this close to the call timeout ended by it
+const ARTIST_IDS_PER_REQUEST = 50; // the /artists request's own limit (getArtistsGenres batches 50): a plan step reads no more than one request's ids
 function log(...args) { if (DEBUG) console.log(...args); }
+
+// BE-835/BE-897: what a set's plan says about styles, as the selection reads it (a build with no model answer has no other params).
+function styleParamsOf(plan) {
+  const excluded = Array.isArray(plan?.excludeStyles) ? plan.excludeStyles : [];
+  const chosen = (Array.isArray(plan?.styles) ? plan.styles : []).filter((k) => !excluded.includes(k));
+  return { ...(excluded.length ? { exclude_styles: excluded } : {}), ...(chosen.length ? { chosen_styles: chosen } : {}) };
+}
 
 // W4-D03 — the projection a trace line may carry in place of a heart rate. §0.2.2 and ADR-0005
 // admit coarse bands and derived targets in a log, never the reading itself, and `DEBUG`-gating is
@@ -267,6 +281,8 @@ function buildSetAims({ targets, shapedByReadings, confidenceWord = null, tapsSh
   return aims;
 }
 
+const SPOTIFY_TRACK_ID = /^[A-Za-z0-9]{22}$/;
+const SPOTIFY_TRACK_URI = /^spotify:track:[A-Za-z0-9]{22}$/; // the same rule as services/spotify.js (BE-627 F-1)
 function toClientTrack(t, provider, context) {
   if (!t) return null;
   const id = t.id ?? null;
@@ -280,10 +296,14 @@ function toClientTrack(t, provider, context) {
   // NEVER become `spotify:track:spotify:<trackId>`; it drops to null instead.
   // Untagged tracks (legacy entries, Spotify recommendation objects) are assumed
   // to match the active provider.
-  if (!uri && id && !String(id).includes(':') && provider === 'spotify' && (!t.provider || t.provider === 'spotify')) {
+  if (!uri && id && SPOTIFY_TRACK_ID.test(String(id)) && provider === 'spotify' && (!t.provider || t.provider === 'spotify')) {
     uri = `spotify:track:${id}`;
   }
   if (!uri) return null;
+  // RA-11: the Spotify sink plays `spotify:track:<id>` and nothing else. A URI of another scheme (a
+  // youtube: key, an album, another provider's) on a track would reach the client as a queue entry
+  // Spotify rejects for the whole play request, so it is dropped here, whatever put it there.
+  if (provider === 'spotify' && !SPOTIFY_TRACK_URI.test(uri)) return null;
   return {
     id,
     uri,
@@ -292,12 +312,29 @@ function toClientTrack(t, provider, context) {
     recordingKey: t.recordingKey ?? null,
     title:  t.title ?? t.name ?? 'Unknown title',
     artist: t.artist ?? t.artists?.[0]?.name ?? 'Unknown artist',
-    // Wave 2.8 mix-receipt (the "why this track"). The Now Playing COVER is intentionally
-    // NOT here — it is resolved on-device from the live App Remote player state (the backend
-    // /v1/tracks art path 403s in Dev Mode), decoupled from the queue payload.
+    // BE-717: the cover as one https://i.scdn.co URL string, read from answers already fetched (album.images);
+    // null when the track has none. Optional for a client (v2 ignores it). No extra Spotify request, and it
+    // is never put in a moment, a learning row, an LLM prompt or a log. Wave 2.8: the Now Playing cover on
+    // the live player still comes from the App Remote state on-device.
+    art: artOf(t),
+    // Wave 2.8 mix-receipt (the "why this track").
     receipt:  buildReceipt(t, context),
   };
 }
+// RA-21 / RA-27: the one place a merged set becomes what the sink accepts. `served` holds the source
+// tracks whose client form was kept (same order as `clientTracks`), so the serve records (session,
+// ledger, hydration) cover only what reached the client; `refused` is a count, never an id.
+function toServedTracks(merged, provider, context) {
+  const list = Array.isArray(merged) ? merged : [];
+  const clientTracks = [];
+  const served = [];
+  for (const t of list) {
+    const ct = toClientTrack(t, provider, context);
+    if (ct) { clientTracks.push(ct); served.push(t); }
+  }
+  return { clientTracks, served, refused: list.length - clientTracks.length };
+}
+
 function toClientTracks(list, provider, context) {
   return (Array.isArray(list) ? list : []).map((t) => toClientTrack(t, provider, context)).filter(Boolean);
 }
@@ -324,8 +361,19 @@ function emptyPlaylistError(user, reqId, genericMessage) {
 // alone (RA-64), and `message` stays for v1 clients. No message interpolates an exception's text.
 const PLAYLIST_ERROR_REASONS = Object.freeze([
   'TIMEOUT', 'USER_NOT_FOUND', 'NO_PROVIDER', 'TOKEN_REFRESH_FAILED', 'EMPTY', 'NO_PLAYABLE_PROVIDER', 'GENERIC', 'NO_HEART_RATE',
+  'PROVIDER_DOWN', // BE-860: Spotify fails everyone; it alone carries retryAfterSec
+  'RATE_LIMITED', // BE-624: this account asked for more builds than its budget (P-46), or flooded the door
 ]);
 const PROGRESS_CODES = Object.freeze(['IN_FLIGHT', 'WARMING_UP', 'LIBRARY_BUILDING', 'ASSEMBLING']);
+const providerDownError = (reqId, { retryAfterSec }) => ({ reqId, reason: 'PROVIDER_DOWN', message: 'The music service is not answering right now — try again later', retryAfterSec });
+const tooManyError = (reqId) => ({ reqId, reason: 'RATE_LIMITED', message: 'Too many requests in a row — please try again in a minute' });
+
+// BE-624 (P-46): the app's Spotify quota is one for everyone, so what one account may make it search is bounded. One budget per
+// account, over all its sockets and every event that builds, taken here in the process: it needs no Redis, so an outage never lifts it.
+function takeSearchBuild(state, userId) {
+  state.searchGate ??= socketGate({ socketRate: setParams.SEARCH_BUILD_RATE, userRate: setParams.SEARCH_BUILD_RATE });
+  return state.searchGate.take(`search:${userId}`);
+}
 const EMPTY_MESSAGE = 'Could not build a playlist from the current sources — try again';
 
 // A corpus discovery candidate is playable on the YouTube path only when it already carries a
@@ -377,10 +425,13 @@ function emitToUser(socket, event, payload) {
 // /audio-features is dead, but artist genres are still available, so relevance is
 // judged on genre overlap + artist novelty. Resolution failures degrade to
 // genre-less tracks (the mixer treats them as "looser", not outliers).
-async function tagSpotifyDiscovery(accessToken, tracks) {
+// `maxIds` (a plan step of "כמה גיוון" only) limits the ids read to one /artists request: every track's lead artist first, then the
+// others in order, so no track leaves the pool for the number of artists it names (RA-313). Without it every id is read, as always.
+async function tagSpotifyDiscovery(accessToken, tracks, maxIds = null) {
   const list = Array.isArray(tracks) ? tracks : [];
   const idsByTrack = list.map((t) => (t.artists || []).map((a) => a.id).filter(Boolean));
-  const allIds = [...new Set(idsByTrack.flat())];
+  const ordered = maxIds ? [...idsByTrack.map((ids) => ids[0]).filter(Boolean), ...idsByTrack.flatMap((ids) => ids.slice(1))] : idsByTrack.flat();
+  const allIds = [...new Set(ordered)].slice(0, maxIds ?? undefined);
 
   let genreMap = {};
   if (allIds.length) {
@@ -407,13 +458,58 @@ async function tagSpotifyDiscovery(accessToken, tracks) {
 
 // The ONE Spotify discovery request the handler makes: the query and nothing else, then the genre
 // tags and the taste filter, so what comes back is the list the mixer reads.
-async function fetchSpotifyDiscovery(accessToken, musicProfile, query) {
-  const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT });
-  const tagged = await tagSpotifyDiscovery(accessToken, raw);
-  return personalizeWhitelist(tagged, {
-    genreSet:       musicProfile.genreSet,
-    knownArtistIds: musicProfile.knownArtistIds,
-  });
+// `exclude` (BE-661, the generation's one discovery refresh) is the serve window's canonical keys. It stays
+// in process: it becomes a local predicate that leaves those tracks out while Spotify's answers are
+// collected, so the pass runs on into later playlists; it is never a request field. `signal` (RA-102) is the
+// cut of the pass: the adapter issues no further request once it is aborted. What Spotify is sent is the
+// query's own lists (seed genres, mood keywords, playlist queries) with the page size and offset a request
+// needs, and no field of `exclude` or of the signal.
+// `run` (optional) is the generation's own state: a run that already missed its budget sends nothing
+// (RA-26), and while a request is out its start time is kept, so the budget catch can tell a Spotify that
+// did not answer from an LLM that left it no time (RA-25). A paused discovery (a 429, a stall) sends
+// nothing for anyone (RA-29); the heart-rate cache refresh reads this function too, so it is covered.
+// `slope` (BE-815) is where a set that goes softer or livelier ends: the closed neighbour table's words, chosen by the plan's own direction.
+async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, exclude, signal, variety = null, slope = null) {
+  if (run?.budgetMissed || spotify.discoveryPaused() || signal?.aborted) return [];
+  const skip = exclude && exclude.size
+    ? (t) => exclude.has(canonicalKey({ ...t, provider: t.provider ?? 'spotify' }))
+    : undefined;
+  // RA-206: the stall clock is stamped per request (the adapter calls the probe around each one), not once for the pass.
+  const stamp = (at) => { if (run) run.spotifyStartedAt = at; };
+  // RA-301: each request ends by its OWN timeout and the adapter moves on, so at the budget the pending one is young even
+  // when Spotify answers nothing. A request that lasted the whole call timeout marks the run; a faster end clears the mark.
+  const probe = run ? {
+    start: () => stamp(Date.now()),
+    end: (err) => {
+      run.requests?.end(err); // BE-860
+      run.spotifyTimedOut = run.spotifyStartedAt !== null && Date.now() - run.spotifyStartedAt >= SPOTIFY_CALL_TIMEOUT_MS - SPOTIFY_TIMEOUT_SLACK_MS;
+      stamp(null);
+    },
+  } : null;
+  try {
+    const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}), ...(slope ? { slope } : {}) });
+    if (signal?.aborted) return []; // the pass was cut: what it gathered is not tagged, and nothing more is asked
+    stamp(Date.now()); // the genre tagging is the pass's last request
+    const tagged = await tagSpotifyDiscovery(accessToken, raw, slope || (variety && variety !== 'middle') ? ARTIST_IDS_PER_REQUEST : null);
+    return personalizeWhitelist(tagged, {
+      genreSet:       musicProfile.genreSet,
+      knownArtistIds: musicProfile.knownArtistIds,
+    });
+  } finally {
+    if (run) {
+      run.spotifyStartedAt = null;
+      // RA-321: the mark means "the request in flight lasted the whole call timeout"; a pass that ENDED leaves nothing in flight, and a
+      // later budget miss caused by the AI must not read it. A pass that was cut keeps it: the budget's catch reads it after the cut.
+      if (!signal?.aborted) run.spotifyTimedOut = false;
+    }
+  }
+}
+
+// The listener has a taste for the mixer to filter by (playlistMixer.personalizeWhitelist passes every
+// candidate when both sets are empty, as they are for every Spotify account since OPS-587).
+function hasTasteToFilter(profile) {
+  const size = (c) => c?.size ?? c?.length ?? 0;
+  return size(profile?.genreSet) > 0 || size(profile?.knownArtistIds) > 0;
 }
 
 // The emotion branch's discovery port, `(params, query)`. `params` are the local, health-shaped
@@ -421,22 +517,27 @@ async function fetchSpotifyDiscovery(accessToken, musicProfile, query) {
 // generation core's health-free DiscoveryQuery and the ONLY thing sent to Spotify. No query means
 // no Spotify request: a caller that forgets it fails closed, never open. What it fetched refreshes
 // the cache the heart-rate branch reads.
-function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets }) {
-  return async (params, query) => {
+function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets, run, variety = null, styles = [], excludeStyles = [], slope = null }) {
+  return async (params, query, refresh) => {
+    if (run?.budgetMissed) return []; // RA-26: a run that missed its budget sends nothing afterwards
     if (VECTOR_DISCOVERY()) {
       // Spotify-independent discovery over our own corpus (dead /v1/recommendations
       // replacement). Never throws; yields [] on any failure so the fallback ladder
       // still fills the playlist.
-      return vectorDiscoveryFetch({ musicProfile, aiParams: params, blacklistCanonicalKeys: [], targets: bandTargets });
+      return vectorDiscoveryFetch({ musicProfile, aiParams: params, blacklistCanonicalKeys: refresh?.excludeCanonicalKeys ?? [], targets: bandTargets, variety });
     }
     if (!query) return [];
-    // Latency cut: when Spotify won't serve artist genres (/artists 403), discovery
-    // candidates can't be tagged → personalization discards them anyway → the whole
-    // discovery sourcing + tagging + critic is pure wasted time (and burns the
-    // Dev-Mode rate budget, slowing everything to a client timeout). Skip it and let
-    // the genre-backfilled familiar library fill the playlist (~20s → ~5s).
-    if (!spotify.artistGenresAvailable()) return [];
-    const onTaste = await fetchSpotifyDiscovery(accessToken, musicProfile, query);
+    // Latency cut: when Spotify won't serve artist genres (/artists 403) AND the listener has a taste to
+    // filter by, discovery candidates can't be tagged → personalization discards them anyway → the whole
+    // discovery sourcing + tagging is pure wasted time. Skip it and let the familiar library fill the
+    // playlist. With no taste to filter by the untagged candidates are fine (RA-29), so missing tags alone
+    // never switch discovery off. A PAUSE (429, stall) is a different state: fetchSpotifyDiscovery skips
+    // it for everyone.
+    if (!spotify.artistTagsAvailable() && hasTasteToFilter(musicProfile)) return [];
+    // The refresh brings its own signal (aborted at its cut); the first fetch uses the run's (RA-102).
+    // "כמה גיוון": the step narrows or widens the seed genres inside the person's own plan (varietyPlan.shapeQuery); a null step, and middle, send the query as it is.
+    const sent = shapeQuery(query, { variety, params, styles, excludeStyles, styleWords: STYLE_GENRES });
+    const onTaste = await fetchSpotifyDiscovery(accessToken, musicProfile, sent, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal, variety, slope);
     if (onTaste.length > 0 && await stillLinkedToSpotify(userId)) await writeDiscoveryCandidates(userId, onTaste);
     return onTaste;
   };
@@ -470,12 +571,15 @@ function heartDiscoveryPort({ userId, musicProfile, bandTargets }) {
 // heart-triggered run, sent now when the user opens the session. Fire-and-forget from `live_mode`;
 // never throws, and a failure logs a fixed line (no user id, no genre, no error text).
 //
-// Bounded (resilience RA-1, round 2): no socket event is rate limited, so every Live edge and every
+// Bounded (resilience RA-1, round 2): live_mode has no rate limit of its own, so every Live edge and every
 // socket connecting in Live calls this. One refresh per user runs at a time in this process (the
 // in-flight map: a second call gets the running one), and one per user per
 // DISCOVERY_REFRESH_FLOOR_MS across sockets and processes (claimDiscoveryRefresh, recorded before any
 // Mongo read or Spotify request, whatever the outcome).
 const discoveryRefreshInFlight = new Map(); // userId → the running refresh's promise
+// The live readings' writes still running (fire-and-forget on purpose: they never block the trigger pipeline), so a
+// test or a shutdown can wait for them before the database closes.
+const liveWritesInFlight = new Set();
 
 // What the refresh reads from the taste profile: the ranked genres and the taste filter's two lists,
 // and the library fields withoutYoutube and withoutSpotifyTaste need to drop YouTube and Spotify rows and re-derive the
@@ -488,18 +592,6 @@ const REFRESH_PROFILE_FIELDS = Object.freeze({
   // withoutSpotifyTaste ranks the re-derived topGenres by affinity, as the full load at generation does
   'library.affinity': 1,
 });
-
-function refreshDiscoveryOnSessionOpen(socket) {
-  const userId = socket?.data?.user?._id?.toString();
-  if (!userId) return Promise.resolve();
-  const running = discoveryRefreshInFlight.get(userId);
-  if (running) return running;
-  const refresh = _refreshDiscoveryCache(userId).finally(() => {
-    if (discoveryRefreshInFlight.get(userId) === refresh) discoveryRefreshInFlight.delete(userId);
-  });
-  discoveryRefreshInFlight.set(userId, refresh);
-  return refresh;
-}
 
 async function _refreshDiscoveryCache(userId) {
   try {
@@ -662,7 +754,6 @@ function getState(socketId) {
       stableActivity:   null,
       pendingActivity:  null,
       timer:            null,
-      consecutiveSkips: 0,
       lastEmotionTaps:  [],
       lastTextPrompt:   '',
       // User-selected activity preset key (lib/activities.ts), e.g. 'running'.
@@ -714,6 +805,7 @@ function clearTimer(state) {
 function _resetDebounceState() {
   for (const state of debounceMap.values()) clearTimer(state);
   debounceMap.clear();
+  _resetUsers(); // the budgets of the accounts too
 }
 
 /**
@@ -761,123 +853,6 @@ function withholdSocketBiometrics(socketId) {
   return true;
 }
 
-const THIRTY_MIN_MS = 30 * 60 * 1000;
-
-// "Listen to your heart": resolve the heart-rate context to drive a playlist,
-// preferring richer/more-recent data and degrading gracefully:
-//   1. last 30 min of logged readings (Apple Health / Suunto push) — averaged
-//   2. current live HR held in socket state (Garmin watch / streaming)
-//   3. client-reported current HR (frontend hint)
-//   4. resting HR from the health/music profile
-// Returns null only when no heart data of any kind is available.
-async function resolveHeartContext(socket, state, clientHeartRate) {
-  const userId = socket.data.user._id.toString();
-
-  try {
-    const since = new Date(Date.now() - THIRTY_MIN_MS);
-    // No .lean(): heartRate is encrypted and decrypted via a mongoose getter.
-    const logs = await BiometricLog.find({ userId, recordedAt: { $gte: since } })
-      .sort({ recordedAt: -1 })
-      .limit(500);
-    // Filter to physiological readings BEFORE averaging so a stray 0 (no-contact) or
-    // spiked sample can't drag the average to a junk value.
-    const hrs = logs.map((l) => l.heartRate).filter(isPhysiologicalHR);
-    if (hrs.length > 0) {
-      const avg = Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length);
-      return { heartRate: avg, activity: logs[0].activity || state.latestActivity || 'unknown', source: 'last_30min' };
-    }
-  } catch (e) {
-    log(`[heart] BiometricLog query failed: ${e.message}`);
-  }
-
-  if (isPhysiologicalHR(state.stableHR)) {
-    return { heartRate: state.stableHR, activity: state.latestActivity || 'unknown', source: 'current' };
-  }
-  if (isPhysiologicalHR(clientHeartRate)) {
-    return { heartRate: clientHeartRate, activity: state.latestActivity || 'unknown', source: 'client' };
-  }
-
-  // Resting-HR fallback: the baseline lives on the ENCRYPTED MedicalProfile (T3.3), not on
-  // MusicProfile (which no longer stores plaintext vitals). The getter decrypts on access.
-  // BE-070 round 2: this read sat outside any try, so a failed query rejected the async listener
-  // awaiting it (an unhandled rejection); it now degrades to "no heart data", as the BiometricLog
-  // read above does.
-  let profile;
-  try {
-    profile = await MedicalProfile.findOne({ userId });
-  } catch (e) {
-    log(`[heart] MedicalProfile query failed: ${e.message}`);
-    return null;
-  }
-  if (profile && isPhysiologicalHR(profile.restingHeartRate)) {
-    logBiometricAccess(userId, 'live-heart-context'); // ADR-0005: reading the encrypted resting-HR baseline
-    return { heartRate: profile.restingHeartRate, activity: 'resting', source: 'resting' };
-  }
-  return null;
-}
-
-// Feature flag — keep the 24h biometric injection togglable while Garmin Health
-// API approval is pending and many users' MedicalProfiles are still sparse.
-const BIO_CONTEXT_ENABLED = process.env.BIO_CONTEXT_PROMPT !== 'false';
-
-// Build a compact, anonymised snapshot of the user's recent health baselines
-// (sleep stages, HRV, body battery, readiness, resting HR — all decrypted via the
-// MedicalProfile getters) plus the current HR, so the emotion LLM can weigh the
-// user's physical state against their chosen mood/activity. Returns null (no block)
-// when disabled, when there's no profile, or when nothing meaningful is present.
-// Best-effort: any DB/decrypt failure degrades to null and never blocks generation.
-async function resolveBiometricContext(userId, currentHR) {
-  if (!BIO_CONTEXT_ENABLED) return null;
-
-  let profile;
-  try {
-    profile = await MedicalProfile.findOne({ userId });
-  } catch (e) {
-    log(`[bio-context] MedicalProfile query failed: ${e.message}`);
-    return null;
-  }
-  if (!profile) return null;
-
-  const num = (v) => (Number.isFinite(v) ? v : null);
-  const restingHeartRate = num(profile.restingHeartRate);
-  const hrv              = num(profile.hrv);
-  const respirationRate  = num(profile.respirationRate);
-  const spO2             = num(profile.spO2);
-  const bodyBattery      = num(profile.bodyBattery);
-  const dailyReadiness   = num(profile.dailyReadiness);
-  const sleepDeep        = num(profile.sleepStages?.deep);
-  const sleepLight       = num(profile.sleepStages?.light);
-  const sleepRem         = num(profile.sleepStages?.rem);
-  const sleep = (sleepDeep != null || sleepLight != null || sleepRem != null)
-    ? { deep: sleepDeep, light: sleepLight, rem: sleepRem }
-    : null;
-  const heartRate = isPhysiologicalHR(currentHR) ? currentHR : null;
-
-  // Deterministic, human-readable physiological state label — a hint for the LLM.
-  const { status: stateLabel } = computeStateVector({
-    heartRate, restingHeartRate, hrv, respirationRate, spO2, bodyBattery, dailyReadiness,
-  });
-
-  const ctx = {
-    stateLabel,
-    heartRate,
-    restingHeartRate,
-    hrRatio: heartRate && restingHeartRate
-      ? Math.round((heartRate / restingHeartRate) * 100) / 100
-      : null,
-    hrv,
-    bodyBattery,
-    dailyReadiness,
-    spO2,
-    sleep,
-  };
-
-  // No scalar signal at all → skip the block (a bare "state=Neutral" adds noise).
-  const hasSignal = [restingHeartRate, hrv, bodyBattery, dailyReadiness, spO2, sleep]
-    .some((v) => v != null);
-  return hasSignal ? ctx : null;
-}
-
 // ── D-1: session-playlist context attach ──────────────────────────────────────
 // Rewrite the user's hidden "Kokonada Session" playlist with this playlist's Spotify
 // URIs and attach its contextUri, so the client plays a CONTEXT (absolute queue parity
@@ -894,16 +869,17 @@ async function attachSessionContext(socket, payload) {
     if (!user || !user.spotifyToken) return payload;
     const sessionPlaylist = require('../services/spotifySessionPlaylist');
     const hasScope = (user.spotifyScopes || '').includes('playlist-modify-private');
-    console.warn(`[sessionPlaylist] attaching tracks=${uris.length} playlist-modify-private=${hasScope} existingId=${user.spotifySessionPlaylistId ?? '(none)'}`);
-    const { contextUri } = await sessionPlaylist.writeSessionPlaylist(user, uris);
-    console.warn(`[sessionPlaylist] context attached ${contextUri} tracks=${uris.length}`);
+    console.warn(`[sessionPlaylist] attaching tracks=${uris.length} playlist-modify-private=${hasScope}`);
+    // BE-882: in turn with the rewrite after a press, which writes the same playlist.
+    const { contextUri } = await require('../services/set/tailPlaylist')
+      .inTurn(user._id ?? socket.data.user._id, () => sessionPlaylist.writeSessionPlaylist(user, uris));
+    console.warn(`[sessionPlaylist] context attached tracks=${uris.length}`);
     return { ...payload, contextUri };
   } catch (e) {
-    // Fail-open — playback continues with loose track URIs. Log EVERYTHING needed to
-    // root-cause a real Spotify 403: which call (op), the HTTP status, and Spotify's own
-    // error body (the generic message alone was undiagnosable on-device).
-    const detail = e?.spotifyError ? ` spotify=${JSON.stringify(e.spotifyError)}` : '';
-    console.warn(`[sessionPlaylist] attach failed op=${e?.op ?? '?'} status=${e?.statusCode ?? ''} — falling back to track playback: ${e?.message ?? e}${detail}`);
+    // Fail-open — playback continues with loose track URIs. The log names the call (op, a template
+    // such as `PUT /playlists/{id}/items`) and the HTTP status, nothing else: no playlist id, no
+    // message and no Spotify error body (the error object keeps that for a server-side debugger).
+    console.warn(`[sessionPlaylist] attach failed op=${e?.op ?? '?'} status=${e?.statusCode ?? ''} — falling back to track playback`);
     return payload;
   }
 }
@@ -962,11 +938,18 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // request: it joins before any intent compare. RA-3: a request back to the running intent clears
       // the slot, so A, B, A is one run answering the newest reqId.
       const retriesRunningReq = state.lastReqId !== undefined && state.lastReqId === state.runningReqId;
-      if (state.runningIntent != null && !retriesRunningReq) {
-        if (_intentOf(trigger, state) !== state.runningIntent) {
-          state.waitingRun = { trigger };
+      // BE-854 (wire audit W-1): a set_start for ANOTHER set than the running one is never joined, whatever its points: the running
+      // run would answer the new reqId with the old set (deleted when the newer one began) and the phone would be told SET_NOT_FOUND.
+      // It waits, with its own opts, so its ready carries its own setId and plan. A repeat of the SAME set joins as before.
+      const otherSet = !!opts.set && opts.set.setId !== state.runningSetId;
+      if (state.runningIntent != null && (otherSet || !retriesRunningReq)) {
+        if (otherSet || _intentOf(trigger, state) !== state.runningIntent) {
+          // A waiting set is not displaced by a request that carries no set (an emotion_update): that one is built from the same state.
+          if (opts.set || !state.waitingRun?.opts?.set || state.waitingRun.dropped) state.waitingRun = { trigger, ...(opts.set ? { opts: { set: opts.set } } : {}) };
+          // Nobody waits for the running set's build any more: its Spotify pass stops (the run's own ready is dropped, RA-2).
+          if (opts.set) state.abortRunning?.();
         } else {
-          if (state.waitingRun && !state.waitingRun.dropped) state.waitingRun = null;
+          if (state.waitingRun && !state.waitingRun.dropped && !state.waitingRun.opts?.set) state.waitingRun = null;
           state.runningReqId = state.lastReqId; // D-6: the run now answers the adopted reqId
         }
       }
@@ -981,6 +964,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     return;
   }
   state.generating = true;
+  state.runningSetId = opts.set?.setId ?? null; // BE-854
+  state.abortRunning = null;
   state.runningIntent = _intentOf(trigger, state);
   state.runningReqId = state.lastReqId;
   // What the running intent was built from, so a cleared note can be taken out of it (RA-1, #362).
@@ -990,6 +975,10 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
   // so its late emits and its lock-release become no-ops — this stops a stale playlist from
   // reaching the client and stops an abandoned run from clobbering a newer generation's lock.
   const myGen = (state.genSeq = (state.genSeq || 0) + 1);
+  // RA-106: what this run was asked for, read once. An emotion_update replaces both while the run is out, and the
+  // session row, the targets and the logs must describe the run, not what came after it.
+  const runTaps = state.lastEmotionTaps;
+  const runActivity = state.lastActivity;
 
   // Echoed back to the client so it can (a) keep the user's chosen playback mode
   // and (b) drop stale emotion results. Captured up-front so every emit is consistent.
@@ -1006,10 +995,20 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
   // synthetic `bio:<band>:<activity>` key. Declared out here because `emit` is, and a run that
   // dies before resolving a mood must latch nothing.
   let bioServeKey = null;
+  // BE-417: what the run knows of the set's songs, for the pool a press chooses from. Set by each ready path just before
+  // its emit; in-process and in the set's own pool only, never on the wire.
+  let builtSongs = {};
   const emit = (event, payload) => {
     if (state.genSeq !== myGen) return;
     if (payload && 'reqId' in payload) payload = { ...payload, reqId: _replyReqId(state, payload.reqId) };
     if (event === 'playlist_ready') {
+      // S-02 (DEC-209): a set started by set_start answers with its id and its public plan, and the pending
+      // set holds the build's tracks until set_playing stores them with the Moment. Every ready path passes here.
+      if (opts.set) {
+        payload = { ...payload, setId: opts.set.setId, plan: publicPlan(opts.set.plan) };
+        setEngine.recordBuilt(opts.set.userId, opts.set.setId, payload.tracks, payload, builtSongs)
+          .catch((err) => captureException(err, { scope: 'set.recordBuilt', reqId }));
+      }
       // W4-D34: the latch answers "is this key's buffer what is playing", so a playlist that is
       // NOT a bio serve (the emotion branch, bioServeKey null) clears it rather than leaving a
       // stale claim behind — otherwise a mood request would strand the socket, every later
@@ -1026,6 +1025,11 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         .then((p) => {
           if (state.genSeq !== myGen) return;
           emitToUser(socket, event, p);
+          // BE-807: a repeat of this set_start gets the context too.
+          if (opts.set && p.contextUri) {
+            setEngine.recordBuilt(opts.set.userId, opts.set.setId, p.tracks, p)
+              .catch((err) => captureException(err, { scope: 'set.recordBuilt', reqId }));
+          }
           if (serveClaim) serveClaim.served = true;
         })
         .catch(() => {});
@@ -1137,13 +1141,24 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       return;
     }
 
+    // BE-624: counted here, where the build is about to search, so a request that joined another or met a library still being
+    // built costs nothing. The phone hears it as "busy" and asks again by itself.
+    if (trigger === 'emotion' && !takeSearchBuild(state, userId)) {
+      emit('playlist_error', tooManyError(reqId));
+      return;
+    }
+
     // Bug 8 — strict branch routing. Route to the mood/emotion pipeline whenever there
     // is ANY emotion intent (mood taps OR a custom text prompt); a custom-text-only
     // request must never fall through to the heart-rate branch and be ignored.
     // DAN-131: the run takes the held note ONCE, here, and every later use reads this copy.
-    const note = state.lastTextPrompt || '';
-    const useEmotion = trigger === 'emotion'
-      && (state.lastEmotionTaps.length > 0 || !!note || !!state.lastActivity);
+    // DEC-208 / DEC-215: a set is built from the taps, the chosen context and the styles only. The journal
+    // note never reaches a generation (it is never held, see emotion_update), and every run is a mood run.
+    const note = '';
+    const useEmotion = trigger === 'emotion';
+    const set = opts.set ?? null;
+    // "כמה גיוון": the set's frozen step (a plan from before the field reads middle); a request_playlist has no set, so null.
+    const variety = set ? (set.plan.variety ?? 'middle') : null;
     // DAN-131 (the owner's ruling of 2026-10-28, class (c)): a note is KEPT only under a CURRENT health
     // grant, read now, for this run — the gate's one definition, failing closed on a stale grant or an
     // unreadable store. Without one the note still shapes this run (buildEmotionPlaylist reduces it to
@@ -1163,17 +1178,15 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // The heart-rate branch now gets a SYNTHETIC, deterministic bio:* moodKey
     // (bio:<band>:<activity>) — closing the old moodKey=null blacklist bypass.
     // Null only when no usable HR exists (degrades to legacy global cooldown).
-    const moodKey   = useEmotion
-      ? resolveMoodKey(state.lastEmotionTaps)
-      : syntheticBioMoodKey(state.stableHR, state.latestActivity);
+    const moodKey   = useEmotion ? resolveMoodKey(runTaps) : null;
     // H3a (DT-S4 R-A): did a real heart rate drive THIS mix? Snapshotted with the mood key so every
     // exit of this run tells the receipt the same thing. False on the heart branch with no usable
     // HR — a heart request without a current Art.9 grant, or a mood-only listener's skip_loop.
-    const hrDriven = !useEmotion && isPhysiologicalHR(state.stableHR);
+    const hrDriven = false; // DEC-208: heart rate never shapes a set
     // BE-016 (R-A): was this run shaped by health data? A heart rate held when it began (its stored
     // activity is then not provably a chip), or the stored health profile shaping the targets (set
     // below, on the mood branch). recordServeSideEffects also checks what the rows themselves carry.
-    const hrAtStart = state.stableHR != null;
+    const hrAtStart = false;
     let profileShaped = false;
     // W4-D34: the other half of the duplicate-serve latch. A generation that actually delivers
     // a playlist under a synthetic bio key IS that key's buffer starting to play (it warms the
@@ -1185,28 +1198,57 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // The activity CHIP the user tapped is in lastActivity; latestActivity is watch-detected
     // motion. On the emotion path the chosen chip MUST drive translate()'s biosonic target
     // (running→162bpm cadence, workout→high energy) — otherwise a Run/Workout stays calm.
-    const effectiveActivity = useEmotion
-      ? (state.lastActivity || state.latestActivity)
-      : state.latestActivity;
+    const effectiveActivity = runActivity || null;
     // C-P4-1 (RB2-P4-1): where this set's activity came from — the chip the person chose, the watch's
     // (a reading), or the note's (only under a current grant, item 108: keepNote read it). 'unknown'
     // is no activity. Snapshotted with the rest of the run's facts so every ready path agrees.
-    const watchActivity = state.latestActivity && state.latestActivity !== 'unknown' ? state.latestActivity : null;
-    let activitySource = null;
-    if (useEmotion && state.lastActivity) activitySource = 'chip';
-    else if (watchActivity) activitySource = 'watch';
-    else if (useEmotion && keepNote && extractIntent(note).promptActivity) activitySource = 'note';
+    const activitySource = useEmotion && runActivity ? 'chip' : null;
     // (regulatory §0.2, RB2-P4-1) readings shaped this set: a heart rate drove it, the stored health
     // profile shaped its targets, or the watch's activity did. Read at emit time: profileShaped is
     // only known once the mood branch has read the stored context.
-    const shapedByReadings = () => hrDriven || profileShaped || activitySource === 'watch';
+    // BE-583 (architect R1): a learned hrBias that moved this set's line counts as a reading that shaped it.
+    const shapedByReadings = () => hrDriven || profileShaped || lineHrShaped;
     // Band-aware discovery: compute the biosonic band ONCE, up front, so vector discovery and
     // the pipeline key off the SAME object (no double translate). OFF → stays null and every
     // downstream call behaves exactly as today (generateV2's default targets is null → recompute).
     const bandTargets = DISCOVERY_BAND_AWARE()
-      ? await orchestrator.buildTargets({ userId, live: { heartRate: state.stableHR, activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps })
+      ? await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: runTaps })
       : null;
+    // BE-584: a set's track choice reads its plan's line: the energy window spans the line, shifted by the pending
+    // hrBias (BE-583). Selection only: discovery keeps the band above, and buildEmotionPlaylist below gets neither,
+    // so the Groq prompt is the same whatever the line (DEC-208). Outside a set, the band (or null).
+    // BE-583: when an hrBias moved the line, the targets say they were health-shaped (fail closed: no discovery
+    // caption, and the receipt's aims read it), the aims and receipts say readings shaped the set, and the serve is
+    // checked against consent once written (BE-016).
+    const setLine = set ? await _setLineOf(set, userId) : null;
+    const lineHrShaped = !!setLine?.hrShaped;
+    let selectionTargets = bandTargets;
+    if (setLine) {
+      selectionTargets = await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: runTaps, energyLine: setLine.line });
+      if (lineHrShaped) selectionTargets = { ...selectionTargets, healthInputs: true, healthShaped: true };
+    }
+    // BE-815: where the set ends, from the plan's own direction (never setLine, which a heart rate may have moved).
+    const slope = set && !VECTOR_DISCOVERY() ? slopeOf(set.plan, moodKey) : null;
     let fetchTracks;
+    // RA-22 / RA-25 / RA-26 / RA-102: this run's discovery state: when its Spotify request started (null when
+    // none is out), whether the run has missed its budget (after which it sends nothing more), and the abort
+    // that stops a pass already in flight between its calls.
+    const discoveryRun = { budgetMissed: false, spotifyStartedAt: null, spotifyTimedOut: false, abort: new AbortController(), requests: requestTally() };
+    state.abortRunning = () => discoveryRun.abort.abort(); // BE-854: a newer set waits for this build; its Spotify pass stops
+    // The ONE policy for a cut discovery pass, the first fetch's and the refresh's (SEC-DR-5): the run sends
+    // nothing more, and Spotify is blamed only when a request of its own is STILL pending and has been for at
+    // least one call's timeout; an LLM or a late start that left Spotify less proves nothing about it (RA-25).
+    const pauseSpotifyDiscoveryOnStall = (what) => {
+      const pendingMs = discoveryRun.spotifyStartedAt === null ? 0 : Date.now() - discoveryRun.spotifyStartedAt;
+      discoveryRun.budgetMissed = true;
+      discoveryRun.abort.abort();
+      if (pendingMs >= SPOTIFY_CALL_TIMEOUT_MS || discoveryRun.spotifyTimedOut) {
+        spotify.markDiscoveryUnavailable(DISCOVERY_STALL_PAUSE_MS);
+        console.warn(`[generate] ${what} — Spotify request pending ${Math.round(pendingMs / 1000)}s; discovery paused ${DISCOVERY_STALL_PAUSE_MS / 60_000} min reqId=${reqId}`);
+      } else {
+        console.warn(`[generate] ${what} with no Spotify request pending for ${Math.round(SPOTIFY_CALL_TIMEOUT_MS / 1000)}s — discovery left on reqId=${reqId}`);
+      }
+    };
     let spotifyToken = null; // hoisted so the post-mix Spotify translation step can reuse it
     try {
       if (provider === 'spotify') {
@@ -1219,7 +1261,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         // BE-231 RA-1: only the emotion branch sends Spotify a discovery request; the heart-rate
         // branch (biometric, heart, skip_loop) reads the per-user cache the user-driven events fill.
         fetchTracks = useEmotion
-          ? emotionDiscoveryPort({ userId, accessToken: spotifyToken, musicProfile, bandTargets })
+          ? emotionDiscoveryPort({ userId, accessToken: spotifyToken, musicProfile, bandTargets, run: discoveryRun, variety, styles: set?.plan?.styles ?? [], excludeStyles: set?.plan?.excludeStyles ?? [], slope })
           : heartDiscoveryPort({ userId, musicProfile, bandTargets });
       } else {
         // YouTube-as-data, no Spotify playback: keep the OAuth token warm for first-party taste
@@ -1234,21 +1276,22 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         // a deliberate FUTURE product decision (it would re-introduce the search.list quota burn +
         // the substitute-service ToS exposure this wave removes).
         await youtube.getValidToken(user);
-        fetchTracks = async (params) => {
-          const raw = await vectorDiscoveryFetch({ musicProfile, aiParams: params, blacklistCanonicalKeys: [], targets: bandTargets });
+        fetchTracks = async (params, _query, refresh) => {
+          const raw = await vectorDiscoveryFetch({ musicProfile, aiParams: params, blacklistCanonicalKeys: refresh?.excludeCanonicalKeys ?? [], targets: bandTargets, variety });
           const list = Array.isArray(raw) ? raw : [];
           const playable = list.filter(isYoutubePlayable);
           console.warn(`[discovery] youtubePlayable=${playable.length}/${list.length} reqId=${reqId}`);
           return playable;
         };
       }
-    } catch {
+    } catch (err) {
       // C-P2-2: the exception's own text (a provider's error body, an internal URL) is never sent.
+      if (provider === 'spotify' && isProviderFault(err)) { emit('playlist_error', providerDownError(reqId, { retryAfterSec: null })); return; } // BE-860
       emit('playlist_error', { message: 'Token refresh failed', reqId, reason: 'TOKEN_REFRESH_FAILED' });
       return;
     }
 
-    log(`[generate] start trigger=${trigger} band=${_hrBand(state.stableHR)} activity=${state.latestActivity} mode=${mode} reqId=${reqId}`);
+    log(`[generate] start trigger=${trigger} mode=${mode} reqId=${reqId}`);
 
     // Serve-time side effects, recorded by EVERY playlist_ready (the normal LLM/discovery path AND
     // the no-playback familiar-only short-circuit): warm the live-biometric buffer, persist the
@@ -1257,6 +1300,10 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // divergence that would silently drop anti-repetition/history for a served no-playback playlist.
     // All fire-and-forget: a failed side effect is reported but never fails generation.
     const recordServeSideEffects = (builtPlaylist, clientTracks, params) => {
+      // RA-28: a run the wall clock (or a newer request) already voided answered nobody, so its tracks are
+      // not recorded as served: History and the serve window would otherwise hold a set the user never saw.
+      // One guard here covers the main path, the deterministic fallback and the no-playback path.
+      if (state.genSeq !== myGen) return;
       // W4-011: a serve starts a track, so it starts a play window. The window carries the
       // coordinates the reward will be FILED under — the state, the band and the listener's hour
       // that CHOSE this mix, not whatever they happen to be when the skip finally arrives. Reading
@@ -1269,23 +1316,12 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // W4-013 (B5) adds one more serve-time fact to that context: which of these tracks were
       // discovery. It has to be captured here because it is only knowable here — a `playback_event`
       // names a track, and by then nothing remembers whether the system gambled a slot on it.
-      if (!feedbackDisabled()) {
-        const context = {
-          ...contextFromTargets(builtPlaylist.targets),
-          discoveryKeys: discoveryKeysOf(builtPlaylist.merged),
-          // W4-013 (B7) adds a SECOND serve-time fact, for the same reason and with the same
-          // shape: §M.15's `∂` per served track. It is null unless the overlay is switched on,
-          // which is what keeps the write lane dormant by construction and not merely by flag.
-          gradients: gradientsOf(builtPlaylist.gradients),
-        };
-        state.playWindow = openWindow(state.playWindow, context, Date.now());
-      }
       // BE-016 (R-A): what this run writes, read ONCE so the writes and the check below agree. The
       // session id and the serve time are chosen here, not by the stores, so this run's rows can be
       // found again even when a write errors after the server applied it (the HX-1 lesson).
-      const snapshotHR = state.stableHR;
-      const serveBand = bandFromHeartRate(snapshotHR);
-      const watchActivity = state.latestActivity ?? null;
+      const snapshotHR = null; // DEC-208: no heart rate is read or stored by a generation
+      const serveBand = null;
+      const watchActivity = null;
       const sessionDocId = new ObjectId();
       const servedAtMs = Date.now();
       const writes = [];
@@ -1302,14 +1338,15 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       }
       // Session-history honesty: only record the emotion taps / prompt when the emotion pipeline
       // actually drove this generation. A heart/biometric mix must not be labelled with stale mood.
-      writes.push(PlaylistSession.create({
+      // A v3 set is recorded by its Moment at set_playing (D-04), never as a PlaylistSession.
+      if (!set) writes.push(PlaylistSession.create({
         _id:               sessionDocId,
         userId,
-        emotionTaps:       useEmotion && state.lastEmotionTaps.length > 0 ? state.lastEmotionTaps : [{ x: 0, y: 0 }],
+        emotionTaps:       useEmotion && runTaps.length > 0 ? runTaps : [{ x: 0, y: 0 }],
         // DAN-131: '' (never null — null is the trim's fingerprint) unless this run may keep its note.
         contextPrompt:     keepNote ? note : '',
         moodKey,
-        biometricSnapshot: { heartRate: snapshotHR, activity: effectiveActivity },
+        biometricSnapshot: { activity: effectiveActivity },
         targetBpm:         params.target_bpm,
         targetGenres:      params.seed_genres || [],
         targetValence:     params.target_valence,
@@ -1341,7 +1378,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // again and, if it is no longer current, undoes exactly these writes. A mood-only run never
       // reads it.
       const healthShaped = hrAtStart || profileShaped || snapshotHR != null || serveBand != null
-        || watchActivity != null || _isBioKey(moodKey);
+        || watchActivity != null || _isBioKey(moodKey) || lineHrShaped;
       if (healthShaped) {
         Promise.allSettled(writes).then(() => _stripIfConsentLapsed({
           userId,
@@ -1354,6 +1391,17 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       }
     };
 
+    // BE-417: what the pool keeps of a ready path's songs (tailPool.buildPool); the reserve in the client's own form, so a
+    // song the sink cannot play is never held.
+    const songsOf = (sources, params, reserve = []) => ({
+      mode: VECTOR_DISCOVERY() ? 'measured' : 'level',
+      moodKey, activity: effectiveActivity, hasTaste: hasTasteToFilter(musicProfile),
+      allowGenres: params?.allow_genres, excludeGenres: params?.exclude_genres,
+      sources,
+      reserve: toServedTracks(reserve, provider, null).served
+        .map((t) => ({ ...t, uri: t.uri ?? `spotify:track:${t.id}` })),
+    });
+
     // ── Deterministic emotion-fallback (§5 Fork 4B) ───────────────────────────────
     // The fallback module's playability PORT: keep ALL provider/token I/O here — translate onto
     // the Spotify sink (if any) then normalize to the client contract. featured=0 (no AudioFeature
@@ -1364,13 +1412,13 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       let merged = Array.isArray(rawTracks) ? rawTracks : [];
       if (provider === 'spotify' && spotifyToken && merged.length) {
         try {
-          const { tracks } = await translateToSpotify(merged, spotifyToken);
+          const { tracks } = await translateToSpotify(merged, spotifyToken, { probe: discoveryRun.requests });
           if (tracks.length) merged = tracks;
         } catch { /* keep raw; native-Spotify entries still resolve at toClientTracks */ }
       }
       const context = featured > 0
         ? {
-          trigger, params: useEmotion ? buildMoodParams(state.lastEmotionTaps, musicProfile) : {}, hrDriven,
+          trigger, params: useEmotion ? buildMoodParams(runTaps, musicProfile) : {}, hrDriven,
           shapedByReadings: shapedByReadings(), activitySource,
         }
         : { source: 'fallback' };
@@ -1394,17 +1442,20 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const emitDeterministicFallback = async (emptyMessage) => {
       const fb = await buildDeterministicFallback({
         userId, musicProfile,
-        taps:    state.lastEmotionTaps,
+        taps:    runTaps,
         moodKey, provider,
-        targets: bandTargets,
+        targets: selectionTargets,
         crossPlatform: provider === 'spotify' && !!spotifyToken,
-        live:    { heartRate: state.stableHR, activity: effectiveActivity },
+        live:    { activity: effectiveActivity },
         now:     Date.now(),
         resolveToPlayable: resolveFallbackPlayable,
+        styles:        set?.plan?.styles ?? [],
+        excludeStyles: set?.plan?.excludeStyles ?? [],
       });
       console.warn(`[selection.v2] fallback fallbackTier=${fb.fallbackTier} featured=${fb.featured} tracks=${fb.tracks.length} reason=${fb.reason ?? ''} reqId=${reqId}`);
       if (fb.tracks.length > 0) {
         if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
+        builtSongs = songsOf(fb.tracks, fb.params);
         emit('playlist_ready', {
           trigger, mode, reqId,
           params:       fb.params,
@@ -1418,7 +1469,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         recordServeSideEffects(fb.built, fb.tracks, fb.params);
         return;
       }
-      emit('playlist_error', emptyPlaylistError(user, reqId, emptyMessage));
+      const down = provider === 'spotify' ? providerDown(spotify.sharedPauseMs?.(), discoveryRun.requests) : null; // BE-860
+      emit('playlist_error', down ? providerDownError(reqId, down) : emptyPlaylistError(user, reqId, emptyMessage));
     };
 
     // ── Structural dead-end short-circuit: no playback sink ⇒ skip the LLM + vector ──
@@ -1440,18 +1492,23 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     if (!playbackProvider) {
       let familiarPlaylist = null;
       let familiarTracks = [];
+      let familiarServed = [];
       try {
         familiarPlaylist = await orchestrator.generateV2({
           userId, musicProfile, moodKey, provider,
-          aiParams: {},
+          aiParams: styleParamsOf(set?.plan), // BE-835/BE-897: no params, but a style said no to still filters, and a style chosen still counts
           discoveryTracks: [],
-          live: { heartRate: state.stableHR, activity: effectiveActivity },
-          targets: bandTargets,
+          live: { activity: effectiveActivity },
+          targets: selectionTargets,
           crossPlatform: false, // no Spotify sink to translate onto
+          variety,              // RA-215: a set's "כמה גיוון" shapes the library-only pick too (null with no set)
         });
-        familiarTracks = toClientTracks(familiarPlaylist?.merged, provider, {
+        const built = toServedTracks(familiarPlaylist?.merged, provider, {
           trigger, params: {}, hrDriven, shapedByReadings: shapedByReadings(), activitySource,
         });
+        familiarTracks = built.clientTracks;
+        familiarServed = built.served;
+        if (built.refused > 0) console.warn(`[generate] sink refused=${built.refused} of=${built.refused + familiarTracks.length} reqId=${reqId}`);
       } catch (e) {
         // Observability parity with the LLM path (this file's standard): a systemic generateV2
         // failure for no-playback users must NOT masquerade as a plain empty playlist. Always-on
@@ -1463,6 +1520,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       if (familiarTracks.length > 0) {
         log(`[generate] no playback provider → familiar-only tracks=${familiarTracks.length} reqId=${reqId}`);
         if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
+        builtSongs = songsOf(familiarServed, {});
         emit('playlist_ready', {
           trigger, mode, reqId,
           tracks:    familiarTracks,
@@ -1473,7 +1531,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         });
         // Side-effect parity: a delivered playlist_ready records the SAME session/ledger/hydration/
         // buffer side effects as the normal path (a legacy Spotify library row can survive here).
-        recordServeSideEffects(familiarPlaylist, familiarTracks, {});
+        recordServeSideEffects({ ...familiarPlaylist, merged: familiarServed }, familiarTracks, {});
       } else {
         console.warn(`[generate] no playback provider + no playable familiar → NO_PLAYABLE_PROVIDER (skipped LLM+vector) reqId=${reqId}`);
         emit('playlist_error', emptyPlaylistError(user, reqId, EMPTY_MESSAGE));
@@ -1490,69 +1548,65 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const AI_BUDGET_MS = Number(process.env.GENERATION_AI_BUDGET_MS)
       || (profileWarmingUp ? 60_000 : 18_000);
     let aiResult;
+    const aiStartedAt = Date.now();
+    // BE-669: whether this run's discovery had begun when the model step failed. If it had, the failure is Spotify's or the pass's, not the
+    // model's, and asking the same Spotify again with the same words would only repeat it (and double P-36's count).
+    let discoveryBegan = false;
+    let modelAbandoned = false; // the model step was cut: a late answer of it sends Spotify nothing
+    const modelFetchTracks = fetchTracks && ((...a) => {
+      if (modelAbandoned) return [];
+      discoveryBegan = true;
+      return fetchTracks(...a);
+    });
+    // BE-669: the same Spotify search the ordinary path runs, from the mood's own parameters, inside what is left of the build's ceiling
+    // (the whole generation's wall clock counts from startedAt, so a model that hung leaves less: GENERATION_AI_BUDGET_MS is 18 s of the 30 s,
+    // about 11 s here, against the 1 to 4 s the plan's searches take; a warming-up profile has the 180 s ceiling). Null when there is no
+    // mood to build from, no time, or nothing came back.
+    const MOOD_BUILD_RESERVE_MS = 3000; // selection, translation, the reserve's start and the emit
+    const MOOD_BUDGET_MS = Number(process.env.GENERATION_MOOD_BUDGET_MS) || 18_000; // the mood-only search's own time (BE-905)
+    const buildWithoutModel = async () => {
+      const params = buildMoodParams(runTaps, musicProfile, { styles: set?.plan?.styles ?? [], excludeStyles: set?.plan?.excludeStyles ?? [], context: set ? set.contextKey : null });
+      if (!params || typeof fetchTracks !== 'function') return null;
+      const query = toDiscoveryQuery(params);
+      // BE-905: this build has a bound of its OWN (MOOD_BUDGET_MS, from when it starts), not the model's budget: the model's budget bounds a step that
+      // may be short (a test, or a tuned deployment, sets it to a few hundred ms to cut a hung model quickly) and a search of 1 to 4 s must not inherit
+      // that. A warming-up profile's 180 s ceiling is the phone's own give-up time, and a hung Spotify must not be allowed to run to it. The wall
+      // clock still wins: the earlier of the two ends the build.
+      const deadlineAt = Math.min(Date.now() + MOOD_BUDGET_MS, startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - MOOD_BUILD_RESERVE_MS);
+      console.warn(`[generate] model step failed — building from the mood's own parameters, ${Math.max(0, Math.round((deadlineAt - Date.now()) / 1000))}s left reqId=${reqId}`);
+      let tracks;
+      try {
+        tracks = await makeRefreshDiscovery({
+          fetchTracks, params, query, deadlineAt,
+          onCut: () => pauseSpotifyDiscoveryOnStall('mood-only discovery exceeded its budget'),
+          isStale: () => state.genSeq !== myGen || _supersededByWaiting(state),
+        })({});
+      } catch { return null; } // cut at its budget: the pause helper has said what it proves
+      return tracks.length ? { aiResult: { params, query, tracks }, deadlineAt } : null;
+    };
+    let discoveryDeadlineAt = aiStartedAt + AI_BUDGET_MS;
     try {
-      if (useEmotion) {
-        // 24h health snapshot (sleep/HRV/body battery/readiness + current HR). It never reaches
-        // the LLM (BE-221): buildEmotionPlaylist applies it to the audio targets deterministically,
-        // after the model has answered from the mood, the chip and the note's tags. Best-effort.
-        const biometricContext = await resolveBiometricContext(userId, state.stableHR);
-        // BE-016 (R-A): stored vitals now pull this run's targets toward a physiological band.
-        profileShaped = !!biometricContext;
-        aiResult = await withTimeout(buildEmotionPlaylist({
-          musicProfile,
-          emotionTaps:  state.lastEmotionTaps,
-          textPrompt:   note || null,
-          activity:     state.lastActivity || null,
-          biometricContext,
-          fetchTracks,
-        }), AI_BUDGET_MS, 'buildEmotionPlaylist');
-      } else {
-        // The HR branch maps the CURRENT heart rate to a coarse band server-side and builds its
-        // params from that band with NO LLM call (adjustBiometricPlaylist → buildBioParams;
-        // BE-221: nothing derived from health data reaches Groq). W4-016:
-        // the band routes through biometricBand's real preference chain — stateLabel (the
-        // taxonomy state this wave maintains, from bandTargets.stateId when band-aware discovery
-        // has resolved a confident one) then hrRatio (this user's HR relative to THEIR OWN resting
-        // baseline, W4-004's peekBaselines) then raw HR — instead of the fixed population ladder
-        // that scored an athlete and a sedentary user identically at the same raw HR. Both reads
-        // are best-effort and gated by the same kill switch geminiEngine.js honours, so a
-        // cold-start user (no baseline, no resolved state) or a disabled flag degrades this
-        // object to exactly {heartRate, activity}.
-        let stateLabel = null;
-        let hrRatio = null;
-        if (!disabled(process.env.WAVE4_LLM_BAND_FROM_STATE_DISABLED)) {
-          stateLabel = bandTargets?.stateId || null;
-          // H3a: the ratio needs a real heart rate, so without one the baseline blob is not read at
-          // all. Same result on every path that has one; on a heart request without a current
-          // Art.9 grant it means no stored-vitals read, no audit line and no cold-cache recompute
-          // (which would upsert a MedicalProfile for a user who never consented — BE-022).
-          if (isPhysiologicalHR(state.stableHR)) {
-            try {
-              const personalBaselines = await peekBaselines(userId);
-              const rhr = Number(personalBaselines?.rhrMedian);
-              if (Number.isFinite(rhr) && rhr > 0) {
-                hrRatio = Math.round((state.stableHR / rhr) * 100) / 100;
-              }
-            } catch { /* degrade to raw-HR band */ }
-          }
-        }
-        aiResult = await withTimeout(adjustBiometricPlaylist({
-          musicProfile,
-          biometric: {
-            heartRate:  state.stableHR,
-            activity:   state.latestActivity,
-            stateLabel,
-            hrRatio,
-          },
-          fetchTracks,
-        }), AI_BUDGET_MS, 'adjustBiometricPlaylist');
-      }
+      // DEC-208 / DEC-215: Groq receives the taps, the chosen context and the styles, and nothing else: no
+      // note, no heart rate, no stored vitals. A set started by set_start carries its frozen plan's styles.
+      aiResult = await withTimeout(buildEmotionPlaylist({
+        musicProfile,
+        emotionTaps:   runTaps,
+        contextKey:    set ? set.contextKey : null,
+        activity:      runActivity || null,
+        styles:        set?.plan?.styles ?? [],
+        excludeStyles: set?.plan?.excludeStyles ?? [],
+        fetchTracks:   modelFetchTracks,
+      }), AI_BUDGET_MS, 'buildEmotionPlaylist');
     } catch (err) {
-      // A discovery/LLM stall (budget exceeded) → trip the discovery-skip gate so the NEXT
-      // generation bypasses the stalled Spotify discovery layer and is fast, and log it plainly.
-      if (err.code === 'gen_budget') {
-        spotify.markDiscoveryUnavailable();
-        console.warn(`[generate] ${err.message} — discovery skipped going forward; serving library fallback reqId=${reqId}`);
+      // A discovery/LLM stall (budget exceeded). The discovery-skip gate is process-wide, so it trips
+      // only when this run's Spotify discovery request had started (a slow LLM alone says nothing about
+      // Spotify), and for minutes, not the hour a Spotify 403 earns (RA-22).
+      if (err.code === 'gen_budget' && !discoveryBegan) {
+        // BE-669: the model alone was slow; Spotify was not asked, and says nothing here. The run's own discovery stays open for the mood-only build.
+        modelAbandoned = true;
+        console.warn(`[generate] ${err.message}; the model step is cut, Spotify was not asked reqId=${reqId}`);
+      } else if (err.code === 'gen_budget') {
+        pauseSpotifyDiscoveryOnStall(`${err.message}; serving library fallback`);
       } else {
         // The generation pipeline threw (LLM/Spotify/mixer). We recover below, but this
         // path was previously only console-logged — report it so a systemic failure that
@@ -1566,8 +1620,17 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // served fallback (the old terminal silently dropped them). The heart path is honored via the
       // synthetic bio:* moodKey targets (no more moodKey=null → emotion-blind dump).
       // C-P2-2: the generic line, never err.message (it can carry an LLM's or a provider's text).
-      await emitDeterministicFallback(EMPTY_MESSAGE);
-      return;
+      // BE-669 (RA-18): the model failed (an error, a 429, or its time budget), and the library the fallback below reads is empty for everyone,
+      // so nobody had a set. The build goes on through the ordinary Spotify search with the mood's OWN parameters (the taps, the plan's styles,
+      // exclusions and context: nothing of the person that the ordinary path does not already send, and no model chose a song). Only when
+      // that gives nothing does the person get today's honest answer.
+      const moodBuild = useEmotion && !discoveryBegan ? await buildWithoutModel() : null;
+      if (!moodBuild) {
+        await emitDeterministicFallback(EMPTY_MESSAGE);
+        return;
+      }
+      aiResult = moodBuild.aiResult;
+      discoveryDeadlineAt = moodBuild.deadlineAt;
     }
 
     const cachedDiscovery = aiResult.tracks;
@@ -1577,13 +1640,33 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       userId, musicProfile, moodKey, provider,
       aiParams: aiResult.params,
       discoveryTracks: cachedDiscovery,
-      live: { heartRate: state.stableHR, activity: effectiveActivity },
+      // BE-661: one bounded fresh-discovery fetch when the serve window holds the whole pool of a listener
+      // with no library (the cached params give the same candidates every build). It asks the SAME port with
+      // the engine's own query, inside what is left of the AI step's budget, and the window still applies.
+      // RA-22: the refresh is one more Spotify request, so a cut of IT goes through the same helper as the first
+      // fetch's (it pauses Spotify discovery only if its own request was pending for a full call timeout).
+      // RA-105: a run that was superseded asks Spotify nothing, and what it fetched is dropped.
+      // RA-329 (BE-669): the selection waits for the account's ledger writes still running (BE-899), up to 3 s. That wait is capped at half of what
+      // is left of the generation's wall clock, so a slow Redis after a hung model cannot spend the time the selection, the translation and the
+      // emit still need (the 3 s kept for them in a mood-only build equals the ledger's own ceiling).
+      ledgerWaitMs: Math.max(0, Math.floor((startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - Date.now()) / 2)),
+      refreshDiscovery: makeRefreshDiscovery({
+        fetchTracks,
+        params: aiResult.params, query: aiResult.query, deadlineAt: discoveryDeadlineAt,
+        onCut: () => pauseSpotifyDiscoveryOnStall('discovery refresh exceeded its budget'),
+        isStale: () => state.genSeq !== myGen || _supersededByWaiting(state),
+      }),
+      live: { activity: effectiveActivity },
       // The SAME band discovery filtered against (band-aware ON), so the pipeline enforces an
       // identical window — no second translate, no drift. Null when OFF ⇒ generateV2 recomputes.
-      targets: bandTargets,
+      targets: selectionTargets,
       // Spotify sink + a live token ⇒ the post-mix translation step runs, so familiar
       // cross-provider (YouTube) tracks must survive selection to be resolved to Spotify.
       crossPlatform: provider === 'spotify' && !!spotifyToken,
+      variety,
+      // BE-417: only songs with features can be chosen from these; without them the reserve comes by its own searches
+      ...(set && VECTOR_DISCOVERY() ? { reserve: 50 } : {}),
+      ...(slope ? { slope: { side: slope.side, setLenMin: set.plan.setLenMin } } : {}),
     });
     if (playlist.telemetry) {
       // Always-on: pool/featured/filtered/relax pinpoint an empty or thin playlist in prod
@@ -1591,11 +1674,11 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // the scorer can't differentiate mood/HR (the "same playlist" symptom). relax=4 means the
       // last-resort level fired (whole pool was inside the serve window); pool=0 means the
       // library partition itself came back empty.
-      console.warn(`[selection.v2] pool=${playlist.telemetry.poolSize} featured=${playlist.telemetry.featured} banded=${playlist.telemetry.banded} filtered=${playlist.telemetry.afterFilters} relax=${playlist.telemetry.relaxLevel} widened=${playlist.telemetry.bandWidened} ms=${playlist.telemetry.stageMs?.total} reqId=${reqId}`);
+      console.warn(`[selection.v2] pool=${playlist.telemetry.poolSize} featured=${playlist.telemetry.featured} banded=${playlist.telemetry.banded} filtered=${playlist.telemetry.afterFilters} relax=${playlist.telemetry.relaxLevel} widened=${playlist.telemetry.bandWidened}${playlist.telemetry.discoveryRefresh ? ` refresh=${playlist.telemetry.discoveryRefresh.fetched}/${playlist.telemetry.discoveryRefresh.added}` : ''} ms=${playlist.telemetry.stageMs?.total} reqId=${reqId}`);
     }
     // Diagnostic (always-on): which coarse tempo band this run built, and how many taps fed it.
     // C-P4-0 (RA-91): nothing user-derived beyond those two (see formatGenTargetsLog).
-    console.warn(formatGenTargetsLog({ reqId, taps: state.lastEmotionTaps, targets: playlist.targets }));
+    console.warn(formatGenTargetsLog({ reqId, taps: runTaps, targets: playlist.targets }));
 
     // Cross-platform translation: playback happens on Spotify's SDK, so every track must
     // carry a spotify: URI. This is a cheap O(n) passthrough for native Spotify tracks (no
@@ -1603,7 +1686,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // Guarded to the Spotify playback path; a dropped (unmatched) track never blocks the rest.
     if (provider === 'spotify' && spotifyToken && playlist?.merged?.length) {
       try {
-        const { tracks: playable } = await translateToSpotify(playlist.merged, spotifyToken);
+        const { tracks: playable } = await translateToSpotify(playlist.merged, spotifyToken, { probe: discoveryRun.requests });
         if (playable.length) playlist.merged = playable;
         // Serve-time Spotify resolution is EPHEMERAL and per-user: the resolved spotify: URI is used
         // for THIS playback only and is NEVER written back onto the anonymous cross-user discovery
@@ -1632,6 +1715,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // key needs a heart rate, which hrAtStart already covers.
     // Hard-budgeted inside the service and fail-open here: a timeout/error yields no captions and
     // NEVER blocks or fails generation. Attached before toClientTracks so buildReceipt emits them.
+    // (`state.lastActivity` is read live below on purpose: a chip that changed during the run still turns the caption off.)
     const healthShapedCaption = hrAtStart || profileShaped || bandTargets != null || _isBioKey(moodKey)
       || (effectiveActivity != null && effectiveActivity !== state.lastActivity)
       || playlist?.targets?.healthInputs !== false;
@@ -1648,8 +1732,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           // (this could move off the critical path — emit first, patch captions after).
           const captions = await captionService.captionDiscovery(captionable, {
             moodKey,
-            emotionTaps: state.lastEmotionTaps,
-            activity:    useEmotion ? state.lastActivity : null,
+            emotionTaps: runTaps,
+            activity:    useEmotion ? runActivity : null,
           });
           for (const t of captionable) {
             const cap = captions?.get?.(t.recordingKey);
@@ -1675,10 +1759,13 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const confidenceWord = typeof targetWord === 'string' && await admitHealthProcessing(userId) ? targetWord : null;
     const whyKey = confidenceWord ? (playlist?.targets?.explainKey ?? null) : null;
     const readingsShaped = shapedByReadings();
-    const clientTracks = toClientTracks(playlist?.merged, provider, {
+    // RA-21: the serve records (session, ledger, hydration) cover only what reached the client, so a
+    // track the sink refused is never counted as served; the refused count is logged as a number.
+    const { clientTracks, served: servedMerged, refused } = toServedTracks(playlist?.merged, provider, {
       trigger, params: aiResult.params, targets: playlist?.targets, hrDriven,
       shapedByReadings: readingsShaped, whyKey, activitySource,
     });
+    if (refused > 0) console.warn(`[generate] sink refused=${refused} of=${refused + clientTracks.length} reqId=${reqId}`);
     if (clientTracks.length === 0) {
       // Always-on diagnostic: show WHY the playlist is empty (library size, discovery
       // candidates, post-mix bucket sizes, and the mood filters) so prod logs pinpoint
@@ -1696,6 +1783,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     }
 
     if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
+    builtSongs = songsOf(servedMerged, aiResult.params, playlist.reserve);
     emit('playlist_ready', {
       trigger,
       mode,
@@ -1708,7 +1796,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         targets: playlist?.targets,
         shapedByReadings: readingsShaped,
         confidenceWord,
-        tapsShaped: useEmotion && state.lastEmotionTaps.length > 0,
+        tapsShaped: useEmotion && runTaps.length > 0,
       }),
     });
     log(`[generate] done trigger=${trigger} tracks=${clientTracks.length} familiar=${playlist.familiar.length} discovery=${playlist.discovery.length} reqId=${reqId}`);
@@ -1716,7 +1804,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // Serve-time side effects (buffer warm + session + feature hydration + serve ledger) — the SAME
     // set the no-playback short-circuit records, via one shared helper so the two ready-paths cannot
     // diverge. Fire-and-forget inside the helper; never blocks or fails generation.
-    recordServeSideEffects(playlist, clientTracks, aiResult.params);
+    recordServeSideEffects({ ...playlist, merged: servedMerged }, clientTracks, aiResult.params);
   } catch (err) {
     // BE-070 round 2 (RA-266-1): a fault OUTSIDE the pipeline's own recovery above — the User read,
     // the provider or token step, a profile read — left this try with no answer and reached the
@@ -1790,131 +1878,13 @@ function _endRun(socket, state) {
   state.runningIntent = null;
   state.runningReqId = undefined;
   state.runningIntentInputs = null;
+  state.runningSetId = null;
+  state.abortRunning = null;
   const waiting = state.waitingRun;
   state.waitingRun = null;
   if (!waiting || waiting.dropped) return null;
-  return generateAndEmitPlaylist(socket, waiting.trigger, state)
+  return generateAndEmitPlaylist(socket, waiting.trigger, state, waiting.opts ?? {})
     .catch((err) => captureException(err, { scope: `generate.${waiting.trigger}`, reqId: state.lastReqId }));
-}
-
-// ── Live-mode band recalibration (Part 2b / Part 3, §3.4) ─────────────────────
-// On a CONFIRMED heart-rate band transition, a Live-mode socket SERVES the precompiled
-// buffer for the new band instantly instead of generating fresh. Reuses the Part-3
-// shadow buffer (warmed inline by prior HR generations at zero extra Groq cost).
-//   • Mode-gate (§3): Manual sockets are NEVER auto-driven — they return immediately.
-//   • Warm buffer   → emit it as a `biometric` playlist and record serves ON THE PLAY
-//                     (§3.5) — the precompile store recorded none; this is the sole point
-//                     the buffer's tracks enter the exposure ledger.
-//   • Cold band     → never a silent wait: emit `live_assembling` (the neural loader's
-//                     "assembling your live biometric soundscape") then run ONE live
-//                     generation, which emits the playlist, records its own serves, and
-//                     warms THIS band's buffer for the next visit.
-async function recalibrateForBand(socket, state) {
-  if (!state.liveMode) return; // mode-gate: Manual users are never auto-driven
-
-  const userId     = socket.data.user._id.toString();
-  const bioMoodKey = syntheticBioMoodKey(state.stableHR, state.latestActivity);
-
-  // W4-D34 duplicate-serve latch. A recalibration is now triggered by two independent things:
-  // an HR-band/activity crossing (which always moves this key) and a CONFIRMED taxonomy-state
-  // transition (W4-009, which usually does not — 20 of the 34 states are `band: resting`, so
-  // the common transition changes only the state's musicPolicy). The buffer is keyed
-  // `bio:<band>:<activity>` and §0.2.6 freezes that shape, so on a policy-only transition
-  // there is literally nothing different to serve: re-emitting is the same playlist pushed at
-  // the listener again, and — worse — a second `recordServes` batch through an append-only
-  // ledger, inflating exposure for exactly the tracks that fit this user best (`score`
-  // subtracts `w_exp * exposure`). So a key already being served is a no-op.
-  //
-  // A NULL key is never latched: it means "no usable HR", which degrades to the legacy
-  // unkeyed generation rather than to a buffer. Treating `null === null` as "already serving
-  // it" would silence that path for the rest of the socket's life. Assigning it here instead
-  // CLEARS the latch, which is correct — what is playing is no longer any key's buffer.
-  const duplicateServe = bioMoodKey !== null && state.servedBioMoodKey === bioMoodKey;
-  if (duplicateServe && !_serveLatchDisabled()) return;
-  // Claimed BEFORE the first await: both callers are fire-and-forget, so two regime changes
-  // arriving in the same tick would otherwise both read the pre-serve latch and both serve.
-  const previousServedKey = state.servedBioMoodKey;
-  state.servedBioMoodKey  = bioMoodKey;
-  // W4-D41: the claim travels WITH the serve. A thrown serve is one of six ways to end without
-  // delivering music, and it was one of only two that released — the other four live inside the
-  // generation, before it resolves any bio key, so they need a witness that predates it.
-  const claim = { key: bioMoodKey, previousKey: previousServedKey, served: false, released: false };
-
-  try {
-    await _serveForBand(socket, state, userId, bioMoodKey, claim);
-  } catch (err) {
-    // Nothing reached the listener, so the claim was not earned — release it, or a later
-    // legitimate transition back to this key would be swallowed by a serve that never was.
-    // (Guarded by `served`: a throw AFTER the playlist landed — a failing side effect on the way
-    // out — must not un-latch music the listener is already hearing.)
-    _releaseServeClaim(state, claim);
-    throw err;
-  }
-}
-
-// The serve itself, split out of `recalibrateForBand` only so the latch above reads as one
-// decision rather than a flag threaded through the body. Unchanged behaviour: warm → play the
-// buffer + record the serves; cold → loader + exactly one live generation.
-async function _serveForBand(socket, state, userId, bioMoodKey, claim = null) {
-  let buffer = null;
-  if (bioMoodKey) {
-    try { buffer = await shadowBufferRepo.getBuffer(userId, bioMoodKey); }
-    catch { buffer = null; } // a down/erroring buffer store degrades to a cold miss → live gen
-  }
-
-  const tracks = Array.isArray(buffer?.tracks) ? buffer.tracks : [];
-  if (tracks.length === 0) {
-    // COLD: no buffer for this band yet. Show the loader, then fall back to one live gen.
-    emitToUser(socket, 'live_assembling', { message: 'assembling your live biometric soundscape', code: 'ASSEMBLING' });
-    // W4-D41: hand the claim down. This generation is the only thing that can earn it, and it is
-    // also where every unreleased exit lives.
-    await generateAndEmitPlaylist(socket, 'biometric', state, { serveClaim: claim });
-    return;
-  }
-
-  // WARM: play the precompiled buffer instantly — no generation, no Groq spend. The
-  // `biometric` trigger marks it as an auto-drive the client accepts without a reqId.
-  const mode  = state.lastMode ?? 'live';
-  const reqId = state.lastReqId;
-  // D-1: buffered serves get the session-playlist context too (fail-open) so Live-mode
-  // playback also runs with absolute queue parity, not loose track URIs.
-  const readyPayload = await attachSessionContext(socket, {
-    trigger:   'biometric',
-    mode,
-    reqId,
-    tracks,
-    familiar:  buffer.familiar ?? 0,
-    discovery: buffer.discovery ?? 0,
-    buffered:  true,
-    // C-P4-1: a Live buffer is heart-shaped by construction, so only its coarse codes. No word: the
-    // grant is not re-read on this lane, and a word without a current grant is never sent (fails closed).
-    aims:      buildSetAims({ targets: buffer.targets, shapedByReadings: true }),
-  });
-  emitToUser(socket, 'playlist_ready', readyPayload);
-  if (claim) claim.served = true; // W4-D41: the buffer is playing — the claim is earned.
-
-  // Serve-on-play (§3.5): the buffer is now PLAYED, so its tracks enter the ledger here —
-  // and ONLY here. A store/precompile never records serves (that would pollute the
-  // exposure ledger with never-heard tracks and re-trigger the saturation Part 1 fixed).
-  const servedAtMs = Date.now();
-  const serveBand = bandFromHeartRate(state.stableHR);
-  const watchActivity = state.latestActivity ?? null;
-  serveLedger.recordServes({
-    userId,
-    sessionId: String(reqId ?? '').slice(0, 64), // a second layer under the door's integer-only reqId (BE-070 round 2)
-    entries: tracks.map((t) => ({
-      canonicalKey: t.canonicalKey ?? canonicalKey(t),
-      moodKey: bioMoodKey,
-      bioState: { tempoBand: serveBand, activity: watchActivity },
-    })),
-  }, servedAtMs)
-    .catch((e) => console.error('[serveLedger] buffer-serve record failed:', e.message))
-    // BE-016 (R-A): a buffer serve is keyed by its band, so it is always health-shaped. Once the batch
-    // has settled, consent is read again; a withdrawal that ran meanwhile undoes this batch and keys.
-    .then(() => _stripIfConsentLapsed({
-      userId, lane: 'buffer-serve', sessionId: null, servedAt: new Date(servedAtMs), moodKey: bioMoodKey, stripActivity: false,
-    }))
-    .catch(() => {});
 }
 
 // ── Shared biometric reading handler ──────────────────────────────────────────
@@ -2041,12 +2011,13 @@ async function _compensateIfConsentLapsed(userId, key, lane) {
   }
   // One line, closed tokens only — the reading's value, time, activity, offset and source never
   // appear, nor any error text (Mongoose messages quote values; the TYPE is enough to act on). The
-  // user reference is the withdrawal line's own (`consent.js`), so the two join. `deleted1` means
+  // user reference is the withdrawal line's own keyed pseudonym (`consent.js`, services/privacy/logId.js), so the two join and
+  // no raw id is printed (RA-214). `deleted1` means
   // the reading is gone; `deleted0` that nothing was left to delete (the erasure, or another
   // compensation for the same key — /watch/hr feeds every socket in the user's room — removed it);
   // `failed` that the reading, or MedicalProfile and MorningState, may remain: the finding a second
   // erasure pass looks for, never folded into "live persistence failed".
-  const line = `[biometricHandler] compensating-delete user=${userId} lane=${lane} reason=${reason} outcome=${outcome}`;
+  const line = `[biometricHandler] compensating-delete user=${userLogId(userId)} lane=${lane} reason=${reason} outcome=${outcome}`;
   if (outcome.startsWith('failed')) console.error(line);
   else console.warn(line);
 }
@@ -2071,7 +2042,7 @@ async function _stripIfConsentLapsed({ userId, lane, sessionId, servedAt, moodKe
   } catch (e) {
     outcome = `failed error=${_errorType(e)}`;
   }
-  const line = `[sessionHealth] compensating-strip user=${userId} lane=${lane} reason=${reason} outcome=${outcome}`;
+  const line = `[sessionHealth] compensating-strip user=${userLogId(userId)} lane=${lane} reason=${reason} outcome=${outcome}`;
   if (outcome.startsWith('failed')) console.error(line);
   else console.warn(line);
 }
@@ -2155,190 +2126,13 @@ function handleBiometricReading(socket, source, raw, opts = {}) {
   // The lane, for the HX-1 compensating line only. `immediate` is the /watch/hr ingest's own mode:
   // this function has exactly two callers, biometric_push and watchHrIngest (pinned by
   // art9GateClass.structural.test.js), and only the second passes it.
-  _maybePersistLiveReading(
+  const liveWrite = _maybePersistLiveReading(
     socket.data.user._id.toString(), normalized, filtered, state, now, opts.immediate ? 'watch' : 'socket',
   ).catch(() => {}); // logged inside; never blocks the trigger pipeline
-  if (filtered.level === null) return;
-  const effectiveHR = filtered.level;
-
-  // W4-011: feed the play window, if one is open.
-  //
-  // The RAW device value, not the filtered level — and that is load-bearing, not incidental.
-  // `feedbackLoop` sizes its σ_slope from the OLS standard error `σ_meas/√Sxx`, which is only the
-  // right scale for INDEPENDENT observations carrying the wrist noise σ_meas describes. A
-  // Kalman-smoothed series has had exactly that noise removed, so scoring it against σ_meas would
-  // read a smoothed line as an implausibly precise measurement and saturate every reward. (Same
-  // reasoning `_maybePersistLiveReading` states for BiometricLog: the record is the observation,
-  // smoothing is the consumer's privilege.)
-  //
-  // The filter still contributes the two things only it knows: whether the reading is trustworthy
-  // at all, and the trend it held going in — the M.12 counterfactual, which cannot be recovered
-  // later because there is no way to ask the filter what it believed three minutes ago.
-  if (!feedbackDisabled() && !filtered.passthrough && filtered.accepted) {
-    state.playWindow = recordSample(
-      state.playWindow ?? createPlayWindowState(),
-      { atMs: normalized.recordedAt.getTime(), value: normalized.heartRate, trend: filtered.trend },
-      now,
-    );
-  }
-
-  state.consecutiveSkips = 0;
-  state.latestActivity   = normalized.activity;
-
-  // W4-009 (D11's full fix): advance the shared taxonomy-state posterior for EVERY filtered
-  // reading, live or manual — recalibrateForBand's own liveMode gate decides whether a regime
-  // change is ever SERVED, the posterior itself stays current for the next serving-path read
-  // either way (the servedHR-latch precedent above: warm the state, gate the serve). Fire-and-
-  // forget, like every other live-lane side effect (_maybePersistLiveReading): the socket owes
-  // an ack, not a Redis round trip. Disabled together with the interim W4-D05 hysteresis fix
-  // under the SAME S11-reserved flag (it was reserved for exactly this task), restoring the
-  // pure HR-band trigger byte-for-byte — the Redis-down fail-soft this degrades to either way,
-  // since `liveStateAdapter` itself refuses to run without a live Redis client.
-  if (!_hysteresisDisabled()) {
-    const uid = socket.data.user._id.toString();
-    // W4-015 (soak finding): peekBaselines is the same cheap, cached, best-effort read the
-    // generation path a few lines above already uses — without it, every axis keyed to this
-    // user's own hour-of-day baseline abstains, and the continuous posterior this call drives
-    // never personalizes at all. A rejection degrades to `null` (today's byte-for-byte shape),
-    // never drops the reading. W4-D57 bounds it: the generation path pays that read once per
-    // playlist, this one would pay it once per SAMPLE, so the blob is held per socket.
-    // W4-D72: and the nights, alongside the blob. `fatigueAxis` weights §M.6's multi-night debt
-    // at 0.6 against the HRV downtrend's 0.4, so without a history the axis this lane computes
-    // per reading is a minority term of the one the generation path computes for the same person
-    // seconds earlier. Warmed HERE (so the read starts at the earliest possible moment) and read
-    // out of the entry inside the callback (so nights that land during the Redis peek are still
-    // used) — but never awaited. See `_heldNights` for why this one read is taken as-it-lands.
-    const nights = _heldNights(state, uid, now);
-    _heldBaselines(state, uid, now).then((personalBaselines) => liveStateOnlineUpdate(
-      uid,
-      { level: effectiveHR, confidence: filtered.confidence, degraded: filtered.degraded },
-      {
-        activity: normalized.activity,
-        now,
-        baselines: personalBaselines ?? null,
-        // Nothing in hand forwards the EMPTY shape, not `{history: []}`: `sleepDebtFrom` treats
-        // both the same, but only one of them is byte-identical to the pre-W4-D72 call.
-        sleep: nights.value.length ? { history: nights.value } : {},
-      },
-    )).then((result) => (
-      // Returned, so the catch below covers the recalibration too (BE-070 round 2): a serve that
-      // threw here was an unhandled rejection, the one path this chain's catch did not reach.
-      result.regimeChanged ? recalibrateForBand(socket, state) : undefined
-    )).catch((err) => captureException(err, { scope: 'live.regimeChange', reqId: state.lastReqId }));
-  }
-
-  // Immediate (trusted) mode for the 5-minute watch ingest path: no 60s debounce.
-  // First reading (no baseline), a change >= 25 bpm, OR a new activity state
-  // (resting→running etc.) regenerates synchronously. The activity gate fixes
-  // "entering a new activity mode does nothing" when HR hasn't crossed 25 bpm.
-  if (opts.immediate) {
-    const prev = state.stableHR;
-    const activityChanged = state.stableActivity !== null && normalized.activity !== state.stableActivity;
-    state.stableHR       = effectiveHR;
-    state.stableActivity = normalized.activity;
-    // D11: the trigger is the BAND — what the buffer is actually keyed by — not a bare
-    // ±25 bpm delta, which fired on same-band jumps and missed real band crossings.
-    // W4-D05: compared against the band being SERVED, not the previous ping. This lane has no
-    // debounce at all, so the latch is the only thing standing between a resting oscillation
-    // across a cut and a re-serve every five minutes.
-    const latchHR = _hysteresisDisabled() ? prev : (state.servedHR ?? prev);
-    const bandChanged = prev !== null &&
-      _shouldRecalibrate({ prevHR: latchHR, nextHR: effectiveHR, activityChanged: false });
-    if (prev === null || bandChanged || activityChanged) {
-      log(`[handleBiometric] immediate band=${_hrBand(effectiveHR)} activity=${normalized.activity} bandChanged=${bandChanged} activityChanged=${activityChanged} → recalibrate`);
-      state.servedHR = effectiveHR;
-      recalibrateForBand(socket, state) // Live-mode: serve the buffer; Manual: no-op (mode-gate)
-        .catch((err) => captureException(err, { scope: 'recalibrate.immediate', reqId: state.lastReqId }));
-    }
-    return;
-  }
-
-  if (state.stableHR === null) {
-    state.stableHR       = effectiveHR;
-    state.stableActivity = normalized.activity;
-    return;
-  }
-
-  const delta = Math.abs(effectiveHR - state.stableHR);
-  const activityChanged = normalized.activity !== state.stableActivity;
-  // A band crossing is a candidate even below the 10 bpm gate (D11): the buffer is keyed by
-  // band, so 115→121 changes the serve while the old gate saw "only 6 bpm" and ignored it.
-  // The noise floor inside _shouldRecalibrate keeps jitter at the 90/120 cuts from arming.
-  const bandCrossed = _shouldRecalibrate({
-    prevHR: state.stableHR, nextHR: effectiveHR, activityChanged: false,
-  });
-  const meaningful = delta >= HR_DELTA_THRESHOLD || activityChanged || bandCrossed;
-
-  // Nothing moved meaningfully → settle and cancel any pending recalibration.
-  if (!meaningful) {
-    if (state.timer) {
-      clearTimer(state);
-      socket.emit('recalibration_cancelled', { reason: 'change_reverted' });
-    }
-    return; // D7: stableHR is deliberately NOT overwritten here — that was the silent drift.
-  }
-
-  // D8: a reading arriving INSIDE the window refreshes the pending snapshot instead of being
-  // discarded, so the timer confirms where the body actually ended up. The old code captured
-  // pendingHR once and threw away every larger change that followed within the same minute.
-  if (state.timer) {
-    state.pendingHR       = effectiveHR;
-    state.pendingActivity = normalized.activity;
-    return;
-  }
-
-  state.pendingHR       = effectiveHR;
-  state.pendingActivity = normalized.activity;
-  state.timer = setTimeout(() => {
-    const s = debounceMap.get(socket.id);
-    if (!s) return;
-    const currentDelta = Math.abs(s.pendingHR - s.stableHR);
-    const pendingActivityChanged = s.pendingActivity !== s.stableActivity;
-    const serveChanged = _shouldRecalibrate({
-      prevHR: s.stableHR, nextHR: s.pendingHR, activityChanged: pendingActivityChanged,
-    });
-    const stillChanged = currentDelta >= HR_DELTA_THRESHOLD || pendingActivityChanged || serveChanged;
-    if (stillChanged) {
-      // The change is CONFIRMED, so it becomes the sustained heart rate either way — but it
-      // only earns a recalibration when it actually changes the served band/activity (D11);
-      // otherwise the buffer key is identical and the work would be wasted.
-      s.stableHR       = s.pendingHR;
-      s.stableActivity = s.pendingActivity;
-      if (serveChanged) {
-        recalibrateForBand(socket, s) // Live-mode: serve the buffer; Manual: no-op (mode-gate)
-          .catch((err) => captureException(err, { scope: 'recalibrate.debounced', reqId: s.lastReqId }));
-      } else {
-        socket.emit('recalibration_cancelled', { reason: 'band_unchanged' });
-      }
-    } else {
-      socket.emit('recalibration_cancelled', { reason: 'change_reverted' });
-    }
-    clearTimer(s);
-  }, DEBOUNCE_MS);
-
-  socket.emit('recalibration_pending', { delta, secondsRemaining: Math.round(DEBOUNCE_MS / 1000) });
-}
-
-// W4-011: advance the play window with one already-sanitized event and, when it closes a play,
-// hand the judgement to the write lane. Fire-and-forget — a learning failure has no business
-// interrupting playback, which is why `dispatchReward` is documented as never rejecting.
-function _notePlaybackEvent(socket, state, event, nowMs) {
-  const { state: next, play } = noteEvent(state.playWindow ?? createPlayWindowState(), event, nowMs);
-  state.playWindow = next;
-  if (!play) return;
-
-  const userId = socket?.data?.user?._id;
-  if (!userId) return;
-  dispatchReward({ userId: userId.toString(), play, atMs: nowMs }).catch(() => {});
-}
-
-// W4-011: spend one unit of this socket's S7 feedback budget. Shared by both doors the signal
-// arrives through, and spent BEFORE the payload is parsed so a flood of malformed events costs no
-// more than a flood of valid ones.
-function _admitFeedback(state, nowMs) {
-  const admitted = admitPlaybackEvent(state.playbackRate ?? createRateLimitState(), nowMs);
-  state.playbackRate = admitted.state;
-  return admitted.allowed;
+  liveWritesInFlight.add(liveWrite);
+  liveWrite.then(() => liveWritesInFlight.delete(liveWrite));
+  // DEC-208 / R-02: a reading is persisted and acked, and nothing else. It never moves the set, the
+  // targets or a generation; a v3 sample reaches the offer engine through setBus only (biometric_push).
 }
 
 // HX-7 (DEC-062): the door admits only the chips the app offers (chipActivities.js). The retired
@@ -2393,21 +2187,13 @@ function _admitTaps(taps) {
     .map(({ x, y }) => ({ x, y }));
 }
 
-// BE-070: the app caps the prompt at 500 characters (promptSanitizer.ts MAX_PROMPT_LENGTH), and nothing
-// here did, so any client's prompt reached the stored row as sent (the raw text never reaches an LLM:
-// geminiEngine's extractIntent reduces it to closed-vocabulary tags first). A string is cut to the same
-// cap; anything else is no prompt. The bound is type and length only; the app alone strips control
-// characters.
-const MAX_PROMPT_LENGTH = 500;
-function _admitPrompt(prompt) {
-  return typeof prompt === 'string' ? prompt.slice(0, MAX_PROMPT_LENGTH) : '';
-}
-
+// BE-602 (owner ruling 2026-12-22, round 4): the journal's words never shape a set (DEC-208 / DEC-215) and the app no
+// longer sends them. An older build still does, so `textPrompt` is dropped here: it is never read, so it is never
+// copied, held, logged or passed on. (BE-070's 500-character cap on it went with the field.)
 function _admitEmotionUpdate(payload) {
-  const { taps, textPrompt, activity, mode } = _payloadOf(payload);
+  const { taps, activity, mode } = _payloadOf(payload);
   return {
     taps:       _admitTaps(taps),
-    textPrompt: _admitPrompt(textPrompt),
     activity:   _admitChipActivity(activity),
     mode:       _admitMode(mode),
   };
@@ -2419,24 +2205,92 @@ function _admitRequest(payload) {
   return { mode: _admitMode(mode), reqId: _admitReqId(reqId) };
 }
 
+// S-14: a v3 sample is { bpm, sampleAt, settled }. The bpm must be physiological and sampleAt the device's own
+// time (an ISO string that parses); anything else is dropped unread. Only these three fields travel on.
+function _admitHrSample(raw) {
+  const { bpm, sampleAt, settled } = _payloadOf(raw);
+  if (!isPhysiologicalHR(bpm)) return null;
+  if (typeof sampleAt !== 'string' || sampleAt.length > 40 || !Number.isFinite(Date.parse(sampleAt))) return null;
+  return { bpm, sampleAt, settled: settled === true };
+}
+
+/**
+ * S-01: build the set a set_start made pending. Reads the frozen plan from set:pending:<userId>:<setId>, takes the taps and
+ * the chosen context from it (never a note, a heart rate or a stored vital), and runs the one generation pipeline,
+ * which reports on the v2 events under `reqId` and answers playlist_ready with the setId and the public plan.
+ * Creates no Moment and consumes no one-shot choice: set_playing does both.
+ */
+// BE-584: the line a set's track choice follows — its plan's line, both ends shifted by the pending hrBias — or null
+// when the plan carries no finite line (the targets then stay the plain ones). BE-583: the hrBias counts only with
+// HR_LEARNING_ENABLED on and while the user's current grant is the one the plan was built under (set_start computes
+// it only then; this is the second lock, read now: a withdrawal between set_start and the build drops it,
+// SEC-379-T3-1). `hrShaped` says it moved the line. The consent store is read only when there is an hrBias.
+async function _setLineOf(set, userId) {
+  const l = set?.plan?.line;
+  const start = l?.start;
+  const end = Number.isFinite(l?.end) ? l.end : start;
+  if (typeof start !== 'number' || !Number.isFinite(start) || typeof end !== 'number') return null;
+  let hrBias = typeof set.hrBias === 'number' && Number.isFinite(set.hrBias) ? set.hrBias : 0;
+  if (hrBias !== 0) {
+    const built = set.plan.consentGrantId ? String(set.plan.consentGrantId) : null;
+    const admitted = features.hrLearningEnabled() && built != null && (await setEngine.currentGrantId(userId)) === built;
+    if (!admitted) hrBias = 0;
+  }
+  // ARCH-1: the line's shape goes too, so a chosen stay ('flat') plays steady.
+  return { line: { start: start + hrBias, end: end + hrBias, shape: typeof l.shape === 'string' ? l.shape : null }, hrShaped: hrBias !== 0 };
+}
+
+async function startSetGeneration(socket, { setId, reqId }) {
+  const userId = socket?.data?.user?._id;
+  if (!userId) return;
+  const pending = await setEngine.pendingOf(String(userId), setId);
+  if (!pending) return;
+  const state = getState(socket.id);
+  state.lastEmotionTaps = Array.isArray(pending.taps) ? pending.taps : [];
+  state.lastTextPrompt  = '';
+  state.lastActivity    = _admitChipActivity(pending.contextKey);
+  state.lastReqId       = reqId;
+  await generateAndEmitPlaylist(socket, 'emotion', state, {
+    set: { userId: String(userId), setId, plan: pending.plan, contextKey: pending.contextKey ?? null, hrBias: pending.hrBias ?? 0 },
+  });
+}
+
 // ── Socket event registration ──────────────────────────────────────────────────
 
-function registerBiometricHandler(socket) {
+// `deps.now` (optional): the clock the push gate reads, for a caller that moves its own (the replay harness, sim/replay.js);
+// production passes nothing and the gate reads Date.now().
+function registerBiometricHandler(socket, deps = {}) {
   const socketId = socket.id;
 
   // biometric_push is live special-category (Art.9) processing. Even though the socket is
   // authenticated, a reading must not be processed without a CURRENT consent grant on the socket's
   // user — the SAME definition every ingest route enforces (healthConsentGate). A missing/stale
   // grant, or a consent-store error, DROPS the reading (fail closed) without ever crashing the socket.
+  // SEC-BP-6 (BE-781): the reading is not read at all when this socket or this user is over the bucket: the consent read
+  // below is a Mongo primary read per packet. A refused reading is dropped without a word and without touching any state
+  // (a withdrawal cleans the socket's held state itself, withholdSocketBiometrics, and a denied reading below still does).
+  // The user key carries a prefix: the set doors' per-user bucket is a different budget.
+  const pushGate = socketGate({ socketRate: setParams.BIOMETRIC_PUSH_SOCKET_RATE, userRate: setParams.BIOMETRIC_PUSH_USER_RATE, ...(typeof deps.now === 'function' ? { now: deps.now } : {}) });
   socket.on('biometric_push', async (payload) => {
-    const { source, raw } = _payloadOf(payload);
     const uid = socket?.data?.user?._id;
     if (!uid) return;
+    if (!pushGate.take(`bio:${uid}`)) return;
+    const { source, raw } = _payloadOf(payload);
     if (!(await admitHealthProcessing(uid))) {
       // H3a (Q-A): nothing sensed stays in memory without a current grant. Only state that ALREADY
       // exists is withheld — a denied push must never create state for this socket.
       const held = debounceMap.get(socketId);
       if (held) _withholdBiometrics(held);
+      // SEC-379-T3-12: the samples the set engine's learning holds in this process for this user go too (an erasure
+      // only: this path never reads them, DEC-208).
+      setEngine.forgetHeldHeartRate(uid);
+      return;
+    }
+    // S-14 (DEC-207, DEC-208): a strap or Health Connect sample goes to setBus and nowhere else: the offer
+    // engine and the body state read it; no generation, target or set reads it. Never logged (T1).
+    if (isVocab('hrSource', source)) {
+      const sample = _admitHrSample(raw);
+      if (sample) setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId: String(uid), socketId, source, ...sample });
       return;
     }
     handleBiometricReading(socket, source, raw);
@@ -2445,23 +2299,22 @@ function registerBiometricHandler(socket) {
   // Dual-path mode toggle (Part 2b). The client echoes its persisted Live/Manual choice
   // here on connect + on every toggle. Live mode is the ONLY state in which a band
   // transition auto-recalibrates (serves the buffer); Manual users are never auto-driven.
-  socket.on('live_mode', (payload) => {
-    const { enabled } = _payloadOf(payload);
-    const state = getState(socketId);
-    const opening = !!enabled && !state.liveMode;
-    state.liveMode = !!enabled;
-    log(`[live_mode] enabled=${state.liveMode}`);
-    // BE-231 RA-1: the user opening a live session (Live turned on for this socket) is one of the two
-    // user-driven events that refresh the heart-rate branch's discovery cache. Held on the state so a
-    // caller can wait for it; it never rejects.
-    if (opening) state.discoveryRefresh = refreshDiscoveryOnSessionOpen(socket);
-  });
+  // DEC-208 / R-02: Live mode drove the heart-rate serve, which is gone. An installed older build still
+  // sends it, so it is accepted and ignored for one release (socket.md).
+  socket.on('live_mode', () => {});
+
+  // BE-624: the two v2 doors take from one bucket at the set doors' own rates, before anything is read. A refused
+  // emotion_update has no answer in the contract and nobody waits for one; a refused request_playlist is told so.
+  const v2Gate = socketGate({ socketRate: setParams.SOCKET_RATE, userRate: setParams.USER_RATE, ...(typeof deps.now === 'function' ? { now: deps.now } : {}) });
+  const v2Open = () => v2Gate.take(`v2:${socket?.data?.user?._id}`);
 
   socket.on('emotion_update', (payload) => {
-    const { taps, textPrompt, activity, mode } = _admitEmotionUpdate(payload);
+    if (!v2Open()) return;
+    const { taps, activity, mode } = _admitEmotionUpdate(payload);
     const state = getState(socketId);
     state.lastEmotionTaps = taps;
-    state.lastTextPrompt  = textPrompt;
+    // DEC-208 / DEC-215: the journal's words never shape a set, so the server does not hold them.
+    state.lastTextPrompt  = '';
     state.lastActivity    = activity;
     if (mode) state.lastMode = mode;
     log(`[emotion_update] taps=${taps.length} activity=${state.lastActivity ?? 'none'} mode=${state.lastMode}`);
@@ -2472,99 +2325,23 @@ function registerBiometricHandler(socket) {
   // socket; Socket.IO preserves per-socket order so the cache is set first.
   socket.on('request_playlist', (payload) => {
     const { mode, reqId } = _admitRequest(payload);
+    if (!v2Open()) { socket.emit('playlist_error', tooManyError(reqId)); return; }
     const state = getState(socketId);
     if (mode) state.lastMode = mode;
     if (reqId !== undefined) state.lastReqId = reqId;
     // Always-on: confirms the app's Generate request actually reached the server (vs an
     // automatic biometric trigger) so request delivery is visible in prod.
-    console.warn(`[gen] recv request_playlist reqId=${reqId} sid=${socketId} user=${socket?.data?.user?._id ?? ''}`);
+    console.warn(`[gen] recv request_playlist reqId=${reqId} sid=${socketId} user=${userLogId(socket?.data?.user?._id)}`);
     // The generation answers and reports its own faults (its catch); this second layer keeps a
     // fault in that report from becoming the unhandled rejection it exists to prevent.
     generateAndEmitPlaylist(socket, 'emotion', state)
       .catch((err) => captureException(err, { scope: 'generate.emotion', reqId: state.lastReqId }));
   });
 
-  // "Listen to your heart" — an explicit, user-initiated biometric playlist.
-  // Uses the 'heart' trigger (not 'biometric') so the client replaces playback
-  // immediately rather than queueing it behind the current track.
-  //
-  // H3a (N1): the payload carries the phone's heart rate, and resolving the context reads stored
-  // vitals — so NOTHING biometric happens here without a CURRENT Art.9 grant (the same definition
-  // as biometric_push and every ingest route). Without one (DT-S2 D-A, DT-S3 Q-A): the payload's
-  // heartRate is dropped unread, no stored source is read, whatever this socket already holds is
-  // withheld, and a biometric-free generation still answers — same event, same keys, no consent
-  // toast, and its receipt claims no heart-rate tuning (hrDriven is false with no HR).
-  socket.on('request_heart_playlist', async (payload) => {
-    const { mode, reqId } = _admitRequest(payload);
-    const state = getState(socketId);
-    if (mode) state.lastMode = mode;
-    if (reqId !== undefined) state.lastReqId = reqId;
-
-    if (!(await admitHealthProcessing(socket?.data?.user?._id))) {
-      _withholdBiometrics(state);
-      console.warn(`[consent] heart request without a current Art.9 grant — biometrics withheld, biometric-free mix reqId=${reqId}`);
-      // A second layer (BE-026): the generation answers and reports its own faults in its catch.
-      generateAndEmitPlaylist(socket, 'heart', state)
-        .catch((err) => captureException(err, { scope: 'generate.heart', reqId }));
-      return;
-    }
-
-    const ctx = await resolveHeartContext(socket, state, _payloadOf(payload).heartRate);
-    if (!ctx) {
-      emitToUser(socket, 'playlist_error', { message: 'No heart-rate data yet — connect your watch or wait for a reading', reqId, reason: 'NO_HEART_RATE' });
-      return;
-    }
-    state.stableHR       = ctx.heartRate;
-    state.latestActivity = ctx.activity;
-    log(`[heart] generate band=${_hrBand(ctx.heartRate)} activity=${ctx.activity} source=${ctx.source} reqId=${reqId}`);
-    generateAndEmitPlaylist(socket, 'heart', state)
-      .catch((err) => captureException(err, { scope: 'generate.heart', reqId }));
-  });
-
-  // W4-011: the listener's own verdict on what they were served — the ONLY signal in this wave
-  // that measures the music rather than the body. §0.4 S7 gives it the tap buffer's hard-allowlist
-  // treatment (closed enum, bounded position, capped payload, unknown fields dropped by
-  // reconstruction) plus a per-socket budget, because it is the first socket event whose payload
-  // can reach a PERSISTED learned artifact (`TrackPosterior`, via `trackKey`).
-  //
-  // ADR-0012 is deliberately NOT enforced here: a `spotify:` key is admitted at the boundary and
-  // refused twice downstream, at the engine and fail-closed at the model's own query pre-hook. A
-  // third copy of that rule, furthest from the write, would be a third thing to keep in sync.
-  socket.on('playback_event', (raw) => {
-    if (feedbackDisabled()) return;
-    const state = getState(socketId);
-    const nowMs = Date.now();
-    if (!_admitFeedback(state, nowMs)) return;
-    const event = sanitizePlaybackEvent(raw);
-    if (!event) return;
-    _notePlaybackEvent(socket, state, event, nowMs);
-  });
-
-  socket.on('track_skipped', () => {
-    const state = getState(socketId);
-
-    // W4-011: the shipped client's only feedback signal, forwarded into the SAME lane as
-    // `playback_event` so the two can never diverge. BEFORE the skip-loop regeneration below, on
-    // purpose: that regeneration serves a new playlist, which re-opens the very window this skip
-    // is measured in. It carries no `positionMs`, so `behavioralReward` scores it as the milder
-    // LATE skip — the honest reading of a client that never said when it skipped, and the reason
-    // an early-skip penalty cannot be inferred from a client's silence.
-    if (!feedbackDisabled()) {
-      const nowMs = Date.now();
-      if (_admitFeedback(state, nowMs)) {
-        _notePlaybackEvent(socket, state, { type: 'skip', positionMs: null, trackKey: null }, nowMs);
-      }
-    }
-
-    state.consecutiveSkips += 1;
-
-    if (state.consecutiveSkips >= 2) {
-      clearTimer(state);
-      generateAndEmitPlaylist(socket, 'skip_loop', state)
-        .catch((err) => captureException(err, { scope: 'generate.skip_loop', reqId: state.lastReqId }));
-      state.consecutiveSkips = 0;
-    }
-  });
+  // DEC-213 / R-05, R-17: skips and playback events are never learned and never regenerate a set; the set's own
+  // events (set_boundary, set_end) carry what the ledger keeps. Both doors are accepted and ignored for one release.
+  socket.on('playback_event', () => {});
+  socket.on('track_skipped', () => {});
 
   socket.on('disconnect', () => {
     const state = debounceMap.get(socketId);
@@ -2581,7 +2358,7 @@ function registerBiometricHandler(socket) {
 module.exports = {
   registerBiometricHandler,
   generateAndEmitPlaylist,
-  recalibrateForBand,
+  startSetGeneration,
   handleBiometricReading,
   withholdSocketBiometrics,
   // exported so the suite pins the hold WINDOW itself rather than a copy of the number
@@ -2592,6 +2369,7 @@ module.exports = {
   _resetDebounceState,
   // a suite awaits every background discovery refresh it started before the next test begins
   _settleDiscoveryRefreshes: () => Promise.all([...discoveryRefreshInFlight.values()]),
+  _settleLiveWrites: () => Promise.all([...liveWritesInFlight]),
   _hrBand,
   _shouldRecalibrate,
   HR_NOISE_FLOOR,
@@ -2605,6 +2383,5 @@ module.exports = {
   buildSetAims,
   PLAYLIST_ERROR_REASONS,
   PROGRESS_CODES,
-  resolveBiometricContext,
   formatGenTargetsLog,
 };

@@ -14,7 +14,8 @@ const MorningState   = require('../../models/MorningState');
 const garmin         = require('../wearable/garmin');
 const { getRedis }   = require('../../config/redis');
 
-const WEARABLE_PROVIDERS = Object.freeze(['garmin', 'apple_health', 'health_connect', 'suunto']);
+// `ble_strap` (R-12): a Bluetooth strap's rows are erased with the rest at a withdrawal, and by its own source.
+const WEARABLE_PROVIDERS = Object.freeze(['garmin', 'apple_health', 'health_connect', 'suunto', 'ble_strap']);
 
 // Mirrors baselines.js `_cacheKey` (not exported there) — the AAD-bound rolling-median blob.
 const _baselineKey = (userId) => `bio:baseline:${userId}`;

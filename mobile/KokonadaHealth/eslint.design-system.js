@@ -13,7 +13,14 @@
 
 const APP_SOURCE = ['src/**/*.js', 'src/**/*.jsx', 'src/**/*.ts', 'src/**/*.tsx'];
 
+// A rule enforced in one subtree only, by its globs (the gate reads this export: scripts/lint/
+// designSystemLint.mjs asks for the rule on those files and on no others).
+const SCOPED_RULES = {
+  'kokonada/no-hit-slop': ['src/design/pg/**/*.ts', 'src/design/pg/**/*.tsx'],
+};
+
 module.exports = {
+  scopedRules: SCOPED_RULES,
   plugins: ['kokonada'],
 
   overrides: [
@@ -55,11 +62,17 @@ module.exports = {
       // from design-tokens/*.tokens.json. It is the v2 palette and scales by definition, as
       // tokens.ts is for v1, and nobody edits it by hand (a freshness test pins it to its sources).
       // Everything else under src/design/v2/ is enforced, tests included.
-      files: ['src/design/v2/tokens/tokens.generated.ts'],
+      files: ['src/design/v2/tokens/tokens.generated.ts', 'src/design/pg/tokens/pebble.generated.ts'],
       rules: {
         'kokonada/no-color-literals': 'off',
         'kokonada/no-scale-literals': 'off',
       },
+    },
+    {
+      // Pebble & Glass: a control reaches 48dp by being 48dp (Pressable48), never by a hit
+      // rectangle bigger than what is drawn. Tests included, so a fixture cannot reintroduce it.
+      files: SCOPED_RULES['kokonada/no-hit-slop'],
+      rules: { 'kokonada/no-hit-slop': 'error' },
     },
   ],
 };

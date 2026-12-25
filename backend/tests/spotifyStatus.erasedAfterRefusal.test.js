@@ -106,8 +106,8 @@ it('a confirmed revocation, then a status call: spotifyErasedAfterRefusal is tru
   const body = await status(id);
   expect(Object.keys(body).sort()).toEqual([
     'biometricProvider', 'dataProviders', 'musicProvider', 'playbackProvider',
-    'spotifyCanSave', 'spotifyConnected', 'spotifyErasedAfterRefusal', 'youtubeConnected',
-  ]);
+    'spotifyCanSave', 'spotifyConnected', 'spotifyEraseOwed', 'spotifyErasedAfterRefusal', 'spotifyRevoked', 'youtubeConnected',
+  ]); // BE-864 added spotifyRevoked and MB-809 spotifyEraseOwed (spotifyStatus.revoked.test.js); nothing else moved
   expect(body).toMatchObject({ spotifyConnected: false, musicProvider: null, spotifyErasedAfterRefusal: true });
   expect((await User.findById(id).lean()).spotifyRevocationErasedAt).toBeInstanceOf(Date);
 });
@@ -161,6 +161,14 @@ describe('the field is set by the confirm alone', () => {
     }
   });
 
+  // The values this scan treats as a WRITE of the field: anything but null, a schema declaration, or a plain READ of the same field into
+  // another object (the export carries it: `spotifyRevocationErasedAt: u.spotifyRevocationErasedAt ?? null`, BE-895). A read that adds
+  // a value of its own (`u.spotifyRevocationErasedAt ?? new Date()`) is still a write.
+  const WRITE_RE = /spotifyRevocationErasedAt\s*(?::|=(?!=))\s*([^,;}\n]+)/g;
+  const READ_OF_ITSELF = /^[\w$.?[\]]+\.spotifyRevocationErasedAt(?:\s*\?\?\s*null)?$/;
+  const writesIn = (src) => [...src.matchAll(WRITE_RE)].map((m) => m[1].trim())
+    .filter((value) => value !== 'null' && !value.startsWith('{ type: Date') && !READ_OF_ITSELF.test(value));
+
   it('in the source, a non-null value is written to it only in services/privacy/spotifyRevocation.js', () => {
     const APP = path.join(__dirname, '../app');
     const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -168,13 +176,19 @@ describe('the field is set by the confirm alone', () => {
       return e.isDirectory() ? files(full) : (e.name.endsWith('.js') ? [full] : []);
     });
     const writers = [];
-    for (const f of files(APP)) {
-      const src = fs.readFileSync(f, 'utf8');
-      for (const m of src.matchAll(/spotifyRevocationErasedAt\s*(?::|=(?!=))\s*([^,;}\n]+)/g)) {
-        const value = m[1].trim();
-        if (value !== 'null' && !value.startsWith('{ type: Date')) writers.push(path.relative(APP, f).split(path.sep).join('/'));
-      }
-    }
+    for (const f of files(APP)) if (writesIn(fs.readFileSync(f, 'utf8')).length) writers.push(path.relative(APP, f).split(path.sep).join('/'));
     expect([...new Set(writers)]).toEqual(['services/privacy/spotifyRevocation.js']);
+  });
+
+  it('the scan tells a read into the export from a write, and still catches a second writer (planted lines)', () => {
+    // reads: not writers
+    expect(writesIn('const out = { spotifyRevocationErasedAt: u.spotifyRevocationErasedAt ?? null, x: 1 };')).toEqual([]);
+    expect(writesIn('out.spotifyRevocationErasedAt = user.spotifyRevocationErasedAt;')).toEqual([]);
+    expect(writesIn('spotifyRevocationErasedAt: null,')).toEqual([]);
+    // writes: all caught, whatever the shape
+    expect(writesIn('await User.updateOne({ _id }, { $set: { spotifyRevocationErasedAt: new Date() } });')).toHaveLength(1);
+    expect(writesIn('user.spotifyRevocationErasedAt = now;')).toHaveLength(1);
+    expect(writesIn('spotifyRevocationErasedAt: u.spotifyRevocationErasedAt ?? new Date(),')).toHaveLength(1);
+    expect(writesIn('spotifyRevocationErasedAt: other.spotifyRevokedAt,')).toHaveLength(1);
   });
 });
