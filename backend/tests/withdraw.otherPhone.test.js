@@ -33,7 +33,6 @@ const runtime = require('../app/services/offers');
 const consentRouter = require('../app/routes/consent');
 const offerMounts = require('../app/routes/mounts.d/offers');
 const { HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
-const { CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consentState');
 
 jest.setTimeout(120000);
 
@@ -56,7 +55,7 @@ test('the old phone withdraws; the playing phone hears it and its offer is close
   const user = await User.create({ ssoProvider: 'google', ssoId: `p-${Date.now()}`, email: 'p@example.test' });
   const uid = String(user._id);
   const access = { Authorization: `Bearer ${signTyped('access', { userId: uid }, 3600)}` };
-  const grant = await request(app).post('/api/consent').set(access).send({ purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate', 'resting_heart_rate'], clientVersion: CURRENT_CONSENT_VERSION }); // the live phone's body (SEC-BP-2)
+  const grant = await request(app).post('/api/consent').set(access).send({ purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] });
   const { grantId } = grant.body;
 
   const phone = { room: `user:${uid}`, data: { wire: 3 }, got: [], emit(e, p) { this.got.push({ e, p }); } };

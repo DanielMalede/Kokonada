@@ -44,9 +44,9 @@ export function OnboardingScreen() {
   };
 
   return (
-    <EntryFrame testID="onboarding" overlayFirst
+    <EntryFrame testID="onboarding"
       overlay={(
-        <Pressable48 testID="onb-skip" onPress={() => a.onbFinish()} accessibilityLabel={tr('onb.skip')} style={{ position: 'absolute', zIndex: 1, top: Math.max(SKIP_TOP, statusBar + UNDER_STATUS_BAR), left: 22 }}>
+        <Pressable48 testID="onb-skip" onPress={() => a.onbFinish()} accessibilityLabel={tr('onb.skip')} style={{ position: 'absolute', top: Math.max(SKIP_TOP, statusBar + UNDER_STATUS_BAR), left: 22 }}>
           <Txt v="label" tone={2}>{tr('onb.skip')}</Txt>
         </Pressable48>
       )}
@@ -59,7 +59,7 @@ export function OnboardingScreen() {
         </>
       )}>
       <View testID="onb-line" style={{ marginTop: y(M.onbLineY), marginHorizontal: LINE_INSET }}>
-        <Txt v="voiceM" live role="header" style={{ textAlign: 'center' }}>{tr(LINES[Math.min(step, 2)])}</Txt>
+        <Txt v="voiceM" live style={{ textAlign: 'center' }}>{tr(LINES[Math.min(step, 2)])}</Txt>
       </View>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={{ flexDirection: 'row', justifyContent: 'center', gap: DOT.between, marginTop: dotsGap }}>

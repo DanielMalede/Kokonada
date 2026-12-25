@@ -2,11 +2,9 @@
 // pebble's glide, the mood's colour, the breath, the tap blooms, the genesis) and writes shared values the canvas draws from.
 // React only says where things should go; no React state moves with time.
 //
-// What it costs: at rest it writes the scene's time and the ink's phase together, 30 times a second (15 in battery saver), so the
-// canvas and the glass over it are redrawn that often and not at the display's rate. The ink has no clock of its own: two clocks
-// fell out of step after a glide and redrew everything twice (UI-1067). While something travels (a glide, the genesis, the first
-// two seconds of a bloom) it draws every frame, 60 a second at most. Where nothing would be seen (no pebble and no moving field, or
-// a surface over the whole canvas) it writes nothing; above a sheet that leaves a strip it goes on, as the prototype does (UI-1069).
+// What it costs: at rest it writes one number 30 times a second, in the same frames the ink field steps in, so the canvas and
+// the glass over it are redrawn 30 times a second and not at the display's rate. While something travels (a glide, the genesis,
+// the first two seconds of a bloom) it draws every frame, 60 a second at most.
 //
 // Reduced motion runs no frame callback at all: every value is written once, at its end. No body signal is an input (DEC-207).
 import { useCallback, useEffect, useRef } from 'react';
@@ -14,11 +12,9 @@ import { useFrameCallback, useSharedValue, type FrameInfo, type SharedValue } fr
 import type { Palette, Theme } from '../color/mood';
 import { initialMoodState, type MoodState, type MoodTarget } from '../color/moodField';
 import { inkOpacity } from './inkModel';
-import { advanceInkPhase } from './inkPhase';
 import { inkSignals } from './inkSignals';
-import { BLOOM_LIFE_S, BLOOM_MAX, GENESIS_S, MAX_FRAME_S, MAX_SAVER_FRAME_S, NO_GENESIS, dueFrame, genesisAt, releaseGenesis, samePlace, stepPlace, type Genesis, type Place } from './liveMotion';
+import { BLOOM_LIFE_S, BLOOM_MAX, GENESIS_S, MAX_FRAME_S, NO_GENESIS, dueFrame, genesisAt, releaseGenesis, samePlace, stepPlace, type Genesis, type Place } from './liveMotion';
 import { bodyIndex, livePalette, moodRgb9, rgb9, stepMoodLive, type Rgb9 } from './moodLive';
-import { PEBBLE } from '../tokens/pebble.generated';
 
 /** A bloom being drawn: where, in which colours, and the clock's time it began. */
 export type LiveBloom = { id: number; x: number; y: number; rgb: Rgb9; t0: number };
@@ -34,10 +30,6 @@ export type InkLive = {
   opacity: SharedValue<number>;
   genesis: SharedValue<Genesis>;
   blooms: SharedValue<LiveBloom[]>;
-  /** The ink field's phase, stepped in the scene's own frames. */
-  ink: SharedValue<number>;
-  /** How fast the phase grows; the field that draws it says (InkField). 0 holds it still. */
-  speed: SharedValue<number>;
 };
 
 export type InkLiveArgs = {
@@ -55,28 +47,20 @@ export type InkLiveArgs = {
   animate: boolean;
   /** False under reduced motion and in battery saver: a tap does not bloom (prototype:403). */
   blooms: boolean;
-  /** Battery saver: a resting scene is drawn half as often. */
-  saver?: boolean;
-  /** The canvas's height in dp: a layer that hides that much hides the whole scene. Without it nothing does. */
-  height?: number;
   /** The plate's radius on this canvas, which places a tap. */
   plateR: number;
 };
 
 type LiveMood = Omit<MoodTarget, 'body'> & { body: number };
-type Goal = { place: Place; mood: LiveMood | null; day: boolean; genesis: number; fieldOn: boolean; saver: boolean };
-type Mind = { pendingMs: number; /** How long the ink's own next step has waited. */ inkMs: number; /** How long the whole scene has been hidden. */ coveredMs: number; mood: MoodState; body: number; day: boolean; genesis: number; genesisT0: number; bloom: number };
+type Goal = { place: Place; mood: LiveMood | null; day: boolean; genesis: number; fieldOn: boolean };
+type Mind = { pendingMs: number; mood: MoodState; body: number; day: boolean; genesis: number; genesisT0: number; bloom: number };
 const HOT_BLOOM_S = 2;
-/** A laid-out height is rounded to the pixel. */
-const PIXEL_DP = 1;
-/** A sheet over the whole screen takes this long to be up: until then the scene lives on beside it. */
-const COVER_AFTER_MS = PEBBLE.motion.sheet.riseMs;
 
 const lookOf = (args: InkLiveArgs, state: MoodState): LiveLook => (args.mood ? { rgb: livePalette(state, bodyIndex(args.mood.body), args.theme === 'day'), mk: state.mk } : { rgb: rgb9(args.palette), mk: args.mk });
 const opacityOf = (args: InkLiveArgs): number => (args.mood ? inkOpacity({ theme: args.theme, mk: args.mood.colour ? 1 : 0, fieldOn: args.fieldOn, ink: args.place.ink }) : args.opacity);
 
 export function useInkLive(args: InkLiveArgs): InkLive {
-  const { theme, place: to, mood, palette, mk, opacity: flatOpacity, animate, height: canvasHeight } = args;
+  const { theme, place: to, mood, palette, mk, opacity: flatOpacity, animate } = args;
   const first = useRef<{ mood: MoodState; look: LiveLook; opacity: number } | null>(null);
   if (first.current === null) {
     const state = initialMoodState(mood ?? { v: 0, a: 0, rec: 0, body: null, bodySource: false, colour: false });
@@ -88,19 +72,16 @@ export function useInkLive(args: InkLiveArgs): InkLive {
   const opacity = useSharedValue(first.current.opacity);
   const genesis = useSharedValue<Genesis>(NO_GENESIS);
   const blooms = useSharedValue<LiveBloom[]>([]);
-  const ink = useSharedValue(0);
-  const speed = useSharedValue(0);
-  const covered = useSharedValue(false);
   const inbox = useSharedValue<LiveBloom | null>(null);
-  const goal = useSharedValue<Goal>({ place: to, mood: mood ? { ...mood, body: bodyIndex(mood.body) } : null, day: theme === 'day', genesis: 0, fieldOn: args.fieldOn, saver: args.saver === true });
-  const mind = useSharedValue<Mind>({ pendingMs: 0, inkMs: 0, coveredMs: 0, mood: first.current.mood, body: bodyIndex(mood?.body ?? null), day: theme === 'day', genesis: 0, genesisT0: 0, bloom: 0 });
+  const goal = useSharedValue<Goal>({ place: to, mood: mood ? { ...mood, body: bodyIndex(mood.body) } : null, day: theme === 'day', genesis: 0, fieldOn: args.fieldOn });
+  const mind = useSharedValue<Mind>({ pendingMs: 0, mood: first.current.mood, body: bodyIndex(mood?.body ?? null), day: theme === 'day', genesis: 0, genesisT0: 0, bloom: 0 });
   const genesisId = useRef(0);
   const latest = useRef(args);
   latest.current = args;
 
   const send = useRef(() => {
     const a = latest.current;
-    goal.value = { place: a.place, mood: a.mood ? { ...a.mood, body: bodyIndex(a.mood.body) } : null, day: a.theme === 'day', genesis: genesisId.current, fieldOn: a.fieldOn, saver: a.saver === true };
+    goal.value = { place: a.place, mood: a.mood ? { ...a.mood, body: bodyIndex(a.mood.body) } : null, day: a.theme === 'day', genesis: genesisId.current, fieldOn: a.fieldOn };
     if (!a.animate) {
       const state = a.mood ? initialMoodState(a.mood) : mind.value.mood;
       mind.value = { ...mind.value, pendingMs: 0, mood: state, body: bodyIndex(a.mood?.body ?? null), day: a.theme === 'day', genesis: genesisId.current };
@@ -121,15 +102,12 @@ export function useInkLive(args: InkLiveArgs): InkLive {
     // The first values are already in place; the effect of the mount has nothing to say.
     if (mounted.current) send();
     mounted.current = true;
-  }, [send, to.x, to.y, to.r, to.ink, moodKey, theme, animate, args.fieldOn, args.saver]);
+  }, [send, to.x, to.y, to.r, to.ink, moodKey, theme, animate, args.fieldOn]);
 
-  const wasCovered = useRef(false);
   useEffect(() => {
     const seen = { bloom: inkSignals.read().bloom?.id ?? 0 };
     const hear = () => {
       const s = inkSignals.read();
-      const whole = canvasHeight !== undefined && s.cover > canvasHeight - PIXEL_DP;
-      if (whole !== wasCovered.current) { wasCovered.current = whole; covered.value = whole; }
       if (s.genesis !== genesisId.current) { genesisId.current = s.genesis; send(); }
       if (s.bloom && s.bloom.id !== seen.bloom) {
         seen.bloom = s.bloom.id;
@@ -139,16 +117,14 @@ export function useInkLive(args: InkLiveArgs): InkLive {
     };
     hear();
     return inkSignals.subscribe(hear);
-  }, [send, inbox, covered, canvasHeight]);
+  }, [send, inbox]);
 
   // Kept across renders: Reanimated registers a new function as a new callback, whose first frame has no time.
   const step = useCallback((info: FrameInfo) => {
     'worklet';
     const m = mind.value;
     const g = goal.value;
-    const gapMs = info.timeSincePreviousFrame ?? 0;
-    const pendingMs = m.pendingMs + gapMs;
-    const coveredMs = covered.value ? m.coveredMs + gapMs : 0;
+    const pendingMs = m.pendingMs + (info.timeSincePreviousFrame ?? 0);
     const now = t.value;
     const note = inbox.value;
     const flying = blooms.value;
@@ -158,24 +134,15 @@ export function useInkLive(args: InkLiveArgs): InkLive {
     const releasing = g.genesis === 0 && (swell.grow !== 1 || swell.glow !== 1);
     const youngest = flying.length > 0 ? now - flying[flying.length - 1].t0 : HOT_BLOOM_S;
     const hot = newBloom || running || releasing || youngest < HOT_BLOOM_S || !samePlace(place.value, g.place);
-    if (!dueFrame(pendingMs, hot, g.saver)) {
-      mind.value = { ...m, pendingMs, coveredMs };
+    if (!dueFrame(pendingMs, hot)) {
+      mind.value = { ...m, pendingMs };
       return;
     }
-    const dt = Math.min(g.saver && !hot ? MAX_SAVER_FRAME_S : MAX_FRAME_S, pendingMs / 1000);
+    const dt = Math.min(MAX_FRAME_S, pendingMs / 1000);
     const at = now + dt;
-    const from = place.value;
-    const hidden = !hot && coveredMs > COVER_AFTER_MS;
-    // Only the pebble and the blooms read the time: with neither on screen it stands.
-    if (hot || (!hidden && (from.r > 0 || flying.length > 0))) t.value = at;
-    // The ink steps only in a frame the scene draws, so the two are always one redraw.
-    let inkMs = 0;
-    if (!hidden) {
-      const next = advanceInkPhase({ phase: ink.value, pendingMs: m.inkMs }, pendingMs, speed.value);
-      if (next.phase !== ink.value) ink.value = next.phase;
-      inkMs = next.pendingMs;
-    }
+    t.value = at;
 
+    const from = place.value;
     let moved = from;
     if (!samePlace(from, g.place)) {
       moved = stepPlace(from, g.place, dt);
@@ -204,10 +171,10 @@ export function useInkLive(args: InkLiveArgs): InkLive {
       if (newBloom && note !== null) alive.push({ id: note.id, x: note.x, y: note.y, rgb: note.rgb, t0: now });
       blooms.value = alive.slice(-BLOOM_MAX);
     }
-    mind.value = { pendingMs: 0, inkMs, coveredMs, mood: state, body: g.mood === null ? -1 : g.mood.body, day: g.day, genesis: g.genesis, genesisT0, bloom: note !== null ? note.id : m.bloom };
-  }, [blooms, covered, genesis, goal, inbox, ink, look, mind, opacity, place, speed, t]);
+    mind.value = { pendingMs: 0, mood: state, body: g.mood === null ? -1 : g.mood.body, day: g.day, genesis: g.genesis, genesisT0, bloom: note !== null ? note.id : m.bloom };
+  }, [blooms, genesis, goal, inbox, look, mind, opacity, place, t]);
   const frame = useFrameCallback(step, animate);
   useEffect(() => { frame.setActive(animate); }, [frame, animate]);
 
-  return useRef<InkLive>({ t, place, look, opacity, genesis, blooms, ink, speed }).current;
+  return useRef<InkLive>({ t, place, look, opacity, genesis, blooms }).current;
 }

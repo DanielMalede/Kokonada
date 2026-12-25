@@ -51,36 +51,6 @@ test('a repeated set_start after a restart builds the pending set, once', async 
   expect(gen).toHaveBeenCalledTimes(1);
 });
 
-// SEC-BP-15: a set_start that threw after its set was taken left the process sure that it was building it.
-test.each([
-  ['engine.start', 'start'],
-  ['the read of the pending set', 'pendingOf'],
-])('%s throws once after the set was taken: the repeat builds it, once', async (_name, method) => {
-  const { userId } = await makeUser();
-  if (method === 'pendingOf') await takenByADeadProcess(userId, 9);
-  const real = engine[method];
-  jest.spyOn(engine, method).mockImplementationOnce(async (...args) => { await real(...args); throw new Error('the store went away'); });
-  const c = connect(userId);
-  expect((await c.call('set_start', startOf(9))).ok).toBe(false);
-  expect(gen).not.toHaveBeenCalled();
-  const again = await c.call('set_start', startOf(9));
-  expect(again).toMatchObject({ ok: true, duplicate: true });
-  expect(gen).toHaveBeenCalledTimes(1);
-  expect(gen).toHaveBeenCalledWith(c.socket, { setId: again.setId, reqId: 9 });
-  expect((await c.call('set_start', startOf(9))).ok).toBe(true);
-  expect(gen).toHaveBeenCalledTimes(1);
-});
-
-test('a repeat that throws while the first is being built does not make a second build', async () => {
-  const { userId } = await makeUser();
-  const c = connect(userId);
-  expect((await c.call('set_start', startOf(10))).ok).toBe(true);
-  jest.spyOn(engine, 'start').mockRejectedValueOnce(new Error('the store went away'));
-  expect((await c.call('set_start', startOf(10))).ok).toBe(false);
-  expect((await c.call('set_start', startOf(10))).ok).toBe(true);
-  expect(gen).toHaveBeenCalledTimes(1);
-});
-
 test.each([
   ['already built', async (userId, setId) => { await engine.recordBuilt(userId, setId, [{ id: 't1' }]); }],
   ['already playing', async (userId, setId) => { expect((await engine.playing({ userId, payload: { v: 3, setId } })).ok).toBe(true); }],

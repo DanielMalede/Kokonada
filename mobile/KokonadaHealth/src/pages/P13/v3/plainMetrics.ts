@@ -34,21 +34,9 @@ export const PLAIN = {
   rim: 1,
 } as const;
 
-/**
- * The prototype's offline bar (.offl, prototype:86, :693) and the entry screens' wording: 46 from the top, 16 in from each
- * side, a 16 radius, 9 and 14 of padding, 8 between the cloud and the line, 12 type, the cloud 18. While it shows, the block under
- * it moves down 52 (.isoff .ab, prototype:44), in the 844 frame, scaled with the window's height like the block's own top.
- */
-export const OFFLINE = { top: 46, inset: 16, radius: 16, padX: 14, padY: 9, between: 8, text: 12, line: 17.4, icon: 18, stroke: 1.5, fillAlpha: 0.1, rimAlpha: 0.2, shift: 52 } as const;
-
-/** The offline bar's top in a window `height` dp high. */
-export function offlineTop(height: number): number {
-  return Math.round((OFFLINE.top * height) / PLAIN.baseHeight);
-}
-
 /** The block's top in a window `height` dp high: 400 of 844, scaled. */
-export function blockTop(height: number, offline = false): number {
-  return Math.round(((PLAIN.top + (offline ? OFFLINE.shift : 0)) * height) / PLAIN.baseHeight);
+export function blockTop(height: number): number {
+  return Math.round((PLAIN.top * height) / PLAIN.baseHeight);
 }
 
 /**

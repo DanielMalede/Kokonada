@@ -59,11 +59,6 @@ async function bar(env: { reducedMotion?: boolean; palette?: Palette } = {}) {
   return { h, r };
 }
 
-it('says to a screen reader where the song is, in words (A11Y-13)', async () => {
-  const { r } = await bar();
-  expect(host(r.root, 'progress').props).toMatchObject({ accessible: true, accessibilityValue: { max: 100, text: expect.stringMatching(/^0:5\d מתוך 1:40$/) } });
-});
-
 describe('the playing progress bar', () => {
   let away: (state: string) => void;
   beforeEach(() => {

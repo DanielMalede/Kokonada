@@ -77,20 +77,6 @@ describe('RA-A1: the production socket renews its token', () => {
     expect(w.line).toEqual(['up', 'up']);
   });
 
-  it('a build that is still warming up after 90 s is not cut off either (MB-790)', async () => {
-    const w = open();
-    await w.pass(LEAD_S - 60);
-    const started = w.s.set.start({ source: { kind: 'next' }, planVersion: 1, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' });
-    await w.pass(1);
-    w.acks[0]({ ok: true, setId: 's1' });
-    await started;
-    for (let i = 0; i < 4; i++) { await w.pass(30); w.srv.send('playlist_building', { reqId: 1, code: 'WARMING_UP' }); w.srv.flush(); }
-    expect(w.srv.handshakes).toHaveLength(1);
-    w.srv.send('playlist_ready', { reqId: 1, setId: 's1', plan: {}, tracks: [] });
-    await w.pass(5);
-    expect(w.srv.handshakes).toHaveLength(2);
-  });
-
   it('the new connection does not come: the store is told after all', async () => {
     const w = open();
     await w.pass(LEAD_S - 1);

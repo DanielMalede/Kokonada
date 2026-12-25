@@ -19,10 +19,10 @@ export class OfferClient {
     return sendAcked(this.socket, 'offer_answer', { v: 3, setId, offerId, accept, surface: 'card', idemKey: newId() }, this.timeoutMs);
   }
 
-  /** H-22: fails closed — anything but a clear `true` means the offer path stays off and its copy hidden. `unread`: called with the answer that was not one. */
-  async features(unread?: (r: HttpResult<Features>) => void): Promise<Features> {
+  /** H-22: fails closed — anything but a clear `true` means the offer path stays off and its copy hidden. `unread`: called when nothing answered. */
+  async features(unread?: () => void): Promise<Features> {
     const r = await this.http.request<Features>('GET', '/api/features');
-    if (!r.ok) unread?.(r);
+    if (!r.ok) unread?.();
     return { hrOffers: r.ok && r.data?.hrOffers === true };
   }
 }

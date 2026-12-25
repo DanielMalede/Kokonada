@@ -28,9 +28,6 @@ const hosts = (root: Node, id: string) => root.findAll((n) => n.props.testID ===
 const order = (all: string, ...parts: string[]) => parts.map((p) => all.indexOf(p));
 const inOrder = (xs: number[]) => xs.every((x, i) => x >= 0 && (i === 0 || x > xs[i - 1]));
 
-/** A row's label is its title and its sub line ("title, sub", for TalkBack, LOOK-3 20): find a row by its title at the start of that label. */
-const rowOf = (root: Node, title: string) => byTestId(root, 'row').find((x) => x.props.accessibilityLabel === title || String(x.props.accessibilityLabel).startsWith(`${title}, `))!;
-
 async function mount(session = GOOGLE, opts: { spotify?: 'not_connected' | 'expired' | 'revoked' } = {}) {
   const h = await harness();
   if (opts.spotify) h.device.sp.status = opts.spotify;
@@ -125,20 +122,20 @@ describe('אישי: what each row does', () => {
   it('the music row says the next set\'s length and opens the music settings', async () => {
     const { h, r } = await mount();
     expect(texts(r.root)).toContain(he('you.musicSub', { m: h.s().nextPlan!.persistent.setLenMin }));
-    await act(() => rowOf(r.root, he('you.music')).props.onPress());
+    await act(() => byTestId(r.root, 'row').find((x) => x.props.accessibilityLabel === he('you.music'))!.props.onPress());
     expect(h.s().screen).toBe('music');
   });
 
   it('on this phone: notifications say where they stand, and the language opens its sheet', async () => {
     const { h, r } = await mount();
     expect(texts(r.root)).toContain(he('you.ntf.unasked'));
-    await act(() => rowOf(r.root, he('notif.title')).props.onPress());
+    await act(() => byTestId(r.root, 'row').find((x) => x.props.accessibilityLabel === he('notif.title'))!.props.onPress());
     expect(h.s().screen).toBe('notif');
   });
 
   it('on this phone: the language row opens a sheet whose choices set the language and the store closes it', async () => {
     const { h, r } = await mount();
-    await act(() => rowOf(r.root, he('you.lang')).props.onPress());
+    await act(() => byTestId(r.root, 'row').find((x) => x.props.accessibilityLabel === he('you.lang'))!.props.onPress());
     await flush();
     expect(hosts(r.root, 'lang-sheet')).toHaveLength(1);
     await act(() => byTestId(r.root, 'lang-en')[0].props.onPress());

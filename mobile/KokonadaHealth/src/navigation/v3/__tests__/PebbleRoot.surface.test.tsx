@@ -83,7 +83,7 @@ describe('the v3 root draws the Pebble & Glass surface', () => {
     expect(canvas(r).pebble).not.toBeNull();
   });
 
-  it('a mood tap changes the palette of the field; clearing the taps keeps the last mood\'s colour', async () => {
+  it('a mood tap changes the palette of the field; clearing the taps takes the colour away', async () => {
     const h = await harness();
     h.s().go('session');
     const r = await h.mount(<PebbleRoot />);
@@ -96,10 +96,7 @@ describe('the v3 root draws the Pebble & Glass surface', () => {
     expect(canvas(r).palette).toEqual(moodPalette(0.75, 0.25, 0.65, 'night'));
     await act(() => h.s().clear());
     await flush();
-    // UI-1001 (LOOK-1 finding 3): this pinned mk 0, the colour draining to a clear lens. The prototype's clear keeps hasMood and
-    // sets S.lastMood (:790), and moodNow reads it (:376): the colour stays on the last mood.
-    expect(canvas(r).mk).toBe(1);
-    expect(canvas(r).palette).toEqual(moodPalette(0.75, 0.25, 0.65, 'night'));
+    expect(canvas(r).mk).toBe(0);
   });
 
   it('a neutral screen gets the neutral palette whatever the taps', async () => {
@@ -142,17 +139,7 @@ describe('the v3 root draws the Pebble & Glass surface', () => {
     h.s().go('session');
     const r = await h.mount(<PebbleRoot />);
     await flush();
-    // One canvas draws the pebble, on every screen that has one and under a sheet. (The old id 'pebble' is on no component any more.)
-    for (const screen of ['session', 'archive', 'body', 'you'] as const) {
-      await act(() => h.s().go(screen));
-      await flush();
-      expect([screen, r.root.findAllByType(InkCanvas).length]).toEqual([screen, 1]);
-    }
-    await act(() => h.s().go('session'));
-    await act(() => h.s().openSheet({ kind: 'pick' }));
-    await flush();
-    expect(r.root.findAll((n) => n.props.testID === 'pick-sheet').length).toBeGreaterThan(0);
-    expect(r.root.findAllByType(InkCanvas)).toHaveLength(1);
+    expect(r.root.findAll((n) => n.props.testID === 'pebble')).toHaveLength(0);
   });
 
   it('the surface follows the language: Hebrew right to left, English left to right', async () => {

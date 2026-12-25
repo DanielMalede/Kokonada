@@ -183,14 +183,10 @@ export class FakeAccount implements AccountPort {
   revoked: Array<'user' | 'not_me'> = [];
   /** The refusal the server answers H-42 with: 'CONFLICT' for a session bound to no phone. */
   revokeRefusal: string | null = null;
-  /** What this phone's socket sees: the server closes the one opened under the old epoch (BE-856), and it connects again. */
-  socketEvent: ((event: 'disconnect' | 'connect') => void) | null = null;
   async revokeOthers(reason: 'user' | 'not_me'): Promise<PortResult<AccountSession>> {
     const off = this.net<AccountSession>('revokeOthers'); if (off) return off;
     if (this.revokeRefusal) return FAIL(this.revokeRefusal);
     this.revoked.push(reason);
-    this.socketEvent?.('disconnect');
-    queueMicrotask(() => this.socketEvent?.('connect'));
     return OK(this.current!);
   }
 
@@ -237,14 +233,6 @@ export class FakeAccount implements AccountPort {
     this.heldDeleted += 1;
     return OK({});
   }
-  /** What Google's window answers when it is asked who this is. */
-  googleConfirm: 'ok' | 'CANCELLED' | 'WRONG_ACCOUNT' = 'ok';
-  async confirmIdentity(proof: Proof): Promise<PortResult<Record<string, never>>> {
-    const off = this.net<Record<string, never>>('confirmIdentity'); if (off) return off;
-    if (proof.google) return this.googleConfirm === 'ok' ? OK({}) : FAIL(this.googleConfirm);
-    if (this.current?.kind !== 'email' || proof.password === undefined) return FAIL('NOT_BUILT');
-    return this.checkPassword(proof) ?? OK({});
-  }
   async exportData(proof: Proof): Promise<PortResult<{ handle: string; sizeLabel: string }>> {
     const off = this.net<{ handle: string; sizeLabel: string }>('exportData'); if (off) return off;
     if (this.needsStepUp(proof)) return FAIL('STEPUP_REQUIRED');
@@ -264,9 +252,7 @@ export class FakeDevice implements DevicePort {
   exportShared: string[] = [];
 
   async openMail(to: string, subject: string, body: string) { if (!this.mail) return false; this.mails.push({ to, subject, body }); return true; }
-  /** Who told the person: true, nobody yet; 'shown', the phone itself; false, nothing was copied. */
-  copyAnswer: boolean | 'shown' = true;
-  async copy(text: string) { this.copied.push(text); return this.copyAnswer; }
+  async copy(text: string) { this.copied.push(text); return true; }
   async openSettings() { this.settingsOpened += 1; }
   /** The picture a share leaves on the phone for the receiving app. */
   leftFile = false;

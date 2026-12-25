@@ -18,8 +18,7 @@ import { rgbaString } from '../../../design/pg/color/colour';
 import type { StrKey } from '../../../i18n/v3/t';
 import { QuietButton, WidePill } from '../../../design/pg/components/Buttons';
 import { HUGE_TEXT, LARGE_TEXT } from '../../../design/pg/components/metrics';
-import { useOnce } from '../../../app/ui/useOnce';
-import { BackBar, EnterBlock, EntryFrame, GlassNote, GroupCard, GroupRow, HalfTurn, LINK_CENTER, RowTile, ScreenColumn, type IconName } from '../../P12/v3/entryKit';
+import { BackBar, EnterBlock, EntryFrame, GroupCard, GroupRow, HalfTurn, LINK_CENTER, RowTile, ScreenColumn, type IconName } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
 /** The label over a group (.lbl: 12.5 px, weight 500, text.3, 6 in from each side). */
@@ -57,11 +56,11 @@ function Done() {
 }
 
 /** .pill.gs.solid: the ivory pill of the prototype's Spotify "חיבור" (the screen's one ivory control while Spotify is not connected). */
-function SolidPill({ label, onPress, testID, who }: { label: string; onPress: () => void; testID: string; /** What it connects: said after the action, so a control list is not three of the same word. */ who: string }) {
+function SolidPill({ label, onPress, testID }: { label: string; onPress: () => void; testID: string }) {
   const { t } = usePG();
   const wide = useContext(WidePill);
   return (
-    <Pressable48 testID={testID} visualTestID={`${testID}.visual`} onPress={onPress} accessibilityLabel={`${label}, ${who}`}
+    <Pressable48 testID={testID} visualTestID={`${testID}.visual`} onPress={onPress} accessibilityLabel={label}
       visualStyle={{ minHeight: wide ? layout.touchTargetMin : M.pill, paddingHorizontal: space.s16, borderRadius: radius.pill, backgroundColor: rgbaString(t.primary.fill), alignItems: 'center', justifyContent: 'center' }}>
       <Txt v="label" style={{ fontWeight: '600', color: rgbaString(t.primary.text) }}>{label}</Txt>
     </Pressable48>
@@ -80,9 +79,9 @@ function SpotifyRow() {
       {connected ? (
         <>
           <Txt v="label" tone={2}>{tr('connect.sp.on')}</Txt>
-          <GlassButton testID="connect-spotify-off" label={tr('music.disconnect')} accessibilityLabel={`${tr('music.disconnect')}, Spotify`} onPress={() => a.openSheet({ kind: 'spotoff' })} />
+          <GlassButton testID="connect-spotify-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'spotoff' })} />
         </>
-      ) : <SolidPill testID="connect-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} who="Spotify" onPress={() => a.spotifyOpen()} />}
+      ) : <SolidPill testID="connect-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} onPress={() => a.spotifyOpen()} />}
     </Row>
   );
 }
@@ -94,15 +93,11 @@ function HealthConnectRow() {
     av: s.device.hcAvailability, grant: s.device.hcGrant, denied: s.device.hcDenied, denials: s.device.hcDenials, lost: s.device.hcLost,
   })));
   const title = 'Health Connect';
-  // One Health Connect request per frame (UI-991): a double tap asked Android twice, and the second answer could count as a refusal.
-  const once = useOnce();
-  const wdPending = useApp((s) => !!s.withdrawPending);
   if (av === 'unsupported') return <Row icon="heart" first title={title} sub={tr('connect.hc.unsupported')} />;
-  // While a withdrawal is on its way nothing connects (prototype L1372); the screen's note says when.
-  const link = (label: StrKey) => wdPending ? null : <GlassButton testID="connect-hc" label={tr(label)} accessibilityLabel={`${tr(label)}, ${title}`} onPress={() => { void once.run(() => a.hcLink()); }} />;
+  const link = (label: StrKey) => <GlassButton testID="connect-hc" label={tr(label)} onPress={() => { void a.hcLink(); }} />;
   if (av === 'notInstalled') return <Row icon="heart" first title={title} sub={tr('connect.hc.notInstalled')}>{link('connect.hc.install')}</Row>;
   if (av === 'needsUpdate') return <Row icon="heart" first title={title} sub={tr('connect.hc.needsUpdate')}>{link('connect.hc.update')}</Row>;
-  const off = <GlassButton testID="connect-hc-off" label={tr('music.disconnect')} accessibilityLabel={`${tr('music.disconnect')}, ${title}`} onPress={() => a.openSheet({ kind: 'hcdisc' })} />;
+  const off = <GlassButton testID="connect-hc-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'hcdisc' })} />;
   if (grant === 'all') return <Row icon="heart" first title={title} sub={tr('connect.hc.on')}><Done />{off}</Row>;
   if (grant === 'partial') return <Row icon="heart" first title={title} sub={tr('connect.hc.partial')}>{link('connect.hc.complete')}{off}</Row>;
   // Not connected: say why when it was lost or refused; after two refusals Android shows nothing, so the
@@ -115,13 +110,12 @@ function StrapRow() {
   const tr = useT();
   const a = useActions();
   const { name, state, consent } = useApp(useShallow((s) => ({ name: s.device.strap.name, state: s.device.strap.state, consent: !!s.grantId })));
-  const wdPending = useApp((s) => !!s.withdrawPending);
   const title = tr('connect.strap');
   if (name) {
     return (
       <Row icon="strap" title={title} sub={tr('connect.strap.on', { name })}>
         <Done />
-        <GlassButton testID="connect-strap-off" label={tr('connect.strap.forget')} accessibilityLabel={`${tr('connect.strap.forget')}, ${title}`} onPress={() => { void a.strapForget(); }} />
+        <GlassButton testID="connect-strap-off" label={tr('connect.strap.forget')} onPress={() => { void a.strapForget(); }} />
       </Row>
     );
   }
@@ -129,8 +123,8 @@ function StrapRow() {
   const sub = state === 'searching' ? 'connect.strap.searching' : state === 'notFound' ? 'connect.strap.notFound' : consent ? 'connect.strap.sub' : 'connect.strap.afterConsent';
   return (
     <Row icon="strap" title={title} sub={tr(sub)}>
-      {wdPending ? null : <GlassButton testID="connect-strap" label={tr(state === 'notFound' ? 'connect.tryAgain' : 'connect.connect')} accessibilityLabel={`${tr(state === 'notFound' ? 'connect.tryAgain' : 'connect.connect')}, ${title}`}
-        disabled={state === 'searching'} onPress={() => { void a.strapLink(); }} />}
+      <GlassButton testID="connect-strap" label={tr(state === 'notFound' ? 'connect.tryAgain' : 'connect.connect')}
+        disabled={state === 'searching'} onPress={() => { void a.strapLink(); }} />
     </Row>
   );
 }
@@ -159,7 +153,6 @@ export function ConnectScreen() {
   const tr = useT();
   const a = useActions();
   const sp = useApp((s) => s.device.spotify);
-  const wdPending = useApp((s) => !!s.withdrawPending);
   // The prototype's connect screen has no back bar (title at 58, :505): on the first run nothing is behind it; from settings it has one.
   const firstRun = useApp((s) => s.firstRun);
   const [why, setWhy] = useState(false);
@@ -180,7 +173,6 @@ export function ConnectScreen() {
         <Label>{tr('connect.music')}</Label>
         <GroupCard testID="connect-music"><SpotifyRow /></GroupCard>
         <Label>{tr('connect.bodyHead')}</Label>
-        {wdPending ? <GlassNote testID="connect-wd-note" text={tr('connect.afterWd')} /> : null}
         <Txt v="caption" tone={2} style={{ marginHorizontal: space.s4, marginTop: -space.s4, marginBottom: M.hairGap, lineHeight: 12 * 1.45 }}>{tr('connect.bodySub')}</Txt>
         <GroupCard testID="connect-body">
           <HealthConnectRow />

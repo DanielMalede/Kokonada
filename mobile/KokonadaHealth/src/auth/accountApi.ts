@@ -20,7 +20,7 @@ type Method = 'GET' | 'POST' | 'DELETE' | 'PUT';
 
 export interface AccountApiDeps {
   api: Pick<ApiClient, 'send'>;
-  session: Pick<AuthSession, 'setSession' | 'getSessionUid' | 'renewSession' | 'sessionEpoch' | 'whileRenewing'>;
+  session: Pick<AuthSession, 'setSession' | 'getSessionUid' | 'renewSession' | 'sessionEpoch'>;
   outbox: { setEraseToken: (accountId: string, token: string, expiresAt: string) => Promise<void> };
 }
 
@@ -66,10 +66,7 @@ export function createAccountApi(deps: AccountApiDeps) {
   const own = <T>(method: Method, path: string, body?: unknown, stepUpToken?: string, more: Record<string, string> = {}) =>
     api.send<T>(method, path, { body, headers: { ...more, ...(stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : {}) } });
 
-  const renew = async (ask: () => Promise<ApiResult<Session>>) => {
-    const epoch = session.sessionEpoch();
-    return session.whileRenewing(async () => install(await ask(), epoch));
-  };
+  const renew = async (ask: () => Promise<ApiResult<Session>>) => { const epoch = session.sessionEpoch(); return install(await ask(), epoch); };
 
   return {
     signup: (b: SignupBody) => pub<Accepted>('POST', '/api/auth/signup', b),                                   // H-30

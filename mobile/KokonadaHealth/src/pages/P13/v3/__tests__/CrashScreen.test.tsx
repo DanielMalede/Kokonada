@@ -128,7 +128,7 @@ describe('CrashScreen (no provider at all)', () => {
 describe('the crash screen depends on nothing that can be what failed', () => {
   const dir = path.join(__dirname, '..');
   const forbidden = [/state\//, /AppContext/, /app\/ui\//, /PGProvider/, /react-native-skia/, /reanimated/, /gesture-handler/, /design\/pg\/(glass|ink|surface|motion|components)/, /redux/, /navigation\//];
-  for (const file of ['CrashScreen.tsx', 'AppErrorBoundary.tsx', 'crashCode.ts', 'reportMail.ts', 'crashOffline.ts']) {
+  for (const file of ['CrashScreen.tsx', 'AppErrorBoundary.tsx', 'crashCode.ts', 'reportMail.ts']) {
     it(`${file} imports none of the store, the canvas, the provider or the primitives`, () => {
       const src = fs.readFileSync(path.join(dir, file), 'utf8');
       const imports = src.split('\n').filter((l) => /^\s*(import|export)\b.*\bfrom\b/.test(l) || /require\(/.test(l));

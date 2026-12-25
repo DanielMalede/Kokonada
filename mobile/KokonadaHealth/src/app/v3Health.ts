@@ -6,30 +6,15 @@
 // latest heart rate is read here for the number on the Body screen and the pill only: it is kept in memory, never sent,
 // never logged, and goes with the session, the link and the consent.
 import type { HealthLane } from '../health/healthLane';
-import type { ImportState } from '../health/healthSync';
 import type { AppServices } from '../state/v3/appStore';
 
 /** Health Connect is read again this often while the app is in front (the lane's own fallback cadence). */
 export const HC_READ_EVERY_MS = 3 * 60_000;
 
 export type HcReading = { bpm: number; at: number };
-/** An import that stopped half way goes on when the app comes back, but not twice within this time (MB-789). */
-export const IMPORT_AGAIN_MS = 30_000;
 type LiveSource = NonNullable<AppServices['liveHr']>;
 
-/** The history upload (healthSync.ts): its state, its mark and its place behind a set. */
-export type HistoryImport = {
-  /** The signed-in account, or the stored session's before the server named it. */
-  account(): string | null;
-  open(uid: string): unknown;
-  forget(uid: string | null, withdrawn: boolean): void;
-  state(): ImportState;
-  subscribe(cb: () => void): () => void;
-  hold(on: boolean): void;
-};
-
 export type V3HealthDeps = {
-  history?: HistoryImport;
   lane: Pick<HealthLane, 'evaluate' | 'stop' | 'verdict' | 'status'>;
   /** The account's link on this phone. */
   isLinked(): boolean;
@@ -61,11 +46,6 @@ export interface V3Health {
   /** A source was taken away, or may have come back (the phone's settings). */
   changed(): Promise<void>;
   isLinked(): boolean;
-  /** UI-1026: how far the 30 days of Health Connect are. */
-  importState(): ImportState;
-  onImport(cb: () => void): () => void;
-  /** A set is being made: the import waits. */
-  holdImport(on: boolean): void;
   reading(): HcReading | null;
   subscribe(cb: () => void): () => void;
 }
@@ -78,12 +58,6 @@ export function createV3Health(d: V3HealthDeps): V3Health {
   let front = true;
   let timer: ReturnType<typeof setInterval> | null = null;
   let watching = false;
-  /** Whose upload it is: at the end of a session the account is already gone. */
-  let who: string | null = null;
-  let sentAt: number | null = null;
-  const quiet = <T,>(f: () => T, fallback: T): T => { try { return f(); } catch { return fallback; } };
-  const history = () => { sentAt = Date.now(); void d.sync().catch(() => undefined); };
-  const forget = (withdrawn: boolean) => quiet(() => d.history?.forget(who, withdrawn), undefined);
 
   const hold = (r: HcReading | null) => {
     if (hc === r || (hc && r && hc.at === r.at && hc.bpm === r.bpm)) return;
@@ -101,8 +75,6 @@ export function createV3Health(d: V3HealthDeps): V3Health {
     const ok = await opened().catch(() => false);
     if (mine !== era) return false;
     if (ok) await read(); else hold(null);
-    const v = d.lane.verdict();
-    if (!ok && v.state === 'closed' && v.reason === 'withdrawn') forget(true); // here or on another phone
     return ok && mine === era;
   };
   const watch = () => {
@@ -121,30 +93,24 @@ export function createV3Health(d: V3HealthDeps): V3Health {
   const api: V3Health = {
     start(restored) {
       watch();
-      who = quiet(() => d.history?.account() ?? null, null);
-      if (who) quiet(() => d.history?.open(who!), undefined);
-      void open().then((ok) => { if (ok && restored) history(); });
+      void open().then((ok) => { if (ok && restored) void d.sync().catch(() => undefined); });
     },
     async stop() {
       rest();
-      forget(false);
-      who = null;
       try { await d.lane.stop({ forgetToken: true }); } finally { d.resetWarm(); }
     },
     async withdrawn() {
       era += 1;
       hold(null);
-      forget(true);
       await d.withdrawn();
     },
     async linked() {
       const mine = era;
       watch();
-      who ??= quiet(() => d.history?.account() ?? null, null);
       // A feed chosen before this link (none, or Health Connect's) is chosen again, so a new strap is heard at once.
       if (d.lane.status() === 'running') await d.lane.stop().catch(() => undefined);
       if (mine !== era) return;
-      if (await open(() => d.link())) history();
+      if (await open(() => d.link())) void d.sync().catch(() => undefined);
     },
     async changed() {
       const mine = era;
@@ -152,14 +118,9 @@ export function createV3Health(d: V3HealthDeps): V3Health {
       const strap = await d.strapReady().catch(() => false);
       if (mine !== era) return;
       if (d.lane.status() === 'running' && strap !== d.feedIsStrap()) await d.lane.stop().catch(() => undefined);
-      if (mine !== era || !(await open())) return;
-      const left = quiet(() => d.history?.state(), undefined) === 'part';
-      if (left && (sentAt === null || Math.abs(Date.now() - sentAt) >= IMPORT_AGAIN_MS)) history();
+      if (mine === era) await open();
     },
     isLinked: () => d.isLinked(),
-    importState: () => quiet(() => d.history?.state() ?? 'idle', 'idle'),
-    onImport: (cb) => quiet(() => d.history?.subscribe(cb) ?? (() => undefined), () => undefined),
-    holdImport: (on) => quiet(() => d.history?.hold(on), undefined),
     reading: () => hc,
     subscribe: (cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
   };

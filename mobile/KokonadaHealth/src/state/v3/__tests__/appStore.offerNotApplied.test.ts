@@ -80,19 +80,6 @@ it('an ordinary accept from another surface still says nothing and draws its cha
   expect(env.s().toast?.id).toBe(told);
 });
 
-it('MB-762: accepted in a song\'s last seconds, the toast names the song after the next one, and the start\'s offer names none', async () => {
-  const env = await playingSet();
-  env.srv.offerLands = 'after_next';
-  env.srv.issueOffer(env.setId, 'slower_rise', 'start');
-  await env.s().offerShown();
-  await env.s().answerOffer(true);
-  expect(env.s().toast?.key).toBe('offer.toast.startOk');
-  env.srv.issueOffer(env.setId, 'softer');
-  await env.s().offerShown();
-  await env.s().answerOffer(true);
-  expect(env.s().toast?.key).toBe('offer.toast.later');
-});
-
 it('the sentence is the prototype\'s own (A.offerno), without the promise about later offers', () => {
   for (const lang of ['he', 'en'] as const) {
     expect(STRINGS['offer.toast.no'][lang].startsWith(`${STRINGS['offer.toast.notApplied'][lang]} `)).toBe(true);

@@ -157,7 +157,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
     // The same reading is told again with a moment's difference, so a new one has to be clearly later.
     if (strapStop && seenAt !== null && (strapStop.seenAt === null || seenAt - strapStop.seenAt > NEW_READING_MS)) {
       strapStop = null;
-      refused = null;
+
     }
 
     if (!run && want && visible && s.player.playing) {
@@ -220,7 +220,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
     Background.addListener('offerAnswered', (e) => {
       const o = current(e.offerId);
       if (!o) return;
-      if (e.result === 'ok') apply({ type: 'offer_answered', offerId: o.offerId, accept: e.accept, applied: e.applied });
+      if (e.result === 'ok') apply({ type: 'offer_answered', offerId: o.offerId, accept: e.accept });
       else if (e.result === 'expired') apply({ type: 'offer_cleared', offerId: o.offerId });
       // 'consent' and 'error': the server's own word (a withdrawal event) or the card decides; nothing is guessed here.
     }),

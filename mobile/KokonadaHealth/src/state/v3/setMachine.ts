@@ -8,7 +8,7 @@ import type {
 } from '../../net/wire';
 
 export type SetPhase = 'idle' | 'building' | 'failed' | 'ready' | 'playing' | 'ended';
-export type BuildFailure = 'offline' | 'busy' | 'server' | 'timeout' | 'no_provider' | 'provider_down' | 'plan_conflict' | 'already_playing';
+export type BuildFailure = 'offline' | 'busy' | 'server' | 'timeout' | 'no_provider' | 'not_premium' | 'plan_conflict' | 'already_playing';
 export type SetSource = { kind: 'next' } | { kind: 'repeat'; momentId: string };
 export type Shift = { d: -1 | 1; src: 'user' | 'hr'; atTrack: number };
 export type TrailKind =
@@ -57,8 +57,6 @@ export type SetState = {
 export type SetEvent =
   | { type: 'build_requested'; reqId: number; source: SetSource }
   | { type: 'build_progress'; reqId: number; code: string }
-  /** The build in progress goes on under a new request (`was`: the one it had). */
-  | { type: 'build_again'; was: number; reqId: number }
   | { type: 'build_failed'; reqId: number; failure: BuildFailure }
   | { type: 'ready'; reqId: number; setId: string; plan: PlanSnapshot }
   | { type: 'playing_ack'; setId: string; momentId: string; startedAt?: string }
@@ -130,8 +128,6 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
     case 'build_requested':
       if (s.phase === 'playing' || s.phase === 'building') return s;
       return { ...s, phase: 'building', reqId: e.reqId, source: e.source, buildCode: null, failure: null };
-    case 'build_again':
-      return s.phase === 'building' && e.was === s.reqId ? { ...s, reqId: e.reqId } : s;
     case 'build_progress':
       return s.phase === 'building' && e.reqId === s.reqId ? { ...s, buildCode: e.code } : s;
     case 'build_failed':
@@ -185,7 +181,7 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
     case 'offer_answered': {
       const notApplied = e.accept && e.applied === false;
       if (!s.offer || s.offer.offerId !== e.offerId) {
-        const was = notApplied ? s.accepted.find((a) => a.offerId === e.offerId) : undefined;
+        const was = notApplied ? s.accepted[s.accepted.length - 1] : undefined;
         if (!was) return s;
         return { ...s, accepted: s.accepted.filter((a) => a !== was), trail: s.trail.filter((r) => r !== was.row), shifts: s.shifts.filter((x) => x !== was.shift) };
       }

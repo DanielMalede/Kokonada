@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { EqualPair, GlassButton, PrimaryButton, Txt } from '../../../app/ui/primitives';
+import { GlassButton, PrimaryButton, Txt } from '../../../app/ui/primitives';
 import { Dialog } from '../../../app/ui/forms';
 import { space } from '../../../app/theme/pebble';
 
@@ -34,13 +34,12 @@ export function NotMe2Dialog() {
     <Dialog onClose={() => a.closeSheet()} testID="notme2">
       <Txt v="voiceS">{tr('notme2.title')}</Txt>
       <Txt v="body" tone={2}>{tr(email ? 'notme2.email' : 'notme2.google')}</Txt>
-      {/* L1117: both are glass, the same size; neither is the one to press */}
-      <EqualPair testID="notme2-actions" buttons={[
-        { testID: 'notme2-cancel', label: tr('common.cancel'), onPress: () => a.closeSheet() },
-        email
-          ? { testID: 'notme2-go', label: tr('notme2.getCode'), onPress: () => a.openEmail({ mode: 'reset' }) }
-          : { testID: 'notme2-go', label: tr('notme2.google.go'), onPress: () => a.leaveRemote() },
-      ]} />
+      <View style={{ flexDirection: 'row', gap: space.s12 }}>
+        <GlassButton label={tr('common.cancel')} onPress={() => a.closeSheet()} style={{ flex: 1 }} />
+        {email
+          ? <PrimaryButton label={tr('notme2.getCode')} onPress={() => a.openEmail({ mode: 'reset' })} />
+          : <PrimaryButton label={tr('notme2.google.go')} onPress={() => a.leaveRemote()} />}
+      </View>
     </Dialog>
   );
 }
@@ -53,7 +52,7 @@ export function LostDialog() {
       <Txt v="voiceS">{tr('lost.title')}</Txt>
       <Txt v="body" tone={2}>{tr('lost.words')}</Txt>
       <Txt v="body" tone={2}>{tr('lost.body')}</Txt>
-      <GlassButton size="cta" label={tr('common.gotIt')} onPress={() => a.closeSheet()} />
+      <PrimaryButton label={tr('common.gotIt')} onPress={() => a.closeSheet()} />
     </Dialog>
   );
 }

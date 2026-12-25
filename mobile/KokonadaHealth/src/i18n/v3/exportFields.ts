@@ -322,7 +322,7 @@ const DEVICES: Collection = {
   fields: {
     model: f('דגם', 'Model'), installationId: f('מספר ההתקנה', 'Number of the installation'), publicKey: f('המפתח הציבורי של ההתקנה, לאימות הטלפון', 'The installation\'s public key, to check the phone'),
     firstSeenAt: d('כניסה ראשונה', 'First sign-in', { s: 'kokonada' }), activeSince: d('הטלפון הפעיל מאז', 'The active phone since', { s: 'kokonada' }), knownAt: d('נחשב מוכר מאז', 'Counts as known since', { s: 'kokonada' }), revokedAt: d('יצא מהחשבון', 'Signed out', { s: 'kokonada' }),
-    revokedWhy: f('למה יצא', 'Why it was signed out', { s: 'kokonada', v: { signed_out: ['הייתה יציאה ממנו', 'It was signed out'], replaced: ['הייתה כניסה מטלפון אחר', 'Another phone signed in'] } }), signedOutAt: d('יציאה מהחשבון בטלפון הזה', 'Signed out on this phone', { s: 'kokonada' }), purgeAt: d('הרשומה תימחק בתאריך', 'The record is deleted on', { s: 'kokonada' }),
+    revokedWhy: f('למה יצא', 'Why it was signed out', { s: 'kokonada', v: { signed_out: ['הייתה יציאה ממנו', 'It was signed out'], replaced: ['הייתה כניסה מטלפון אחר', 'Another phone signed in'] } }), purgeAt: d('הרשומה תימחק בתאריך', 'The record is deleted on', { s: 'kokonada' }),
   },
 };
 const TOKENS: Collection = {

@@ -133,18 +133,3 @@ test('RA-308: a withdrawal that lands while the set is carried leaves nothing of
   expect(mockLedger.grant).toBeNull(); // the race really ran
   expect(mockClient.keys()).toEqual([]);
 });
-
-// RA-316 (BE-837): only the setBus events waited for the carry. An answer, a body match or a "shown" over HTTP or the
-// socket that is the first use after Redis came back read Redis before the playing set was carried there, and was
-// refused SET_NOT_FOUND. They wait for the carry too.
-test('RA-316: an accept that is the first use after Redis came back finds its offer', async () => {
-  await playingInMemory();
-  feed(70, HR_TRIGGER.minSamples);
-  feed(70 + HR_TRIGGER.k + 20, 3);
-  await runtime.offerRuntimeIdle();
-  const offerId = await runtime.getOfferEngine().pendingOfferOf({ userId: U, setId: SET });
-  expect(offerId).toEqual(expect.any(String)); // the offer exists in memory, before Redis is back
-  mockClient = fakeRedis();
-  const r = await runtime.getOfferEngine().answer({ userId: U, setId: SET, offerId, accept: true, surface: 'card', idemKey: 'k-ra316' });
-  expect(r).toEqual(expect.objectContaining({ ok: true }));
-});

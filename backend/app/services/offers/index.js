@@ -68,7 +68,7 @@ async function carryPlayingSets(from, to) {
       const wrote = await to.update(userId, setId, (cur) => (cur ? { state: undefined, result: false } : { state: st, result: true }), { ttlSec });
       if (!wrote) continue;
       await to.setUserSet(userId, setId, ttlSec);
-      if (await granted().catch(() => false)) continue;
+      if (wrote) continue;
       await to.update(userId, setId, () => ({ state: null, result: null }), { ttlSec });
       await to.clearUserSet(userId, setId);
     } catch (err) { reportCarry(err); }
@@ -100,14 +100,6 @@ function getOfferEngine() {
   });
   const ready = before ? before.drained.then(() => carryPlayingSets(before.store, to)).catch(reportCarry) : undefined;
   wired = attachToSetBus(engine, setBus, { ready });
-  // RA-316: the phone's own calls (an answer, a body match, a "shown", over HTTP or the socket) wait for the carry too,
-  // as the setBus events do, so the first one after Redis came back does not read Redis before the playing set is there.
-  if (ready) {
-    for (const name of ['answer', 'matchBodyNow', 'shown']) {
-      const call = engine[name];
-      engine[name] = async (...args) => { await ready; return call(...args); };
-    }
-  }
   sweep = setInterval(() => {
     engine.sweepSourceLoss().catch((err) => captureException(err, { scope: 'offers.sweep' }));
   }, SOURCE_SWEEP_S * 1000);
@@ -141,6 +133,6 @@ function shutdownOfferRuntime() {
 
 // RA-306: a withdrawal reaches the engine through getOfferEngine, so one still in memory after Redis came back is built
 // again on Redis first, and the withdrawal is published and scrubbed there. It never builds one where there is none.
-require('./consentChannel').bindEngine(() => (engine ? getOfferEngine() : null));
+require('./consentChannel').bindEngine(() => engine);
 
 module.exports = { getOfferEngine, peekOfferEngine, offerRuntimeIdle, useOfferEngine, shutdownOfferRuntime, currentGrantId, hrOffersEnabled, deliverLocal };

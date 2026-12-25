@@ -107,8 +107,7 @@ describe('over the native module', () => {
     s.items = []; s.unreadable = ['uA'];
     emit('outboxUnreadable', { accountId: 'uA' });
     await tick();
-    // The lost queue may have sent it already, so the one made again can no longer be cancelled (MB-716: tried).
-    expect([s.items, s.unreadable]).toEqual([[{ ...item, tried: true }], []]);
+    expect([s.items, s.unreadable]).toEqual([[item], []]);
     store.getState().dispose();
     s.items = [];
     emit('outboxUnreadable', { accountId: 'uA' });
@@ -121,7 +120,7 @@ describe('over the native module', () => {
     store.getState().dispose();
     s.items = []; s.unreadable = ['uA'];
     const next = await open();
-    expect([s.items, s.unreadable, next.getState().screen]).toEqual([[{ ...item, tried: true }], [], 'delpend']);
+    expect([s.items, s.unreadable, next.getState().screen]).toEqual([[item], [], 'delpend']);
     next.getState().dispose();
   });
 });

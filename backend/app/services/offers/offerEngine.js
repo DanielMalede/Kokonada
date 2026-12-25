@@ -170,7 +170,7 @@ function createOfferEngine({
     try {
       const plan = planGrantId ? String(planGrantId) : null;
       if (!plan || (await freshGrant(row.userId)) !== plan) return false;
-      if ((await momentRepo.appendRow({ src: 'hr', d: null, bodyState: null, ...row }))?.ok === false) return false; // SEC-BP-9: refused, not written
+      await momentRepo.appendRow({ src: 'hr', d: null, bodyState: null, ...row });
       if ((await freshGrant(row.userId)) !== plan) {
         await momentRepo.eraseHrRows({ userId: row.userId, before: null });
         return false;
@@ -211,7 +211,7 @@ function createOfferEngine({
       if (!plan || (await freshGrant(payload.userId)) !== plan) return 'owed';
       const out = await emitLineShift(payload);
       if (!out || typeof out !== 'object' || out.ok || out.code === 'DUPLICATE') return 'moved';
-      return FINAL_REFUSALS.includes(out.code) ? 'refused' : 'owed';
+      return FINAL_REFUSALS.includes(out.code) ? 'moved' : 'owed';
     } catch (err) { report(err, 'lineShift'); return 'owed'; }
   }
 
@@ -404,7 +404,7 @@ function createOfferEngine({
     try { await noteHeart({ userId: k, st, sample, grantId, epoch }); } catch (err) { report(err, 'noteHeart'); }
     if (overtaken()) return;
     if (!flagOn()) return;
-    if (owedIn(st).length && now() >= (loc.owedRetryAt ?? 0)) { // RA-305
+    if (owedIn(st).length && now() < (loc.owedRetryAt ?? 0)) { // RA-305
       loc.owedRetryAt = now() + RETRY_AFTER_MS;
       await settleOwed(k, st.setId);
       if (overtaken()) return;
@@ -439,7 +439,7 @@ function createOfferEngine({
       next.closed = { ...st.closed, [p.offerId]: 'dropped' };
       return { state: next, result: { dropped: p } };
     }, TTL);
-    await settleOwed(userId, setId); // RA-305: with no more samples, the track's end is the next chance
+    // RA-305: with no more samples, the track's end is the next chance
     if (!out) return;
     const p = out.expired || out.dropped;
     if (out.expired) {
@@ -477,16 +477,9 @@ function createOfferEngine({
 
   async function onSetEnded({ userId, setId }) {
     await withdrawPending(userId, setId, 'set_ended');
-    const owed = await store.update(String(userId), setId, (st) => (st && st.userId === String(userId)
-      ? { state: { ...st, status: 'ended' }, result: owedIn(st) }
+    await store.update(String(userId), setId, (st) => (st && st.userId === String(userId)
+      ? { state: { ...st, status: 'ended' }, result: null }
       : { state: undefined, result: null }), TTL);
-    // RA-320: a change still owed is retried only while the set plays, so one owed at the end never changed the music;
-    // the row that says it did goes (the key is the change's, as `settle` writes it).
-    for (const [, , change] of owed || []) {
-      try {
-        await momentRepo.dropHrRow({ userId: String(userId), momentId: String(setId), key: change.id });
-      } catch (err) { report(err, 'dropOwedRow'); }
-    }
     await store.clearUserSet(String(userId), String(setId));
     await store.delSample(String(userId), String(setId));
     const loc = local.get(String(userId));
@@ -772,7 +765,7 @@ function createOfferEngine({
       if (shared && (!held || Date.parse(shared.sampleAt) > Date.parse(held.sampleAt))) {
         return { ...wordPayload({ sample: shared, word: shared.bodyState, grantCurrent, now: now() }), baseline: baselineWith(shared, shared.baselineCompare) };
       }
-      const restingBpmNow = held && loc && grantCurrent ? await restingOf(loc, k) : null; // BE-833: under a current grant only
+      const restingBpmNow = held && loc ? await restingOf(loc, k) : null;
       if (epochOf(k) !== ep) return empty();
       return {
         ...bodyStatePayload({ sample: held, restingBpm: restingBpmNow, contextKey, grantCurrent, now: now() }),

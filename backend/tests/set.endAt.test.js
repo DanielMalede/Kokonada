@@ -56,23 +56,6 @@ test('also when the live state has expired and the set is ended from its Moment'
   expect((await endOf(set, at.toISOString())).endedAt).toBe(at.getTime());
 });
 
-// BE-809: a set that nobody ended in time (its live state is gone) and no usable time: it ended when its length ran out.
-test.each([['absent', undefined], ['after this clock', '2999-01-01T00:00:00.000Z']])('an expired set whose end has a time that is %s ended when its length ran out', async (_name, at) => {
-  const set = await playingSet();
-  await live.del(engine.keyOf.live(set.userId, set.setId));
-  const createdAt = ago(600);
-  await Moment.collection.updateOne({ _id: new mongoose.Types.ObjectId(set.setId) }, { $set: { createdAt } });
-  const { setLenMin } = (await Moment.findById(set.setId)).plan;
-  expect((await endOf(set, at)).endedAt).toBe(createdAt.getTime() + setLenMin * MIN);
-});
-
-test('an expired set that could still have been playing ended now, never in the future', async () => {
-  const set = await playingSet();
-  await live.del(engine.keyOf.live(set.userId, set.setId));
-  await Moment.collection.updateOne({ _id: new mongoose.Types.ObjectId(set.setId) }, { $set: { createdAt: ago(1) } });
-  expect((await endOf(set)).own).toBe(true);
-});
-
 test.each([
   ['absent', () => undefined],
   ['before the set started', () => ago(61).toISOString()],

@@ -50,23 +50,6 @@ class OutboxRunnerTest {
     assertEquals(listOf(Triple("w1", "consent_withdraw", "done"), Triple("m1", "moment_delete", "done"), Triple("a1", "account_delete", "done")), sent)
   }
 
-  @Test fun theWithdrawalNamesItsPurpose_orTheServerRefusesIt() {
-    val spec = OutboxRunner.request("http://127.0.0.1", withdraw, "erase-A")
-    assertEquals("health_biometric_processing", JSONObject(spec.body!!).getString("purpose"))
-  }
-
-  // MB-716: `tried` is the phone's own note of whether an item can still be cancelled; nothing of it goes out.
-  @Test fun theRequestOfEachKind_isExactlyThese_andNeverSaysTried() {
-    fun keys(item: OutboxItem) = OutboxRunner.request("http://127.0.0.1", item.copy(tried = true), "erase-A").let { s ->
-      assertEquals(setOf("Authorization", "Idempotency-Key", "Content-Type"), s.headers.keys)
-      assertTrue(listOf(s.url, s.body ?: "", s.headers.toString()).none { it.contains("tried") })
-      s.body?.let { JSONObject(it).keys().asSequence().toSet() }
-    }
-    assertEquals(setOf("purpose", "grantId", "clientAt", "deviceId"), keys(withdraw))
-    assertEquals(null, keys(moment))
-    assertEquals(setOf("clientAt"), keys(account))
-  }
-
   @Test fun aFailedWithdrawal_holdsBackEverythingElseOfTheAccount() {
     store.setToken("acc-A", "erase-A", "2027-02-01T00:00:00.000Z")
     store.add(moment); store.add(withdraw)

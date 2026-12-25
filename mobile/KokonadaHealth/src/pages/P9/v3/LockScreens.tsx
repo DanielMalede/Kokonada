@@ -49,7 +49,7 @@ export function AppLockScreen() {
     if (r === 'error') a.openSheet({ kind: 'bio', for: 'unlock' });
   };
   return (
-    <PageScroll testID="applock" top={0} pinned footer={<PrimaryButton label={tr('applock.open')} busy={once.busy} onPress={() => { void open(); }} />}>
+    <PageScroll testID="applock" top={0} footer={<PrimaryButton label={tr('applock.open')} busy={once.busy} onPress={() => { void open(); }} />}>
       <PebbleSpace />
       <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr('applock.title')}</PGText>
       <Para style={{ textAlign: 'center' }}>{tr('applock.sub')}{playing ? ` ${tr('applock.music')}` : ''}</Para>

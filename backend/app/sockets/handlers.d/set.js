@@ -65,26 +65,18 @@ function registerSet(socket, deps = {}) {
   socket.on('set_start', acked('set_start', async (payload) => {
     const key = `${userId()}:${payload?.reqId}`;
     const known = noteStart(key);
-    let res;
-    let pending;
-    try {
-      res = await engine.start({ userId: userId(), payload, deps: { resolveProvider } });
-      if (res?.ok && res.duplicate) pending = await engine.pendingOf(userId(), res.setId);
-    } catch (err) {
-      // SEC-BP-15: no build began here, so this process does not claim it and the phone's repeat builds the set.
-      if (!known) startsHere.delete(key);
-      throw err;
-    }
+    const res = await engine.start({ userId: userId(), payload, deps: { resolveProvider } });
     if (!res || !res.ok) {
       if (!known) startsHere.delete(key);
       return res;
     }
     // A set already built (its tracks are held), playing or gone is never built again.
     if (res.duplicate) {
+      const pending = await engine.pendingOf(userId(), res.setId);
       // BE-807: built and not playing yet: its playlist_ready may have reached nobody, so it is sent again, after the ack.
       const ready = engine.readyOf(pending, res.setId, payload.reqId);
-      if (ready) setImmediate(() => socket.emit('playlist_ready', ready));
-      if (known || pending?.tracks !== null) return { ok: true, setId: res.setId, duplicate: true };
+      if (ready) socket.emit('playlist_ready', ready);
+      if (known || pending !== undefined) return { ok: true, setId: res.setId, duplicate: true };
     }
     // The build reports on the v2 events under reqId; the ack does not wait for it.
     biometric.startSetGeneration(socket, { setId: res.setId, reqId: payload.reqId })

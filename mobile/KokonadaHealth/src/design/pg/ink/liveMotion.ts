@@ -11,9 +11,6 @@ export type Place = { x: number; y: number; r: number; ink: number };
 export const GLIDE_RATE = 5;
 /** The longest step a frame may make (prototype loop :1398): after a stall nothing leaps. */
 export const MAX_FRAME_S = 0.05;
-/** In battery saver a resting scene is drawn every second frame of the ink, 15 times a second (UI-1068), so its step may be longer. */
-const SAVER_REST_FRAMES = 2;
-export const MAX_SAVER_FRAME_S = 0.1;
 const REST_DP = 0.05;
 const REST_INK = 0.002;
 
@@ -73,8 +70,8 @@ export function releaseGenesis(g: Genesis, dt: number): Genesis {
 /** Display frames shorter than this are gathered: a 120 Hz screen moves the scene at 60. */
 const HOT_FRAME_MS = 10;
 
-/** Whether a frame that comes `pendingMs` after the last drawn one draws: every display frame (up to 60) while something travels, 30 a second at rest, 15 in battery saver. */
-export function dueFrame(pendingMs: number, hot: boolean, saver = false): boolean {
+/** Whether a frame that comes `pendingMs` after the last drawn one draws: every display frame (up to 60) while something travels, 30 a second at rest. */
+export function dueFrame(pendingMs: number, hot: boolean): boolean {
   'worklet';
-  return pendingMs >= (hot ? HOT_FRAME_MS : INK_FRAME_MS * (saver ? SAVER_REST_FRAMES : 1) - FRAME_SLACK_MS);
+  return pendingMs >= (hot ? HOT_FRAME_MS : INK_FRAME_MS - FRAME_SLACK_MS);
 }

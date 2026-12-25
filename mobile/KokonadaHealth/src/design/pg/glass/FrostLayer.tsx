@@ -1,7 +1,7 @@
 // The frosted screen inside an overlay: the picture of what is behind it (frost.ts), held where the screen is, with the glass
 // fill over it. It fades in over the overlay's solid fill while the overlay is still coming in, so there is no jump; if the
 // capture fails, or blur is off, the solid fill is simply what stays.
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Image, PixelRatio, StyleSheet, View, type ViewStyle } from 'react-native';
 import { makeImageFromView, Skia, type SkImage } from '@shopify/react-native-skia';
 import { frostLook } from '../components/glassStyle';
@@ -20,16 +20,6 @@ export type FrostLayerProps = {
   corners: ViewStyle;
 };
 
-type Place = NonNullable<FrostLayerProps['panel']>;
-/** A frosted picture as it stood on the screen, and where its overlay rested on it. */
-export type KeptFrost = { frost: Frost; panel: Place };
-/**
- * Given by a layer that goes in a tree of its own (layers.tsx). While the layer is open its FrostLayer leaves in `kept` what is on the
- * screen; the copy that goes is given it with `leaving`, draws it at full from its first frame and never pictures the screen again.
- */
-export type FrostHold = { kept: KeptFrost | null; readonly leaving: boolean };
-export const FrostHoldContext = createContext<FrostHold | null>(null);
-
 /** The fade is half the scrim's, so it is over before the sheet has finished rising. */
 const FADE_RATIO = 0.5;
 
@@ -37,20 +27,12 @@ async function capture(source: React.ComponentRef<typeof View>): Promise<SkImage
   return makeImageFromView({ current: source } as unknown as Parameters<typeof makeImageFromView>[0]);
 }
 
-export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLayerProps) {
+export function FrostLayer({ source, panel, dimmed, corners }: FrostLayerProps) {
   const { t, theme, motion } = usePG();
-  const hold = useContext(FrostHoldContext);
-  const last = hold?.leaving ? hold : null;
-  const [frost, setFrost] = useState<Frost | null>(last?.kept?.frost ?? null);
-  const opacity = useRef(new Animated.Value(last ? 1 : 0)).current;
-  const panel = last ? last.kept?.panel ?? null : measured;
-  const going = last !== null;
-  const shown = useRef(false);
-  const keep = () => { if (hold && !going && shown.current) hold.kept = frost && panel ? { frost, panel } : null; };
-  useEffect(keep);
+  const [frost, setFrost] = useState<Frost | null>(null);
+  const opacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (going) return undefined;
     let live = true;
     capture(source)
       .then((image) => {
@@ -65,18 +47,13 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
       // A phone that cannot picture the screen keeps the solid fill, which is a finished look of its own.
       .catch(() => { if (live) setFrost(null); });
     return () => { live = false; };
-  }, [source, t, dimmed, going]);
+  }, [source, t, dimmed]);
 
   const scrim = useMemo(() => (frost && panel ? frostScrim(t, extremeUnder(frost, panel, theme)) : null), [frost, panel, t, theme]);
   if (!frost || !panel || !scrim) return null;
   // This Image shows our own picture and can load nothing else (outboundInventory.test.ts exempts it on that ground).
   if (!frost.uri.startsWith(OWN_PICTURE)) return null;
-  const show = () => {
-    if (going) return;
-    shown.current = true;
-    keep();
-    Animated.timing(opacity, { toValue: 1, duration: motion.scrimFadeMs * FADE_RATIO, useNativeDriver: true }).start();
-  };
+  const show = () => Animated.timing(opacity, { toValue: 1, duration: motion.scrimFadeMs * FADE_RATIO, useNativeDriver: true }).start();
   // The picture is the size of the screen; the overlay is a window on it. All four edges are given, and no width, because a
   // right to left layout swaps left and right.
   const window = {

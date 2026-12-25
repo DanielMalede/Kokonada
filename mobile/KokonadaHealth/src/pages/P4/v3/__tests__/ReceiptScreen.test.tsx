@@ -2,7 +2,7 @@
 // what changed on the way — all from the moment the server holds (H-06), never invented. Heart rate never shapes a
 // set (DEC-208); the AI service gets only taps, context and styles (DEC-215).
 import React from 'react';
-import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, press, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
@@ -70,27 +70,22 @@ describe('receipt', () => {
     expect(texts(r.root)).not.toContain(he('rcpt.noTrail'));
   });
 
-  const HR = { src: 'hr' as const, kind: 'offer_accepted' as const, d: -1 as const, bodyState: 'quiet' as const, at: '2026-12-17T10:05:00.000Z', atTrack: 2 };
-  const SRC = (k: 'ble_strap' | 'health_connect') => he('rcpt.source', { src: he(`bodyScr.source.${k}` as 'bodyScr.source.ble_strap') });
-
-  it('the source of the heart-rate rows is named in section 1 (L545)', async () => {
+  it('the source of the heart-rate rows is named in section 1 (L545) and only when the moment carries one', async () => {
     const h = await harness({ granted: true });
-    const r = await open(h, moment({ trail: [HR], hrSource: 'ble_strap', hrUsed: true }));
-    expect(texts(r.root)).toContain(SRC('ble_strap'));
-  });
-
-  it('a strap that ran with no row in the trail still names its source, and the heart-rate block stands in place of "no body data"', async () => {
-    const h = await harness({ granted: true });
-    const r = await open(h, moment({ hrSource: 'health_connect', hrUsed: true }));
-    expect(texts(r.root)).toContain(SRC('health_connect'));
-    expect(texts(r.root)).not.toContain(he('rcpt.noBody'));
-  });
-
-  it('no source on the moment (none, or a null): no source is named', async () => {
-    const h = await harness({ granted: true });
-    const r = await open(h, moment({ trail: [HR], hrSource: null }));
-    expect(texts(r.root)).not.toContain(SRC('ble_strap'));
-    expect(texts(r.root)).not.toContain(SRC('health_connect'));
+    const hr = { src: 'hr' as const, kind: 'offer_accepted' as const, d: -1 as const, bodyState: 'quiet' as const, at: '2026-12-17T10:05:00.000Z', atTrack: 2 };
+    const r = await open(h, moment({ trail: [hr], hrSource: 'ble_strap', hrUsed: true }));
+    expect(texts(r.root)).toContain(he('rcpt.source', { src: he('bodyScr.source.ble_strap') }));
+    const h2 = await harness({ granted: true });
+    const r2 = await open(h2, moment({ momentId: 'my', trail: [hr], hrSource: null }));
+    expect(texts(r2.root)).not.toContain(he('rcpt.source', { src: he('bodyScr.source.ble_strap') }));
+    expect(texts(r2.root)).not.toContain(he('rcpt.source', { src: he('bodyScr.source.health_connect') }));
+    const hs = await harness({ granted: true });
+    const rs = await open(hs, moment({ momentId: 'mw', hrSource: 'health_connect', hrUsed: true }));
+    expect(texts(rs.root)).toContain(he('rcpt.source', { src: he('bodyScr.source.health_connect') }));
+    expect(texts(rs.root)).not.toContain(he('rcpt.noBody'));
+    const h3 = await harness({ granted: true });
+    const r3 = await open(h3, moment({ momentId: 'mz', trail: [hr] }));
+    expect(texts(r3.root)).not.toContain(he('rcpt.source', { src: he('bodyScr.source.health_connect') }));
   });
 
   it('a heart-rate row in the trail: heart rate does not change the set, it can only bring an offer (DEC-208)', async () => {
@@ -186,9 +181,7 @@ describe('receipt', () => {
   it('"חזרה" leads where the receipt was opened from: the archive or the playing screen', async () => {
     const h = await harness({ granted: true });
     const r = await open(h, moment(), 'archive');
-    // The head's way back and the tab bar's "ארכיון" tab (prototype :437, :549 draws the bar on the receipt) both stand here: the head's by its id.
-    expect(r.root.findAll((n: any) => n.props.accessibilityLabel === he('archive.tab') && n.props.onPress).length).toBeGreaterThan(1);
-    await act(() => byTestId(r.root, 'receipt-back')[0].props.onPress());
+    await press(r.root, he('archive.tab'));
     expect(h.s().screen).toBe('archive');
     const h2 = await harness({ granted: true });
     const r2 = await open(h2, moment(), 'playing');

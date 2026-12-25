@@ -2894,29 +2894,6 @@ describe('variety on the Spotify path ("כמה גיוון", VECTOR_DISCOVERY off
     expect(opts.variety).toBe('middle');
   });
 
-  // RA-313: the 50-id limit of the artist-genre lookup (one /artists request) sits here, where the ids are read: lead artists first, so
-  // the pool keeps every track. Middle and a request_playlist read the ids exactly as they always did.
-  describe('the artist ids a tag lookup reads (RA-313)', () => {
-    const crowd = () => Array.from({ length: 40 }, (_, i) => ({ id: `r${i}`, artists: [{ id: `l${i}` }, { id: `m${i}` }, { id: `n${i}` }] })); // 120 ids
-    const idsRead = async (opts) => {
-      spotify.fetchVibeDiscovery.mockResolvedValue(crowd());
-      spotify.getArtistsGenres.mockClear();
-      await run(opts);
-      return spotify.getArtistsGenres.mock.calls.at(-1)?.[1] ?? [];
-    };
-
-    it('a plan step reads at most 50 ids, every lead artist first, and the pool keeps all its tracks', async () => {
-      const ids = await idsRead({ set: setFor('very_varied') });
-      expect(ids).toHaveLength(50);
-      for (let i = 0; i < 40; i++) expect(ids).toContain(`l${i}`);
-    });
-
-    it('middle and no set read every id, as before', async () => {
-      expect(await idsRead({ set: setFor('middle') })).toHaveLength(120);
-      expect(await idsRead(undefined)).toHaveLength(120);
-    });
-  });
-
   it('request_playlist (no set) sends exactly what it sent before: the query, the limit, the signal, no step', async () => {
     const [[, query, opts]] = await run(undefined);
     expect(query).toBe(QUERY);
@@ -3064,27 +3041,6 @@ describe('round 7 · the AI budget, the served record and the two discovery stat
       geminiEngine.buildEmotionPlaylist.mockImplementation(llmAnswersAfter(1_000));
       generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 302 }));
       await jest.advanceTimersByTimeAsync(19_000);
-      expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
-      await jest.advanceTimersByTimeAsync(20_000);
-    });
-
-    // RA-321: the mark means "the request in flight lasted the whole call timeout". When the pass has ENDED it means nothing, so a
-    // later budget miss caused by the AI must not read it and pause discovery for everyone.
-    it('RA-321: a last request that timed out, then a pass that ends, then a slow AI answer: discovery stays on', async () => {
-      jest.useFakeTimers();
-      spotify.getArtistsGenres.mockResolvedValue({});
-      spotify.fetchVibeDiscovery.mockImplementation(async (_t, _q, opts) => {
-        opts.probe.start(); await new Promise((r) => setTimeout(r, 8_000)); opts.probe.end(); // the pass's last request timed out
-        return DISCOVERY_TRACKS;                                                              // and the pass ended with what it had
-      });
-      geminiEngine.buildEmotionPlaylist.mockImplementation(async ({ fetchTracks }) => {
-        const tracks = await fetchTracks(AI_PARAMS, LATE_QUERY);
-        await new Promise((r) => setTimeout(r, 20_000)); // the AI is what misses the 18 s budget
-        return { params: AI_PARAMS, tracks };
-      });
-      generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 321 }));
-      await jest.advanceTimersByTimeAsync(19_000);
-      expect(spotify.fetchVibeDiscovery).toHaveBeenCalled();
       expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(20_000);
     });

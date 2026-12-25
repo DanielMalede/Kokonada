@@ -536,19 +536,15 @@ const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 /**
  * BE-808 (MB-707): when the set ended. A phone's end can reach the server hours late, with its own time (S-07 `at`).
  * It is taken only between the set's start (or its last boundary) and this clock; anything else, and no time, is now.
- * BE-809: a set whose live state is gone stopped long before this, so without a usable time it ended when its length ran
- * out, or now when that is still ahead.
  */
 async function endTimeOf(uid, setId, at, s) {
   const now = new Date();
-  const given = typeof at === 'string' && ISO_TIME.test(at) ? new Date(at).getTime() : NaN;
-  if (Number.isNaN(given) && s) return now;
+  if (typeof at !== 'string' || !ISO_TIME.test(at)) return now;
   const m = await momentRepo.findOwned(uid, setId);
   if (!m) return now;
-  const from = Math.max(m.createdAt.getTime(), s?.boundaryAt ?? 0);
-  if (given >= from && given <= now.getTime()) return new Date(given); // NaN fails both
-  const ranOut = s ? NaN : m.createdAt.getTime() + (m.plan?.setLenMin ?? NaN) * 60000;
-  return ranOut < now.getTime() ? new Date(ranOut) : now;
+  const from = m.createdAt.getTime();
+  const t = new Date(at);
+  return t.getTime() >= from && t.getTime() <= now.getTime() ? t : now; // an impossible date is NaN, and fails both
 }
 
 /**
@@ -862,7 +858,7 @@ async function eraseHrShifts({ userId, grantId = null }) {
     const ids = (cur.hrOfferIds || []).length > 0;
     if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length && !learnt && !ids) return undefined;
     erased = 1;
-    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts, hrOfferIds: [], hrLearn: { sum: 0, n: 0 }, hrBias: 0 };
+    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts, hrLearn: { sum: 0, n: 0 }, hrBias: 0 };
   }, liveTtl(s.setLenMin));
   return { erased };
 }

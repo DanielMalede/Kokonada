@@ -33,9 +33,8 @@ async function isRevoked(jti) {
 }
 
 // SEC-BP-11: one atomic use of `id`: true for the first caller only. Unlike the list above it never fails open: a Redis that
-// is there and cannot take the mark throws `SPEND_UNAVAILABLE` (RA-317: false would say the id was used, which nobody knows).
-// An app that runs with no Redis at all (config/redis.js) has only this process to ask, so the marks are kept here, which is
-// exact while there is one instance.
+// is there and cannot take the mark answers false. An app that runs with no Redis at all (config/redis.js) has only this
+// process to ask, so the marks are kept here, which is exact while there is one instance.
 const spentHere = new Map();
 
 async function spendOnce(id, ttlSeconds) {
@@ -45,8 +44,8 @@ async function spendOnce(id, ttlSeconds) {
   if (redis) {
     try {
       return (await redis.set(`${PREFIX}${id}`, '1', 'EX', ttl, 'NX')) === 'OK';
-    } catch (cause) {
-      throw Object.assign(new Error('the one-time mark could not be made', { cause }), { code: 'SPEND_UNAVAILABLE' });
+    } catch {
+      return false;
     }
   }
   const now = Date.now();

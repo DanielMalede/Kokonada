@@ -56,7 +56,6 @@ const HTTP: Record<string, string[]> = {
   'GET /api/moments/:id': [],
   'PUT /api/moments/:id/answers': ['fit', 'howNow', 'mode', 'reasons'],
   'DELETE /api/moments/:id': [],
-  'DELETE /api/moments/by-client/:id': [],
   'GET /api/learned': [],
   'DELETE /api/learned/facets/:id': [],
   'POST /api/learned/reset': [],
@@ -66,7 +65,7 @@ const HTTP: Record<string, string[]> = {
 };
 const routeKey = (method: string, path: string) => {
   const p = path.split('?')[0];
-  const generic = p.replace(/^(\/api\/moments\/by-client)\/[^/]+$/, '$1/:id').replace(/^(\/api\/(?:moments|sets|learned\/facets))\/(?!by-client\/)[^/]+/, '$1/:id');
+  const generic = p.replace(/^(\/api\/(?:moments|sets|learned\/facets))\/[^/]+/, '$1/:id');
   return `${method} ${generic}`;
 };
 // Header names the clients may set; a value may never carry the canary either way.

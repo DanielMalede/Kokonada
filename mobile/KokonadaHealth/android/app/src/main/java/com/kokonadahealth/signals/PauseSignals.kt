@@ -45,7 +45,7 @@ class PauseSignals {
   @Synchronized fun sounding(): Boolean = players > 0
 
   @Synchronized fun cause(pausedAt: Long, now: Long): PauseCause? {
-    val until = minOf(now, pausedAt + AFTER_MS)
+    val until = now
     return when {
       around(calls, pausedAt - BEFORE_MS, until) -> PauseCause.CALL
       around(noisy, pausedAt - BEFORE_MS, until) -> PauseCause.EAR

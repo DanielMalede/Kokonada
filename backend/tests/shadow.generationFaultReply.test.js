@@ -90,7 +90,7 @@ const MedicalProfile = require('../app/models/MedicalProfile');
 const { signToken } = require('../app/utils/jwt');
 const { recordConsent, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
 const { createSocketServer } = require('../app/sockets');
-const { _resetDebounceState, _settleLiveWrites } = require('../app/sockets/biometricHandler');
+const { _resetDebounceState } = require('../app/sockets/biometricHandler');
 const { captureException } = require('../app/config/sentry');
 const liveState = require('../app/agents/runtime/physiology/liveStateAdapter');
 
@@ -128,9 +128,6 @@ afterAll(async () => {
   process.off('unhandledRejection', recordUnhandled);
   for (const c of clients) c.close();
   await new Promise((resolve) => io.close(() => resolve()));
-  // BE-842: a reading pushed above starts a fire-and-forget live write (biometricHandler); let it finish before the database goes,
-  // or it logs "Cannot log after tests are done" ten seconds later in whatever file runs then (the same cure as sim.replay, BE-813).
-  await _settleLiveWrites();
   await mongoose.disconnect();
   await mem.stop();
 });

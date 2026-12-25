@@ -154,10 +154,7 @@ Guarantees:
   moments (H-04) wait until the server confirmed it (spec r20).
 - `account_delete` is refused (`not_allowed`) on a phone that is new (< 24 h) or signed out (spec r11, r12); JS
   also checks first.
-- On sign-out by the user and on a remote sign-out, a queued `consent_withdraw` and the erase token stay (spec r19). Once
-  nothing of the account waits and it is not the signed-in one, the worker deletes the token it used (MB-740).
-- `consent_withdraw` is sent with `purpose: 'health_biometric_processing'`; a 404 with the code `GRANT_NOT_FOUND` is done, any
-  other 404 is not (MB-741).
+- On sign-out by the user and on a remote sign-out, a queued `consent_withdraw` and the erase token stay (spec r19).
 
 **Cancel (MB-716).** The server has no way to take a deletion back (H-47 deletes at once), so `cancel` answers true only while
 the item is queued and no request of it can have reached the server. The worker claims an item and `cancel` removes it under one
@@ -180,9 +177,8 @@ store then acts for the signed-in account only (MB-432): an account deletion tha
 `id` (its `Idempotency-Key`, so the queue holds it once), after asking for a new erase token when the outbox refuses it; if
 it is still refused the screen says it is not known whether the request arrived. The deletion's mark is kept per account on
 the phone (`pebble.del.<account>.v1`) and is queued again at each start until the deletion is confirmed, so a report about
-an account that is not signed in loses nothing. An owed consent withdrawal is the store's own
-(`pebble.wd.<account>.v1`) and is sent again under its own session. One still owed when the person signs out is queued here too
-(`id` = `wd-<grantId>`), and goes with no session (MB-740).
+an account that is not signed in loses nothing. An owed consent withdrawal is never in this queue: it is the store's own
+(`pebble.wd.<account>.v1`) and is sent again under its own session.
 
 ## N-03 · `Secure` — FLAG_SECURE and recents · security F3
 
@@ -350,34 +346,6 @@ lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last
   Spotify's process ended; the note appears only when this phone is silent too. `canPlayOnDemand` is Spotify's word on Premium.
   `switchToLocalDevice` moves the playback here. App Remote names neither the playing device nor the account: "another device" is
   concluded in `src/app/soundPlace.ts`, and "another account" (MB-598) is never told.
-- `getPlayOrder` (MB-755) reads Spotify's shuffle and repeat (`PlayerState.playbackOptions`). `src/app/playOrder.ts` keeps them when a
-  set's first song is asked for, turns both off, and puts them back when the set is over, unless the person changed them meanwhile.
-  They wait in the encrypted store: if Android stopped Kokonada, or the link was gone, they come back when it is opened. With "keep the
-  set's order" off nothing is touched.
-- A pause at its limit (MB-754): the player is asked before the set is ended. Our music playing ends the pause; another music is left to
-  play; with no answer nothing is ended and it is asked again after 30 s.
 - Two at once (`src/state/v3/playNote.ts`): a song on its way, a song that did not start, Spotify closed, another device, the cause of
   the pause (call, headphones, another app, then "outside"), a lost strap. A pause of music that played on another device asks for no
   cause here. Spotify closed while the set was already paused claims nothing; "continue" then starts the set's song again.
-
-## N-13 · `Clipboard` — plain text out · MB-787
-
-Kotlin: `com.kokonadahealth.clipboard.ClipboardModule` (`KokonadaClipboard`). JS: `src/native/clipboard.ts`.
-```ts
-copyText(text: string): Promise<'copied' | 'shown' | null>;  // 'shown': Android 13 and up confirms it itself, so the app says nothing; null: not copied
-```
-- Write only: the app never reads the clipboard and never listens to it. No permission. An empty text is not written.
-- Used by the no-mail sheet: the support address, and the details (version, phone model, Android version). Neither holds an
-  identifier, so the clip is not marked sensitive; a text that could hold one must be marked, and a token or a health value is never copied.
-
-## N-14 · `Mail` — the phone's inbox · MB-804
-
-Kotlin: `com.kokonadahealth.mail.MailModule` (`KokonadaMail`). JS: `src/native/mail.ts`.
-```ts
-inboxAvailable(): Promise<boolean>;  // a mail app is on the phone
-openInbox(): Promise<boolean>;       // false: nothing opened
-```
-- Opens the mail app as its icon does (`ACTION_MAIN` with `CATEGORY_APP_EMAIL`), not a draft. Nothing is handed to it.
-- The manifest's `<queries>` holds that one intent (Android 11 and up answers "no mail app" without it). No permission, no
-  `QUERY_ALL_PACKAGES`, no `mailto` scheme.
-- Used by the e-mail code step (`EMAIL_ACCOUNTS_ENABLED`): the link is drawn only when `inboxAvailable()` is true.

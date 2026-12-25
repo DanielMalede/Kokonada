@@ -1,10 +1,10 @@
 // P9 sign-out, deletion and expiry dialogs (SH.logout, SH.del, SH.wdheldel, SH.expired). Logout and deletion erase,
 // so they are erasure dialogs (R-04): two equal buttons and "אי אפשר לשחזר". The password field of the deletion sits
 // inside the dialog; it never adds a third button.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
-import { useApp, useActions, useAppStore, useT } from '../../../app/AppContext';
+import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, PrimaryButton, QuietButton, Txt, Glyph } from '../../../app/ui/primitives';
 import { Dialog, Field } from '../../../app/ui/forms';
 import type { DeleteOutcome } from '../../../state/v3/accountSlice';
@@ -19,28 +19,24 @@ export function LogoutSheet() {
   const pendingForgets = useApp((s) => s.pendingForgets.length);
   const pendingMoments = useApp((s) => s.pendingMoments.length);
   const withdrawPending = useApp((s) => s.withdrawPending !== null);
-  const offline = useApp((s) => !s.online || s.serverDown);
   const [busy, setBusy] = useState(false);
   const unsent = pendingDeletes > 0 || pendingForgets > 0 || withdrawPending || pendingMoments > 0;
-  // L931-933: with something unsent the title is "some things have not been sent yet", and the line for moments says plainly that
-  // signing out deletes them from the phone. The line about the requests still owed is there only when one is (L933).
   const lines = [tr('logout.body')];
   if (pendingMoments > 0) lines.push(pendingMoments === 1 ? tr('logout.unsentMoments1') : tr('logout.unsentMomentsN', { n: pendingMoments }));
+  if (unsent) lines.push(tr('logout.unsent'), tr('logout.unsentSub'));
   if (withdrawPending) lines.push(tr('logout.pendingWd'));
   if (pendingDeletes > 0) lines.push(tr('logout.pendingMoment'));
   if (pendingForgets > 0) lines.push(tr('logout.pendingForget'));
-  if (pendingDeletes > 0 || pendingForgets > 0 || withdrawPending) lines.push(tr('logout.unsentSub'));
   return (
     <ErasureDialog
-      title={tr(unsent ? 'logout.unsent' : 'logout.title')} lines={lines} cannotRestore={tr('logout.cannot')}
+      title={tr('logout.title')} lines={lines} cannotRestore={tr('logout.cannot')}
       confirm={tr(unsent ? 'logout.goAnyway' : 'logout.go')} cancel={tr(unsent ? 'logout.stay' : 'common.cancel')}
       busy={busy} onBusy={() => a.showToast('saving.wait')}
       // UI-981: a sign-out that throws leaves the dialog closable again; on success the screen changes under it.
       onConfirm={() => { setBusy(true); a.signOut().catch(() => setBusy(false)); }}
       onCancel={() => a.closeSheet()}
     >
-      {/* L930: with no connection there is no file to make, so the offer is not there */}
-      {offline ? null : <GlassCta label={tr('logout.export')} icon={<Glyph name="download" sizeDp={18} testID="download-glyph" />} onPress={() => a.openSheet({ kind: 'exp' })} />}
+      <GlassCta label={tr('logout.export')} icon={<Glyph name="download" sizeDp={18} testID="download-glyph" />} onPress={() => a.openSheet({ kind: 'exp' })} />
     </ErasureDialog>
   );
 }
@@ -56,35 +52,17 @@ export function DelDialog() {
   const { session, online, serverDown, deviceLock, phase } = useApp(useShallow((s) => ({ session: s.session, online: s.online, serverDown: s.serverDown, deviceLock: s.deviceLock, phase: s.deletion.phase })));
   const [pw, setPw] = useState('');
   const [note, setNote] = useState<StrKey | null>(null);
-  const store = useAppStore();
-  // What the deletion answered after the mailed code (the store keeps it for the dialog that is back on the screen). One left from an
-  // earlier try is not this dialog's, so only a new one counts.
-  const resumed = useApp((s) => s.resumed);
-  const seen = useRef(resumed);
-  useEffect(() => {
-    if (resumed === seen.current || resumed?.action !== 'delete') return;
-    const n = DEL_NOTE[resumed.outcome as DeleteOutcome];
-    if (n) setNote(n);
-  }, [resumed]);
   useEffect(() => { void a.refreshDeviceLock(); }, [a]);
-  // A failure left from an earlier try is not this dialog's: it opens clean (review D-3; the store half is the account lane's).
-  useEffect(() => { const d = store.getState().deletion; if (d.phase === 'failed') store.setState({ deletion: { ...d, phase: 'idle' } }); }, [store]);
 
   const offline = !online || serverDown;
   const newPhone = a.isNewPhone();
   const needsPassword = !offline && deviceLock === 'none' && !newPhone && session?.kind === 'email';
   const googleNote = !offline && deviceLock === 'none' && !newPhone && session?.kind === 'google';
   const busy = phase === 'busy';
-  // L658: a refused password marks the password field itself (the thick edge and its sentence under it).
-  const pwNote = needsPassword && (note === 'del.pwWrong' || note === 'del.pwLocked' || note === 'del.pwNeeded');
 
-  // L658: offline there is a glass note (not on a new phone, which has its own strong line) and one line under it by why it may or may not
-  // go on; online, a Google account with no screen lock is told that Google's window opens. The action is dimmed when it cannot be done.
-  const noLock = deviceLock !== 'ok';
-  const remarks: { text: string; strong?: boolean }[] = [];
-  if (offline) remarks.push(newPhone ? { text: tr('del.offlineNewPhone'), strong: true } : noLock ? { text: tr('del.offlineNoLock'), strong: true } : { text: tr('del.offlineLock') });
-  if (googleNote) remarks.push({ text: tr('del.googleNote') });
-  const failedDeletion = note === 'del.failed' || (!note && phase === 'failed');
+  const lines = [tr('del.body')];
+  if (offline) lines.push(tr(newPhone ? 'del.offlineNewPhone' : 'del.offline'), tr(deviceLock === 'ok' ? 'del.offlineLock' : 'del.offlineNoLock'));
+  if (googleNote) lines.push(tr('del.googleNote'));
 
   const go = async () => {
     setNote(null);
@@ -96,20 +74,18 @@ export function DelDialog() {
 
   return (
     <ErasureDialog
-      title={tr('del.title')} lines={[tr('del.body')]} cannotRestore={tr('del.cannot')}
-      note={offline && !newPhone ? tr('del.offline') : undefined} remarks={remarks} confirmDisabled={offline && (newPhone || noLock)}
+      title={tr('del.title')} lines={lines} cannotRestore={tr('del.cannot')}
       confirm={tr('del.go')} cancel={tr('common.cancel')} busy={busy} onBusy={() => a.showToast('saving.wait')} busyLabel={tr('delpend.busy')} busyText={tr('del.busySub')}
-      failedTitle={failedDeletion ? tr('del.failed') : undefined}
-      failed={failedDeletion ? tr('del.failedSub') : note && !pwNote ? tr(note) : undefined} retryLabel={failedDeletion ? undefined : null}
+      failed={note ? tr(note === 'del.failed' ? 'del.failedSub' : note) : undefined} retryLabel={note === 'del.failed' ? undefined : null}
       onConfirm={() => { void go(); }} onCancel={() => a.closeSheet()}
     >
       {needsPassword ? (
         <View style={{ gap: space.s8 }}>
-          <Field label={tr('del.password')} value={pw} onChangeText={setPw} secure testID="del-password" error={note && pwNote ? tr(note) : null} />
-          <QuietButton underline label={tr('del.noPassword')} onPress={() => a.openEmail({ mode: 'reset' })} />
+          <Field label={tr('del.password')} value={pw} onChangeText={setPw} secure testID="del-password" />
+          <QuietButton label={tr('del.noPassword')} onPress={() => a.openEmail({ mode: 'reset' })} />
         </View>
       ) : null}
-      {offline ? null : <GlassCta label={tr('logout.export')} icon={<Glyph name="download" sizeDp={18} testID="download-glyph" />} onPress={() => a.openSheet({ kind: 'exp' })} />}
+      <GlassCta label={tr('logout.export')} icon={<Glyph name="download" sizeDp={18} testID="download-glyph" />} onPress={() => a.openSheet({ kind: 'exp' })} />
     </ErasureDialog>
   );
 }

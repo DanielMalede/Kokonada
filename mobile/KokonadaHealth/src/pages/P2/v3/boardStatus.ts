@@ -3,8 +3,6 @@
 // reading is a plain line with its age, never drawn on the pebble, and the pill says "רק מצב רוח" without consent (BRIEF ruling 3).
 import type { StrKey } from '../../../i18n/v3/t';
 import type { DayPart, Pill } from '../../../state/v3/boardHeader';
-import type { ReadingAge } from '../../../state/v3/bodyReading';
-import type { BodyState } from '../../../net/wire';
 
 type Tr = (key: StrKey, vars?: Record<string, string | number>) => string;
 
@@ -23,35 +21,6 @@ export function pillText(pill: Pill, tr: Tr, strapName: string | null): { text: 
     }
     default: return { text: tr('session.moodOnly'), dot: false };
   }
-}
-
-/** :522 when/ho: the body's title by the reading's age. Live, or an age the board does not know (a body word pushed with no
- *  reading), is "now"; minutes are "a few minutes ago", hours their number (UI-1005). */
-export function bodyTitle(tr: Tr, age: ReadingAge | null, ageN: number): string {
-  if (age === 'min') return tr('session.title.bodyAge', { when: tr('age.someMin') });
-  if (age === 'hours') return tr('session.title.bodyAge', { when: tr('age.hours', { n: ageN }) });
-  return tr('session.title.body');
-}
-
-/** :522 hs for a returning person with a body reading: the body word, then the part of the day's question. */
-export function bodyGreetAsk(tr: Tr, body: BodyState, part: DayPart): string {
-  return tr('session.hint.bodyGreet', { body: tr(`body.${body}` as StrKey), ask: tr(`greet.ask.${part}` as StrKey) });
-}
-
-export type BoardBanner = { key: StrKey; action: 'retrySave' | 'hcAgain' | 'battery' | null };
-
-/**
- * The board's banner (BNR :929, BNRB :930), online only, in the prototype's order: no room on the phone, Health Connect gone,
- * the server down; then the app's own note that Android stopped it. "Music out for everyone" (S.musicOut) has no server signal
- * yet: no closed code says the provider is down for all, so it is not drawn (UI-1108, asked of the server lane).
- */
-export function boardBanner(s: { online: boolean; saveBlocked: boolean; hcGone: boolean; serverDown: boolean; bgKilled: 'system' | 'crash' | null }): BoardBanner | null {
-  if (!s.online) return null;
-  if (s.saveBlocked) return { key: 'save.noSpace', action: 'retrySave' };
-  if (s.hcGone) return { key: 'banner.hcGone', action: 'hcAgain' };
-  if (s.serverDown) return { key: 'banner.serverDownSession', action: null };
-  if (s.bgKilled) return { key: `banner.cut.${s.bgKilled}` as StrKey, action: s.bgKilled === 'system' ? 'battery' : null };
-  return null;
 }
 
 /** DP (:924): the greeting's title and its question for the part of the day. */

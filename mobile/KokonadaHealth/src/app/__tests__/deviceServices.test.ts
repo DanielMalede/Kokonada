@@ -9,7 +9,7 @@ import { configureHealthReadGate, hcReadKey, healthReadAllowed, subscribeHealthR
 type Res<T> = { ok: true; data: T } | { ok: false; error: string; code?: string };
 
 function env(over: Partial<DeviceDeps> = {}) {
-  const server = { spotifyConnected: false, tokenFails: false, disconnectFails: false, noAnswer: false, statusFails: false, calls: [] as string[] };
+  const server = { spotifyConnected: false, tokenFails: false, disconnectFails: false, statusFails: false, calls: [] as string[] };
   const urls: Array<(u: string) => void> = [];
   const kv = new Map<string, string>();
   const opened: string[] = [];
@@ -28,8 +28,7 @@ function env(over: Partial<DeviceDeps> = {}) {
       },
       delete: async <T,>(p: string): Promise<Res<T>> => {
         server.calls.push(`DELETE ${p}`);
-        if (server.noAnswer) return { ok: false, error: 'network error' };
-        if (server.disconnectFails) return { ok: false, status: 500, error: 'down' };
+        if (server.disconnectFails) return { ok: false, error: 'down' };
         server.spotifyConnected = false;
         return { ok: true, data: { message: 'ok' } as unknown as T };
       },
@@ -176,14 +175,6 @@ describe('device services — Spotify', () => {
     expect((await e.d.spotify.status()).recentlyDisconnected).toBe(false);
   });
 
-  it('a disconnect nothing answered is "queued": the server half still waits (MB-807)', async () => {
-    const e = env();
-    e.server.spotifyConnected = true;
-    e.server.noAnswer = true;
-    expect(await e.d.spotify.disconnect()).toBe('queued');
-    expect((await e.d.spotify.status()).status).toBe('connected');
-  });
-
   it('a disconnect the server refused is "failed" and nothing is remembered', async () => {
     const e = env();
     e.server.spotifyConnected = true;
@@ -218,32 +209,6 @@ describe('device services — Spotify', () => {
     const e = env({ spotifyInstalled: async () => { throw new Error('module gone'); } });
     await e.d.spotify.open();
     expect(e.opened).toEqual([]);
-  });
-
-  // L2 G1 (UI-1036): the door at the end of a list of Spotify's items opens something: Spotify itself (its address) or the session's playlist.
-  it('the door: Spotify installed (or not known) opens a link, Spotify missing the Play listing', async () => {
-    const home = 'https://open.spotify.com';
-    const on = env({ spotifyInstalled: async () => true });
-    await on.d.spotify.open(home);
-    expect(on.opened).toEqual([home]);
-    const unknown = env();
-    await unknown.d.spotify.open(home);
-    expect(unknown.opened).toEqual([home]);
-    const off = env({ spotifyInstalled: async () => false });
-    await off.d.spotify.open(home);
-    expect(off.opened).toEqual(['https://play.google.com/store/apps/details?id=com.spotify.music']);
-  });
-  it('the door with a playlist of the session opens that playlist, installed or not', async () => {
-    for (const installed of [true, false]) {
-      const e = env({ spotifyInstalled: async () => installed });
-      await e.d.spotify.open('spotify:playlist:kokonadaSession');
-      expect(e.opened).toEqual(['spotify:playlist:kokonadaSession']);
-    }
-  });
-  it('a throwing install check never sends the door to the Play listing on a guess', async () => {
-    const e = env({ spotifyInstalled: async () => { throw new Error('module gone'); } });
-    await e.d.spotify.open('https://open.spotify.com');
-    expect(e.opened).toEqual(['https://open.spotify.com']);
   });
 
   it('B1: installed() is App Remote\'s answer, and null when it cannot tell', async () => {

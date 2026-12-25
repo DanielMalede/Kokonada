@@ -8,10 +8,10 @@ import type { KokonadaUser } from './auth/auth';
 import { playbackSocket, player, orchestrator, kokoSocket } from './experience/playback/playbackServices';
 import { connectPlayerIfLinked } from './experience/player/playerBootGate';
 import type { IntegrationsStatus } from './experience/profile/profileController';
-import { healthLane, countPairedStrap, createInterimPushDemand, latestHealthConnectHr, currentGrantId, onConsentWithdrawn, onWearableLinked, strapReady } from './health/healthLaneServices';
+import { healthLane, countPairedStrap, createInterimPushDemand, latestHealthConnectHr, onConsentWithdrawn, onWearableLinked, strapReady } from './health/healthLaneServices';
 import { configureHealthReadGate } from './health/healthReadGate';
 import { bindLiveHrSwitchKV, liveHrLinkKey, liveHrSwitch } from './health/liveHrSwitch';
-import { forgetImport, holdImport, importState, openImport, subscribeImport, syncMedicalProfile } from './health/healthSync';
+import { syncMedicalProfile } from './health/healthSync';
 import { store, warmStore } from './state/store';
 import { resetEmotion } from './state/cold/emotionSlice';
 import { ColdPersistence } from './state/cold/coldPersistence';
@@ -571,18 +571,7 @@ export const v3Health = createV3Health({
   },
   link: () => onWearableLinked(),
   withdrawn: () => onConsentWithdrawn(),
-  sync: () => syncMedicalProfile({
-    kv: syncKv(secureStore),
-    grant: () => { const uid = getCurrentUserId(); return uid ? currentGrantId(uid) : null; },
-  }),
-  history: {
-    account: () => getCurrentUserId() ?? authSession.getSessionUid(),
-    open: (uid) => openImport(syncKv(secureStore), uid),
-    forget: (uid, withdrawn) => forgetImport(syncKv(secureStore), uid, withdrawn),
-    state: () => importState(),
-    subscribe: (cb) => subscribeImport(cb),
-    hold: (on) => holdImport(on),
-  },
+  sync: () => syncMedicalProfile({ kv: syncKv(secureStore) }),
   strapReady,
   feedIsStrap: () => warmStore.getState().biometricSource === 'ble',
   latestHc: latestHealthConnectHr,

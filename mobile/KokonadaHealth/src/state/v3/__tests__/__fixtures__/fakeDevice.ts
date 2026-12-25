@@ -20,10 +20,6 @@ export class FakeDevice implements DeviceServices {
   };
   /** Spotify's status could not be read (the real layer throws). */
   statusFails = false;
-  /** The status was refused for load, with the wait the server asked for (the real layer throws it). */
-  statusWait: number | null = null;
-  /** The calls about the link that left the phone, in their order. */
-  spCalls: Array<'status' | 'connect' | 'disconnect'> = [];
   spConnects = 0;
   spCancelled = 0;
   /** A connect that never answers until `answerSpotify` is called. */
@@ -58,14 +54,11 @@ export class FakeDevice implements DeviceServices {
 
   readonly spotify: DeviceServices['spotify'] = {
     status: async () => {
-      this.spCalls.push('status');
-      if (this.statusWait !== null) throw Object.assign(new Error('status unavailable'), { status: 429, retryAfterSec: this.statusWait });
       if (this.statusFails) throw new Error('status unavailable');
       return { status: this.sp.status, recentlyDisconnected: this.sp.recentlyDisconnected };
     },
     connect: async () => {
       this.spConnects += 1;
-      this.spCalls.push('connect');
       if (!this.online) return 'offline';
       const r = this.holdSpotify ? await new Promise<SpotifyConnectResult>((res) => { this.heldAnswer = res; }) : this.sp.next;
       if (r === 'connected') { this.sp.status = 'connected'; this.sp.recentlyDisconnected = false; }
@@ -73,18 +66,11 @@ export class FakeDevice implements DeviceServices {
     },
     cancel: () => { this.spCancelled += 1; },
     disconnect: async () => {
-      this.spCalls.push('disconnect');
       const r = this.online ? this.sp.disconnectResult : 'queued';
-      // 'queued' is no answer: the server still holds the link.
-      if (r === 'done') { this.sp.status = 'not_connected'; this.sp.recentlyDisconnected = true; }
+      if (r !== 'failed') { this.sp.status = 'not_connected'; this.sp.recentlyDisconnected = true; }
       return r;
     },
-    // As the real layer: no item and Spotify installed opens nothing; the door's address (Spotify itself) is the Play listing only when
-    // Spotify is known not to be there, else a link to open.spotify.com (L2 G1, UI-1036).
-    open: async (uri) => {
-      if (uri === undefined && this.sp.installed !== false) return;
-      this.sp.opened.push(uri === 'https://open.spotify.com' && this.sp.installed === false ? 'app' : uri ?? 'app');
-    },
+    open: async (uri) => { if (uri === undefined && this.sp.installed !== false) return; this.sp.opened.push(uri ?? 'app'); },
     installed: async () => this.sp.installed,
   };
 

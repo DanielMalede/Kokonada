@@ -4,7 +4,7 @@
 import React from 'react';
 import { Dimensions, StyleSheet } from 'react-native';
 import { UiProvider } from '../../../../app/ui/primitives';
-import { act, render, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { render, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { SurfaceFrameContext, type SurfaceFrame } from '../../../../design/pg/surface/surfaceFrame';
 import { SystemInsetsContext, type SystemInsets } from '../../../../design/v2/insets/systemInsets';
 import { CrashScreen } from '../CrashScreen';
@@ -66,23 +66,21 @@ describe('the plain screens clear the navigation bar', () => {
     }
   });
 
-  it('the crash screen measures its own view: taller than the window by the bar, it clears the bar', async () => {
-    const r = await render(<CrashScreen theme="night" lang="he" code="K-7F3A" onReopen={noop} />);
-    await act(() => r.root.findAll((n) => n.props.testID === 'crash')[0].props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: win().width, height: H() } } }));
+  it('the crash screen in a surface clears the bar too', async () => {
+    const r = await render(inSurface(<CrashScreen theme="night" lang="he" code="K-7F3A" onReopen={noop} />));
     expect(block(r.root, 'crash-block')).toMatchObject({ top: blockTop(H()), bottom: PLAIN.bottom + NAV });
-  });
-
-  it('a measurement that is nonsense (0, the window itself) leaves the window and the prototype\'s margin', async () => {
-    const r = await render(<CrashScreen theme="night" lang="he" code="K-7F3A" onReopen={noop} />);
-    for (const height of [0, win().height]) {
-      await act(() => r.root.findAll((n) => n.props.testID === 'crash')[0].props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: win().width, height } } }));
-      expect(block(r.root, 'crash-block')).toMatchObject({ top: blockTop(win().height), bottom: PLAIN.bottom });
-    }
   });
 
   it('the crash screen with nothing above it at all (no UiProvider, no surface, no insets) still draws, with its buttons', async () => {
     const r = await render(<CrashScreen theme="night" lang="he" code="K-7F3A" onReopen={noop} />);
     expect(block(r.root, 'crash-block')).toMatchObject({ top: blockTop(win().height), bottom: PLAIN.bottom });
     expect(r.root.findAll((n) => n.props.testID === 'crash-reopen').length).toBeGreaterThan(0);
+  });
+
+  it('a surface without the inset provider: the margin is the prototype\'s alone, and it still draws', async () => {
+    const r = await render(
+      <SurfaceFrameContext.Provider value={surface(H())}><CrashScreen theme="night" lang="he" code="K-7F3A" onReopen={noop} /></SurfaceFrameContext.Provider>,
+    );
+    expect(block(r.root, 'crash-block')).toMatchObject({ top: blockTop(H()), bottom: PLAIN.bottom });
   });
 });

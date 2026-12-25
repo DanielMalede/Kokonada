@@ -148,7 +148,7 @@ it('SET_ALREADY_PLAYING when the music starts: the mark of the set that really p
   const srv = new FakeServer();
   const local = new FakeLocal();
   const h = await accountHarness({ srv, local, signedIn: true });
-  srv.sets.set('other', { status: 'pending', from: 'next', plan: {} as never, reqId: 1, momentId: 'mo', cum: 0, trackIndex: 0, shown: [], answered: new Map(), pendingOffer: null, pendingD: null, unapplied: new Set(), taps: [] });
+  srv.sets.set('other', { status: 'pending', from: 'next', plan: {} as never, reqId: 1, momentId: 'mo', cum: 0, trackIndex: 0, shown: [], answered: new Map(), pendingOffer: null, taps: [] });
   local.setItem(setKey('u1'), 'other');
   h.s().tapPlate({ x: 0.2, y: 0.3 });
   const build = h.s().makeSet();

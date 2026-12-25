@@ -32,7 +32,7 @@ Lifetime: until the user deletes it, or the account is deleted. **No TTL.** (ADR
 | `_id` | ObjectId | `momentId`; for `kind:'set'` it equals the `setId` issued by `set_start` | |
 | `userId` | ObjectId | required | |
 | `kind` | String | closed: `set` \| `note` | T4 |
-| `clientId` | String | UUID v4 from the phone; idempotency key for `POST /api/moments` (H-04) and the key of `DELETE /api/moments/by-client/:clientId` (H-61, BE-828), looked up for the signed-in account only; unique per user | T4 |
+| `clientId` | String | UUID v4 from the phone; idempotency key for `POST /api/moments` (H-04); unique per user | T4 |
 | `createdAt` | Date | set: the server time of `set_playing` (S-03); note: the phone's `clientAt`, clamped to ±24 h of server time | |
 | `endedAt` | Date \| null | written by `set_end` (S-07: its `at` when the server takes it, else the server time) or a server-side end | |
 | `status` | String | closed: `playing` \| `ended` | |
@@ -194,8 +194,7 @@ withdrawal reaches every instance (closes the BE-260 class).
 | Key | Owner | Value | TTL |
 |---|---|---|---|
 | `set:pending:<userId>:<setId>` | track 3 | `{ userId, reqId, plan: PlanSnapshot, tracks, ready? }` between `set_start` and `set_playing` (`ready`: the rest of the built `playlist_ready`, for a repeat of the `set_start`, BE-807; never aims a reading had a part in) | P-29 (15 min) |
-| `set:live:<userId>:<setId>` | track 3 | `{ userId, status, trackIndex, lineShift, pendingShifts[], hrOfferIds[], playback, boundaryAt, order[], rev, heard[], hasContext }` (`order`: the set's songs as indexes into its pool; `rev`: S-20; `heard`: the indexes that played, in order; `hasContext`: the build attached a playlist; BE-417. `hrOfferIds`: the heart-rate changes already applied, so none applies twice; a withdrawal erases them with the shifts, BE-806) | `setLenMin + 2 h` |
-| `set:pending:<userId>:<setId>:pool`, then `set:live:<userId>:<setId>:pool` | track 3 | BE-417: the songs a press can choose from, the built ones and a reserve on both sides, softer and livelier: `{ tracks: [{ id, uri, title, artist, art, canonicalKey, genres, isDiscovery, affinity, features?, level? }], … }`. `level` is our own label of the search that brought the song. No receipt, embedding, heart value or word derived from one. Never in Mongo, a log or an LLM prompt. Deleted with its set: at every end, a provider disconnect, an account erasure, and when a newer `set_start` replaces a pending set | P-29, then `setLenMin + 2 h` |
+| `set:live:<userId>:<setId>` | track 3 | `{ userId, status, trackIndex, lineShift, pendingShifts[], hrOfferIds[], playback, boundaryAt }` (`hrOfferIds`: the heart-rate changes already applied, so none applies twice; a withdrawal erases them with the shifts, BE-806) | `setLenMin + 2 h` |
 | `offer:set:<userId>:<setId>` | track 4 | `{ pending: { offerId, kind, dir, isLast, issuedAtTrack } \| null, shownCount, declinedDirs, lastShownAtTrack, answers: { <offerId>: { accept, appliesFrom, owed?, moved? } } }` (`owed`: an accepted change not yet applied, RA-305) | `setLenMin + 2 h` |
 | `idem:<userId>:<event>:<key>` | each writer | the first response, replayed | 24 h |
 | channel `kokonada:consent` | track 4 | pub/sub: `{ userId, grantId, at }` on withdrawal | — |
@@ -249,7 +248,6 @@ withdrawal reaches every instance (closes the BE-260 class).
 | `firstSeenAt`, `activeSince` | Date | | |
 | `knownAt` | Date | `activeSince + NEW_PHONE_KNOWN_AFTER_H` (P-27, 24 h) | |
 | `revokedAt` | Date \| null | | |
-| `signedOutAt` | Date \| null | a plain sign-out on this phone (H-53); cleared by the next sign-in on it. While set, its erase token only withdraws | |
 | `eraseJti` | String \| null | the current erase token of this device (H-45) | |
 | `purgeAt` | Date \| null | `revokedAt + 30 days` | T5 |
 

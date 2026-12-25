@@ -1,17 +1,11 @@
-// P9 sheets: our own question before Android's (N-08, prototype ntfask L1045), the illustration of Android's notification
-// dialog (SYS L1043, the shared system sheet; drawn only where the native layer is absent) and the explanation of offers with
-// the screen off (DEC-210, bgintro L1047). Design round 3: the sheets' words are 14 on 1.55, the two answers are the equal
-// pair on the sheet's action bar (a grid of 1fr 1fr), and Android's window is Android's, not a card of ours.
+// P9 sheets: our own question before Android's (N-08), the illustration of Android's notification dialog (drawn only
+// where the native layer is absent) and the explanation of offers with the screen off (DEC-210).
 import React from 'react';
+import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { EqualPair, Sheet, SystemSheet, Txt } from '../../../app/ui/primitives';
+import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
+import { radius, rgba, spacing, stroke } from '../../../app/theme/pebble';
 import { useOnce } from './useOnce';
-
-/** The prototype's sheet text: 14 on 1.55 at text.2 (L1045, L1047). */
-const BODY_LINE = 1.55;
-function SheetBody({ children }: { children: React.ReactNode }) {
-  return <Txt v="label" tone={2} line={BODY_LINE}>{children}</Txt>;
-}
 
 export function NtfAskSheet() {
   const tr = useT();
@@ -21,30 +15,31 @@ export function NtfAskSheet() {
   // the second could tell "denied" over the first.
   const once = useOnce();
   return (
-    <Sheet onClose={() => a.ntfNo()} testID="ntfask-sheet"
-      actions={(
-        <EqualPair busy={once.busy} buttons={[
-          { testID: 'ntfask-no', label: tr('ntfask.notNow'), onPress: () => a.ntfNo() },
-          { testID: 'ntfask-go', label: tr('common.continue'), busy: once.busy, onPress: () => { void once.run(() => a.ntfGo()); } },
-        ]} />
-      )}>
+    <Sheet onClose={() => a.ntfNo()} testID="ntfask-sheet">
       <Txt v="voiceS">{tr('ntfask.title')}</Txt>
-      <SheetBody>{tr(after === 'bg' ? 'ntfask.bg' : 'ntfask.body')}</SheetBody>
+      <Txt v="body" tone={2}>{tr(after === 'bg' ? 'ntfask.bg' : 'ntfask.body')}</Txt>
+      <PrimaryButton label={tr('common.continue')} busy={once.busy} onPress={() => { void once.run(() => a.ntfGo()); }} />
+      <QuietButton label={tr('ntfask.notNow')} onPress={() => a.ntfNo()} />
     </Sheet>
   );
 }
 
-/** Android's own permission window, as the prototype draws it (SYS): the shared system sheet, "לאפשר" filled and first. */
 export function NtfSysSheet() {
   const tr = useT();
   const a = useActions();
+  const { c } = useUi();
   const once = useOnce();
   return (
-    <SystemSheet testID="ntfsys-sheet" note={tr('ntfsys.note')} title={tr('ntfsys.title')} onClose={() => a.ntfNo()}
-      actions={[
-        { label: tr('ntfsys.allow'), filled: true, testID: 'sys-allow', disabled: once.busy, onPress: () => { void once.run(() => a.ntfAnswer('allow')); } },
-        { label: tr('ntfsys.deny'), testID: 'sys-deny', disabled: once.busy, onPress: () => { void once.run(() => a.ntfAnswer('deny')); } },
-      ]} />
+    <Sheet onClose={() => a.ntfNo()} testID="ntfsys-sheet">
+      <Txt v="caption" tone={3}>{tr('ntfsys.note')}</Txt>
+      <View style={{ gap: spacing.sheet.gap, padding: spacing.dialog.gap, borderRadius: radius.note, borderWidth: stroke.hairline, borderColor: rgba(c.hairline) }}>
+        <Txt v="voiceS">{tr('ntfsys.title')}</Txt>
+        <View style={{ flexDirection: 'row', gap: spacing.dialog.gap }}>
+          <GlassButton label={tr('ntfsys.deny')} disabled={once.busy} onPress={() => { void once.run(() => a.ntfAnswer('deny')); }} style={{ flex: 1 }} />
+          <GlassButton label={tr('ntfsys.allow')} disabled={once.busy} onPress={() => { void once.run(() => a.ntfAnswer('allow')); }} style={{ flex: 1 }} />
+        </View>
+      </View>
+    </Sheet>
   );
 }
 
@@ -52,19 +47,13 @@ export function BgIntroSheet() {
   const tr = useT();
   const a = useActions();
   return (
-    <Sheet onClose={() => { void a.bgNo(); }} testID="bgintro-sheet"
-      actions={(
-        <>
-          <EqualPair buttons={[
-            { testID: 'bgintro-no', label: tr('bgi.no'), small: true, onPress: () => { void a.bgNo(); } },
-            { testID: 'bgintro-yes', label: tr('bgi.yes'), small: true, onPress: () => { void a.bgYes(); } },
-          ]} />
-          <Txt v="caption" tone={3}>{tr('bgi.change')}</Txt>
-        </>
-      )}>
+    <Sheet onClose={() => { void a.bgNo(); }} testID="bgintro-sheet">
       <Txt v="voiceS">{tr('bgi.title')}</Txt>
-      <SheetBody>{tr('bgi.body1')}</SheetBody>
-      <SheetBody>{tr('bgi.body2')}</SheetBody>
+      <Txt v="body" tone={2}>{tr('bgi.body1')}</Txt>
+      <Txt v="body" tone={2}>{tr('bgi.body2')}</Txt>
+      <Txt v="caption" tone={2}>{tr('bgi.change')}</Txt>
+      <PrimaryButton label={tr('bgi.yes')} onPress={() => { void a.bgYes(); }} />
+      <GlassButton label={tr('bgi.no')} onPress={() => { void a.bgNo(); }} />
     </Sheet>
   );
 }

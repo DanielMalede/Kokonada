@@ -19,7 +19,7 @@ import { STRINGS } from '../../i18n/v3/strings';
 import { useKeyboardLift } from '../../design/pg/components/keyboard';
 import { navLift } from '../../design/pg/components/metrics';
 import type { GlyphName } from '../../design/pg/components/PGGlyph';
-import { LayerExitProvider, RisingSheet, Scrim, useLeaving, type Standing } from '../../design/pg/components/layers';
+import { LayerExitProvider, RisingSheet, Scrim, useLeaving } from '../../design/pg/components/layers';
 import { SystemSheetBody, type SystemAction } from '../../design/pg/components/SystemSheet';
 import { BannerContext, useOverTabBar } from './surfaceScreen';
 import { EnterView } from '../../design/pg/motion/Enter';
@@ -76,18 +76,13 @@ const MEDIUM = 500;
 /** The v3 text: a thin adapter over track 1's PGText (its type steps, its theme text colours, its night text shadow and its
  *  direction), aligned to the logical start. `bold` is the 600 face and `medium` the 500 one: files of their own, never a weight
  *  put on the regular face, which Android can only thicken by itself. The voice has one weight. */
-export function Txt({ v = 'body', tone = 1, bold, medium, caps, line, style, children, testID, live, role, alert, silent }: {
-  v?: TxtVariant; /** Capitals, 600 and spaced: PLAY ON SPOTIFY is `v="caption" caps`. */ caps?: boolean; tone?: 1 | 2 | 3; bold?: boolean; medium?: boolean; style?: StyleProp<TextStyle>; children: React.ReactNode; testID?: string; /** `true` is polite; `'assertive'` interrupts (a failure). */ live?: boolean | 'assertive';
-  /** What it is to a screen reader. The voice is for titles, so it is a heading unless it is `live` (a line that speaks by itself) or says `text`. */ role?: 'header' | 'text';
-  /** A failure's words read as an alert. */ alert?: boolean; /** Already named by its control: TalkBack skips it. */ silent?: boolean;
+export function Txt({ v = 'body', tone = 1, bold, medium, caps, line, style, children, testID, live }: {
+  v?: TxtVariant; /** Capitals, 600 and spaced: PLAY ON SPOTIFY is `v="caption" caps`. */ caps?: boolean; tone?: 1 | 2 | 3; bold?: boolean; medium?: boolean; style?: StyleProp<TextStyle>; children: React.ReactNode; testID?: string; live?: boolean;
   /** The line height in font sizes where the prototype leaves the step's own: 1.25 a long serif title, 1.5 and 1.55 a paragraph. */ line?: number;
 }) {
-  const voice = v.startsWith('voice');
-  const heading = role ? role === 'header' : voice && !live;
-  const weight = voice ? undefined : bold ? PEBBLE.typography.extra.weight600 : medium ? MEDIUM : undefined;
+  const weight = v.startsWith('voice') ? undefined : bold ? PEBBLE.typography.extra.weight600 : medium ? MEDIUM : undefined;
   return (
-    <PGText step={STEP[v]} tone={tone} weight={weight} caps={caps} testID={testID} accessibilityLiveRegion={live === 'assertive' ? 'assertive' : live ? 'polite' : undefined}
-      accessibilityRole={alert ? 'alert' : heading ? 'header' : undefined} importantForAccessibility={silent ? 'no' : undefined}
+    <PGText step={STEP[v]} tone={tone} weight={weight} caps={caps} testID={testID} accessibilityLiveRegion={live ? 'polite' : undefined}
       style={[START, v === 'notice' ? NOTICE_STYLE : null, line ? { lineHeight: Math.round(sizeSp(STEP[v], 1) * line * 10) / 10 } : null, style]}>
       {children}
     </PGText>
@@ -109,19 +104,18 @@ export function QuietButton({ label, onPress, disabled, testID, accessibilityLab
 }
 
 /**
- * A glass button. `size` says which of the prototype's four it is: `pill` (.pill.gs, 40 high, 14/500), `cta` (.cta.gs, 50 high,
- * 16/500, the action of a sheet, a dialog or a screen), `small` (the same inside a card, 48 high, 14/500) or `chip` (.chip, 48 high, a choice). Without it: a button told whether it
+ * A glass button. `size` says which of the prototype's three it is: `pill` (.pill.gs, 40 high, 14/500), `cta` (.cta.gs, 50 high,
+ * 16/500, the action of a sheet, a dialog or a screen) or `chip` (.chip, 48 high, a choice). Without it: a button told whether it
  * is `selected` is a chip (rule R-03: the ring and the translucent fill), one that shares a row by `flex` is a cta, any other a pill.
  */
-export function GlassButton({ label, onPress, disabled, selected, testID, accessibilityLabel, style, size, icon, tone, multi, caps, second, compact }: {
-  /** A cta with the pill's 14 px words (the sign-in screen's e-mail pair). */ compact?: boolean;
+export function GlassButton({ label, onPress, disabled, selected, testID, accessibilityLabel, style, size, icon, tone, multi, caps, second }: {
   label: string; onPress: () => void; disabled?: boolean; selected?: boolean; testID?: string; accessibilityLabel?: string; style?: ViewStyle;
-  size?: 'pill' | 'cta' | 'small' | 'chip'; icon?: GlyphName; tone?: 1 | 2; /** Capitals at 12/600: OPEN SPOTIFY. */ caps?: boolean; /** A quieter part after a cta's label. */ second?: string; /** A chip of a group where several can be chosen: a check on the chosen ones. */ multi?: boolean;
+  size?: 'pill' | 'cta' | 'chip'; icon?: GlyphName; tone?: 1 | 2; /** Capitals at 12/600: OPEN SPOTIFY. */ caps?: boolean; /** A quieter part after a cta's label. */ second?: string; /** A chip of a group where several can be chosen: a check on the chosen ones. */ multi?: boolean;
 }) {
   const kind = size ?? (selected !== undefined ? 'chip' : style?.flex !== undefined ? 'cta' : 'pill');
   const id = testID ?? 'glass';
   if (kind === 'chip') return <Chip testID={id} label={label} onPress={onPress} disabled={disabled} selected={!!selected} multi={multi} accessibilityLabel={accessibilityLabel} style={style} />;
-  return <SecondaryButton testID={id} label={label} onPress={onPress} disabled={disabled} size={kind} icon={icon} tone={tone} caps={caps} second={second} compact={compact} accessibilityLabel={accessibilityLabel} style={style} />;
+  return <SecondaryButton testID={id} label={label} onPress={onPress} disabled={disabled} size={kind} icon={icon} tone={tone} caps={caps} second={second} accessibilityLabel={accessibilityLabel} style={style} />;
 }
 
 /** A regulated disclosure (components.disclosureNotice): its own line, never clipped nor hidden. */
@@ -130,7 +124,7 @@ export function Notice({ text, testID }: { text: string; testID?: string }) {
 }
 
 /** The app's test ids of the dialog's parts: its two buttons share one, since nothing may tell them apart (R-04). */
-const ERASURE_IDS = { scrim: 'scrim', title: 'dialog-title', cannotRestore: 'cannot-restore', note: 'erasure-note', cancel: 'erasure-action', confirm: 'erasure-action' };
+const ERASURE_IDS = { scrim: 'scrim', title: 'dialog-title', cannotRestore: 'cannot-restore', cancel: 'erasure-action', confirm: 'erasure-action' };
 const DELETE_WORD: Record<Lang, string> = { he: 'למחוק', en: 'Delete' };
 
 /**
@@ -138,16 +132,12 @@ const DELETE_WORD: Record<Lang, string> = { he: 'למחוק', en: 'Delete' };
  * buttons and the line "אי אפשר לשחזר" in bold. While busy the action says so in its place: "מוחקים…" for a deletion, its own words
  * with an ellipsis for any other (a sign-out deletes nothing it could say so of); after a failure it offers another try.
  */
-export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, onConfirm, onCancel, busy, onBusy, busyLabel, busyText, failed, failedTitle, retryLabel, note, remarks, confirmDisabled, children }: {
+export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, onConfirm, onCancel, busy, onBusy, busyLabel, busyText, failed, retryLabel, children }: {
   title: string; lines: string[]; cannotRestore: string; confirm: string; cancel: string;
   onConfirm: () => void; onCancel: () => void; /** The action's words while it runs, where they are its own. */ busyLabel?: string;
   /** A sentence for a long wait: with it, the dialog itself becomes the wait (busyLabel its title), as deleting the account does (:658). */
   busyText?: string;
-  failed?: string;
-  /** With `failed`: the failure is a dialog of its own under this title, with close and another try (the account, :658). */ failedTitle?: string;
-  /** Offline: a glass note under the list, and lines under it (`strong` 14 in the full ink, else 12). */ note?: string; remarks?: readonly { text: string; strong?: boolean }[];
-  /** It cannot be done now: the action is dimmed and takes no press. */ confirmDisabled?: boolean;
-  /** The action's words after a failure. Null keeps `confirm`: a wrong password, which the same try would not mend. */ retryLabel?: string | null;
+  failed?: string; /** The action's words after a failure. Null keeps `confirm`: a wrong password, which the same try would not mend. */ retryLabel?: string | null;
   /** Extra content between the "cannot be restored" line and the buttons (a password field), never a third button. */
   children?: React.ReactNode;
   /** One that can be busy says what Android's back does then: `() => a.showToast('saving.wait')` (:986). */
@@ -161,7 +151,6 @@ export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, on
       cancelLabel={cancel} confirmLabel={confirm} busyLabel={running} waitText={busyText}
       retryLabel={retryLabel === null ? confirm : retryLabel ?? STRINGS['common.tryAgain'][lang]}
       status={busy ? 'busy' : failed ? 'failed' : 'idle'} failedText={failed}
-      failedTitle={failedTitle} closeLabel={STRINGS['common.close'][lang]} note={note} remarks={remarks} confirmDisabled={confirmDisabled}
       onCancel={onCancel} onConfirm={onConfirm} onBusy={onBusy}
     >
       {children}
@@ -183,7 +172,7 @@ export function Sheet({ onClose, children, testID, actions, title, closeLabel, b
   /** A head of the screen's own (a shield, a title, a lead): fixed like the title's, only the body scrolls. Wins over `title`. */
   head?: React.ReactNode;
 }) {
-  const where = useRef<Standing>({ y: 0, scroll: 0 });
+  const where = useRef<{ y: number; scroll: number; height?: number }>({ y: 0, scroll: 0 });
   const close = () => { if (!busy) onClose?.(); };
   const head = ownHead ?? (title ? <SheetHead title={title} onClose={closeLabel ? close : undefined} closeLabel={closeLabel} /> : null);
   useLeaving(() => ({ ...where.current, frame: { children, head, actions, tall } }));
@@ -191,7 +180,7 @@ export function Sheet({ onClose, children, testID, actions, title, closeLabel, b
   return (
     <View style={StyleSheet.absoluteFill} testID={testID} accessibilityViewIsModal>
       <Scrim testID="scrim" onPress={close} />
-      <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
+      <RisingSheet tall={tall} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
     </View>
   );
 }
@@ -199,7 +188,7 @@ export function Sheet({ onClose, children, testID, actions, title, closeLabel, b
 /** The drawing of one of Android's own sheets (SYS): the sheet's rise and fall over a plain ground in the system's face. A tap on
  *  the scrim does nothing without `onClose`; the prototype's Health Connect one is answered only by its buttons. */
 export function SystemSheet({ note, title, actions, children, onClose, testID }: { note: string; title: string; actions: readonly SystemAction[]; children?: React.ReactNode; onClose?: () => void; testID?: string }) {
-  const where = useRef<Standing>({ y: 0, scroll: 0 });
+  const where = useRef<{ y: number; scroll: number; height?: number }>({ y: 0, scroll: 0 });
   const body = <SystemSheetBody note={note} title={title} actions={actions}>{children}</SystemSheetBody>;
   useLeaving(() => ({ ...where.current, frame: { children: body, system: true } }));
   useBackToClose(true, () => onClose?.(), !onClose);

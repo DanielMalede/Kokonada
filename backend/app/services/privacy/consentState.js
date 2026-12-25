@@ -31,18 +31,12 @@ const HEALTH_CONSENT_PURPOSE = 'health_biometric_processing';
 // The status a latest row stands for. staleVersion means the user IS granted but at an older
 // contract version — the client should re-prompt, and the server treats it as not-current
 // (distinct from a first-time "no record" case).
-// BE-863 (H-24, MB-799): `record` is the status of the latest row whatever its version, 'none' with no row: the one thing
-// `granted: false` cannot say (never gave consent, or withdrew). It is a label of the row already on file: no date, no
-// version of the row, no id, nothing stored. Every gate reads `granted` and `staleVersion` only (isCurrentGrant), so the
-// field moves none. A withdrawal whose erasure is still owed is 'withdrawn': the row is written before the erasure runs.
-const RECORDS = Object.freeze(['granted', 'withdrawn']);
 function statusOf(latest) {
   const granted = !!latest && latest.status === 'granted';
   return {
     granted,
     currentVersion: CURRENT_CONSENT_VERSION,
     staleVersion: granted && latest.consentVersion < CURRENT_CONSENT_VERSION,
-    record: latest && RECORDS.includes(latest.status) ? latest.status : 'none',
   };
 }
 

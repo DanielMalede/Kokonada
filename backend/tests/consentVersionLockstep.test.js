@@ -56,15 +56,15 @@ describe('a grant held at version 1 after the bump', () => {
   it('reads as granted but stale: the wording was updated, and the grant is not current', async () => {
     ConsentRecord.latestFor.mockResolvedValue(grantedAt(1));
     const status = await getConsentStatus('u1', HEALTH_CONSENT_PURPOSE);
-    expect(status).toEqual({ granted: true, currentVersion: 2, staleVersion: true, record: 'granted' });
+    expect(status).toEqual({ granted: true, currentVersion: 2, staleVersion: true });
     expect(isCurrentGrant(status)).toBe(false);
-    expect(await getConsentStatusWithGrant('u1', HEALTH_CONSENT_PURPOSE)).toEqual({ granted: true, currentVersion: 2, staleVersion: true, record: 'granted', grantId: null });
+    expect(await getConsentStatusWithGrant('u1', HEALTH_CONSENT_PURPOSE)).toEqual({ granted: true, currentVersion: 2, staleVersion: true, grantId: null });
   });
 
   it('a grant at version 2 is current and names its id', async () => {
     ConsentRecord.latestFor.mockResolvedValue(grantedAt(2));
     const status = await getConsentStatusWithGrant('u1', HEALTH_CONSENT_PURPOSE);
-    expect(status).toEqual({ granted: true, currentVersion: 2, staleVersion: false, record: 'granted', grantId: 'g-1' });
+    expect(status).toEqual({ granted: true, currentVersion: 2, staleVersion: false, grantId: 'g-1' });
   });
 
   it('the old app (clientVersion 1) is refused with the current version and nothing is recorded', async () => {

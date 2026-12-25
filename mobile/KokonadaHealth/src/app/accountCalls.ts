@@ -24,7 +24,7 @@ export type AccountCallsDeps = {
   keepExport?(data: unknown): Promise<{ handle: string; sizeLabel: string }>;
 };
 
-type Calls = Pick<AccountPort, 'stepUpCode' | 'stepUpVerify' | 'deleteAccount' | 'deletionStatus' | 'revokeOthers' | 'confirmIdentity' | 'exportData'>;
+type Calls = Pick<AccountPort, 'stepUpCode' | 'stepUpVerify' | 'deleteAccount' | 'deletionStatus' | 'revokeOthers' | 'exportData'>;
 
 const fail = (code: string): PortFail => ({ ok: false, code });
 
@@ -93,10 +93,6 @@ export function createAccountCalls(d: AccountCallsDeps): Calls {
       if (!r.ok) return portFail(r);
       const now = d.session();
       return now ? { ok: true, data: now } : fail('UNAUTHENTICATED');
-    },
-    async confirmIdentity(proof) {
-      if (!proof.google) return fail('NOT_BUILT'); // the server has no password check on its own, and no proof is no proof
-      return (await confirmed({ google: true })) ?? { ok: true, data: {} };
     },
     async exportData(proof) {
       if (!d.keepExport) return fail('NOT_BUILT');

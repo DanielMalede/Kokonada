@@ -48,9 +48,6 @@ export const STRINGS = {
   'session.title.how': { he: 'מה ההרגשה?', en: 'How do you feel?' },
   'session.title.now': { he: 'ככה זה עכשיו.', en: 'This is how it is now.' },
   'session.title.body': { he: 'הגוף שלך עכשיו.', en: 'Your body, now.' },
-  // :522 ho: the body's title with the reading's age, and a returning person's sentence with the body word (UI-1005).
-  'session.title.bodyAge': { he: 'הגוף שלך, {when}.', en: 'Your body, {when}.', enStatus: 'drafted' },
-  'session.hint.bodyGreet': { he: 'לפי הדופק הגוף {body}. ו{ask}', en: 'By your pulse your body is {body}. {ask}', enStatus: 'drafted' },
   'session.title.after': { he: 'ואיך עכשיו?', en: 'How is it now?' },
   'session.hint.empty': { he: 'נגיעה בחלוק מסמנת נקודה, עד שלוש.', en: 'Touch the pebble to mark a point, up to three.' },
   'session.hint.body': { he: 'ומה ההרגשה? נגיעה בחלוק תוסיף אותה.', en: 'And how do you feel? Touch the pebble to add it.' },
@@ -60,8 +57,6 @@ export const STRINGS = {
   'session.plateBody': { he: 'הגוף · הערכה מהדופק', en: 'Body · estimate from heart rate' },
   'session.plateTouch': { he: 'נגיעה כאן', en: 'Touch here' },
   'session.pick': { he: 'בחירה מרשימה', en: 'Choose from a list' },
-  // A11Y-04: the plate's TalkBack hint, the way without touch (not in the prototype; UI-1121).
-  'session.plateHint': { he: 'בלי לגעת: הכפתור {pick} שמעל הלוח.', en: 'Without touch: the {pick} button above the board.', enStatus: 'drafted' },
   'session.undo': { he: 'הסרת האחרונה', en: 'Remove last' },
   'session.clear': { he: 'ניקוי', en: 'Clear' },
   'session.context': { he: 'הקשר', en: 'Context' },
@@ -105,7 +100,6 @@ export const STRINGS = {
   'age.now': { he: 'עכשיו', en: 'now' },
   'age.min': { he: 'לפני {n} דק׳', en: '{n} min ago', enStatus: 'drafted' },
   'age.hours': { he: 'לפני {n} שעות', en: '{n} hours ago', enStatus: 'drafted' },
-  'age.someMin': { he: 'לפני כמה דקות', en: 'a few minutes ago', enStatus: 'drafted' },
   'greet.morning': { he: 'בוקר טוב', en: 'Good morning' },
   'greet.noon': { he: 'צהריים טובים', en: 'Good afternoon' },
   'greet.evening': { he: 'ערב טוב', en: 'Good evening' },
@@ -120,19 +114,6 @@ export const STRINGS = {
   'session.matchBody': { he: 'התאם לגוף', en: 'Match my body now', enStatus: 'drafted' },
   'toast.savedOnline': { he: 'הרגע נשמר בארכיון, בלי מוזיקה', en: 'Moment saved to the archive, without music' },
   'toast.savedOffline': { he: 'הרגע נשמר במכשיר ויעלה לארכיון כשהחיבור יחזור.', en: 'Moment saved on the device. It goes to the archive when the connection is back.' },
-  'toast.savedAfterWd': { he: 'הרגע נשמר במכשיר ויעלה לארכיון אחרי שביטול ההסכמה יגיע לשרת.', en: 'Moment saved on the device. It goes to the archive after the consent withdrawal reaches the server.', enStatus: 'drafted' },
-  'toast.savedPhoneOnly': { he: 'הרגע נשמר רק בטלפון. השרת לא קיבל אותו.', en: 'Moment saved on the phone only. The server did not accept it.', enStatus: 'drafted' },
-  // The connection is back (prototype :844): said after the server's answers.
-  'back.synced': { he: 'החיבור חזר. הכול מסונכרן.', en: 'Back online. Everything is synced.', enStatus: 'drafted' },
-  'back.wdDone': { he: 'החיבור חזר. ביטול ההסכמה הושלם גם בשרת.', en: 'Back online. The consent withdrawal is complete on the server too.', enStatus: 'drafted' },
-  'back.wdDelDone': { he: 'החיבור חזר. ביטול ההסכמה ומחיקת הרגע הושלמו גם בשרת.', en: 'Back online. The consent withdrawal and the moment deletion are complete on the server too.', enStatus: 'drafted' },
-  'back.delDone': { he: 'החיבור חזר. מחיקת הרגע הושלמה גם בשרת.', en: 'Back online. The moment deletion is complete on the server too.', enStatus: 'drafted' },
-  'back.spotifyDone': { he: 'החיבור חזר. הניתוק מ־Spotify הושלם גם בשרת.', en: 'Back online. The Spotify disconnect is complete on the server too.', enStatus: 'drafted' },
-  'back.wdWait': { he: 'החיבור חזר, אבל ביטול ההסכמה עוד לא הושלם בשרת. ננסה שוב לבד.', en: 'Back online, but the consent withdrawal is not complete on the server yet. We will try again on our own.', enStatus: 'drafted' },
-  'back.wdWaitMoments': { he: 'החיבור חזר, אבל ביטול ההסכמה עוד לא הושלם בשרת. הרגעים שממתינים יעלו רק אחרי שביטול ההסכמה יושלם. ננסה שוב לבד.', en: 'Back online, but the consent withdrawal is not complete on the server yet. Waiting moments upload only after the consent withdrawal is complete. We will try again on our own.', enStatus: 'drafted' },
-  'back.wdDelWait': { he: 'החיבור חזר, אבל ביטול ההסכמה ומחיקת הרגע עוד לא הושלמו בשרת. ננסה שוב לבד.', en: 'Back online, but the consent withdrawal and the moment deletion are not complete on the server yet. We will try again on our own.', enStatus: 'drafted' },
-  'back.wdDelWaitMoments': { he: 'החיבור חזר, אבל ביטול ההסכמה ומחיקת הרגע עוד לא הושלמו בשרת. הרגעים שממתינים יעלו רק אחרי שביטול ההסכמה יושלם. ננסה שוב לבד.', en: 'Back online, but the consent withdrawal and the moment deletion are not complete on the server yet. Waiting moments upload only after the consent withdrawal is complete. We will try again on our own.', enStatus: 'drafted' },
-  'back.delWait': { he: 'החיבור חזר, אבל מחיקת הרגע עוד לא הושלמה בשרת. ננסה שוב לבד.', en: 'Back online, but the moment deletion is not complete on the server yet. We will try again on our own.', enStatus: 'drafted' },
   'toast.playingLast': { he: 'מנגנים את הסט האחרון', en: 'Playing your last set', enStatus: 'drafted' },
   'toast.afterSaved': { he: 'נשמר עם הרגע הזה.', en: 'Saved with this moment.' },
   'toast.afterCancelled': { he: 'הנקודה לא נשמרה.', en: "The point wasn't saved." },
@@ -266,7 +247,6 @@ export const STRINGS = {
   // ── playing (P3, V.playing) ───────────────────────────────────────────────────────────────────────────────
   'play.toBoard': { he: 'ללוח', en: 'Board' },
   'play.left': { he: 'נשארו {m} דק׳', en: '{m} min left' },
-  'play.place': { he: '{at} מתוך {of}', en: '{at} of {of}', enStatus: 'drafted' },
   'play.prev': { he: 'השיר הקודם', en: 'Previous track' },
   'play.pause': { he: 'השהיה', en: 'Pause' },
   'play.play': { he: 'ניגון', en: 'Play' },
@@ -296,7 +276,6 @@ export const STRINGS = {
   'play.source': { he: 'הרצועה התנתקה. המוזיקה ממשיכה לפי מה שסימנת.', en: 'The strap disconnected. The music goes on by what you marked.', enStatus: 'drafted' },
   'play.source.go': { he: 'לחבר שוב', en: 'Reconnect', enStatus: 'drafted' },
   // The mini player's line (prototype MST :928). It has none for an outside pause: these open the playing screen's note.
-  'mini.end': { he: 'הסט הסתיים', en: 'The set has ended', enStatus: 'drafted' }, // MST :928
   'mini.device': { he: 'מנגנת במכשיר אחר · לנגן כאן', en: 'Playing on another device · Play here', enStatus: 'drafted' },
   'mini.spclosed': { he: 'Spotify נסגרה · לפתוח שוב', en: 'Spotify closed · Open again', enStatus: 'drafted' },
   'mini.fail': { he: 'הנגינה נעצרה', en: 'Playback stopped', enStatus: 'drafted' },
@@ -341,8 +320,6 @@ export const STRINGS = {
   'offer.foot': { he: 'המוזיקה משתנה רק כשמאשרים. השיר הזה ממשיך.', en: 'The music changes only when you confirm. This track keeps playing.' },
   'offer.toast.startOk': { he: 'הסט יעלה לאט יותר.', en: 'The set will lift more slowly.' },
   'offer.toast.ok': { he: 'מהשיר הבא, לפי מה שאישרת. השיר הזה ממשיך.', en: 'From the next track, as you confirmed. This track carries on.' },
-  // Drafted (MB-762): an accepted offer that lands one song later; not in the prototype.
-  'offer.toast.later': { he: 'השיר הבא כבר נקבע. מהשיר שאחריו, לפי מה שאישרת.', en: 'The next track is already set. From the one after it, as you confirmed.' },
   'offer.toast.startNo': { he: 'הסט יעלה כמו שבחרת.', en: 'The set will lift as you chose.' },
   // BE-805: accepted, and the set did not take the change. The prototype's own sentence (A.offerno), without what follows it there.
   'offer.toast.notApplied': { he: 'הסט נשאר כמו שהוא.', en: 'The set stays as it is.' },
@@ -627,8 +604,6 @@ export const STRINGS = {
   'banner.cut.system': { he: 'Android עצר את Kokonada ברקע, אז הסט לא ממשיך אחרי השיר שהתנגן.', en: "Android stopped Kokonada in the background, so the set doesn't go on past the song that was playing.", enStatus: 'drafted' },
   'banner.cut.crash': { he: 'Kokonada נסגרה בגלל תקלה, אז הסט לא ממשיך אחרי השיר שהתנגן.', en: "Kokonada closed because of a fault, so the set doesn't go on past the song that was playing.", enStatus: 'drafted' },
   'banner.cut.battery': { he: 'לסוללה', en: 'Battery', enStatus: 'drafted' },
-  // BNR :929: Health Connect's access was taken away in the phone's settings (UI-1108).
-  'banner.hcGone': { he: 'Health Connect · אין גישה. שום דבר חדש לא נקרא.', en: 'Health Connect · no access. Nothing new is read.', enStatus: 'drafted' },
   'banner.serverDownSession': { he: 'השרת לא עונה. רגעים נשמרים בטלפון ויעלו כשהוא יחזור.', en: "The server isn't answering. Moments are saved on the phone and upload when it's back.", enStatus: 'drafted' },
   'saving.wait': { he: 'עוד רגע, שומרים…', en: 'One moment, saving…', enStatus: 'drafted' },
 
@@ -680,7 +655,7 @@ export const STRINGS = {
   'connect.why': { he: 'למה אנחנו מבקשים את זה?', en: 'Why do we ask for this?' },
   'connect.why.body': { he: 'הגוף משלים את מה שסימנת. כשהדופק משתנה, Kokonada יכולה להציע מוזיקה רכה או חיה יותר, לכל היותר 2 הצעות בסט, והיא משתנה רק כשמאשרים. מ-Garmin Connect רק מציגים את הדופק במנוחה. רצועת דופק של Garmin עם Bluetooth (כמו HRM-Pro), וגם שעון שמשדר דופק ב-Bluetooth, מתחברים כמו כל רצועה. בלי רצועה או Health Connect, Kokonada עובדת רק לפי הנקודות שלך.', en: 'Your body completes what you marked. When your heart rate shifts, Kokonada can offer softer or livelier music, at most 2 offers per set, and it changes only when you confirm. From Garmin Connect only resting heart rate is shown. A Garmin heart-rate strap with Bluetooth (like the HRM-Pro), and a watch that broadcasts heart rate over Bluetooth, connect like any strap. Without a strap or Health Connect, Kokonada works only from your points.', enStatus: 'drafted' },
   'connect.later': { he: 'אחר כך', en: 'Later' },
-  'connect.afterWd': { he: 'אפשר לחבר שוב אחרי שביטול ההסכמה יושלם.', en: 'You can connect again once the withdrawal is complete.', enStatus: 'drafted' }, // prototype WDC, L1372
+  'connect.afterWd': { he: 'אפשר לחבר מחדש אחרי שביטול ההסכמה יושלם.', en: 'You can reconnect after the withdrawal completes.' },
   'connect.hc.ok': { he: 'Health Connect מחובר', en: 'Health Connect connected' },
   'spotify.ok': { he: 'Spotify מחוברת', en: 'Spotify connected' },
 
@@ -873,8 +848,6 @@ export const STRINGS = {
   'music.sub': { he: 'ההגדרות האלה משנות את הסט הבא, לא את מה שמתנגן עכשיו.', en: 'These settings change the next set, not what is playing now.' },
   'music.provider': { he: 'ספק', en: 'Provider' },
   'music.spotifyOn': { he: 'מחוברת · המוזיקה מתנגנת דרך Spotify. אם Spotify תבקש לאשר את החיבור מחדש, נראה את זה כאן.', en: 'Connected · music plays through Spotify. If Spotify asks to approve the connection again, you will see it here.' },
-  'music.spotifyOwed': { he: 'נותקה בטלפון · הניתוק בשרת ממתין לחיבור', en: 'Disconnected on this phone · the server disconnect waits for a connection', enStatus: 'drafted' },
-  'music.spotifyWaits': { he: 'ממתין לניתוק', en: 'Waiting to disconnect', enStatus: 'drafted' },
   'music.spotifyOff': { he: 'לא מחוברת. אפשר לשמור רגעים גם בלי מוזיקה.', en: 'Not connected. You can save moments without music too.' },
   'music.disconnect': { he: 'ניתוק', en: 'Disconnect' },
   'music.set': { he: 'הסט', en: 'The set' },
@@ -990,13 +963,6 @@ export const STRINGS = {
   'su.resent': { he: 'נשלח קוד חדש. הקוד הקודם בוטל.', en: 'A new code was sent. The previous code was cancelled.' }, // AC-suresend
   'wd.kept': { he: 'הנתונים נשמרו. ההסכמה עדיין בטלה.', en: 'The data was kept. Consent is still withdrawn.' }, // AC-wdkeep
   'notif.reminderOff': { he: 'התזכורת כבויה.', en: 'Reminder off.' }, // AC-remoff
-  'bodyScr.import.part': { he: 'חלק מההיסטוריה עוד לא הגיע. נמשיך בפתיחה הבאה.', en: 'Part of the history has not arrived yet. We will go on the next time you open the app.', enStatus: 'drafted' }, // L551
-  'bodyScr.import.d30': { he: 'Health Connect נותן כאן רק 30 ימים אחורה.', en: 'Health Connect gives only 30 days back here.', enStatus: 'drafted' }, // L551
-  'archive.sub.onPhone': { he: 'נשמר בטלפון', en: 'Saved on the phone', enStatus: 'drafted' }, // L1368
-  'moment.savedOffline': { he: 'נשמר בלי חיבור ועלה כשהחיבור חזר.', en: 'Saved without a connection, and uploaded when it came back.', enStatus: 'drafted' }, // L1368
-  'archive.pendingWd': { he: 'יעלה אחרי שביטול ההסכמה יגיע לשרת, בלי קריאות הגוף', en: 'Uploads after the withdrawal reaches the server, without the body readings', enStatus: 'drafted' }, // L576
-  'archive.loading': { he: 'הרגעים נטענים', en: 'The moments are loading', enStatus: 'drafted' }, // A11Y-13: the spoken name of the archive's loading bars
-  'bodyScr.syncing.with': { he: 'מסנכרן עם {source}…', en: 'Syncing with {source}…', enStatus: 'drafted' }, // L551
   // ── lane system (P13): crash, update required, server down (strings.system.ts) ──
   ...SYSTEM_STRINGS,
   // ── lane B: sign-in, account and privacy (strings.account.ts) ──

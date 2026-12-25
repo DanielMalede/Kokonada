@@ -44,9 +44,8 @@ describe('the weight of a text chooses its font file', () => {
   });
 
   it('a style wins over the prop, as in any style, and keeps everything else it says', () => {
-    const [letterSpacing, lineHeight] = [0.6, 20];
-    const s = style(<PGText step="caption" weight={400} style={{ fontWeight: '600', letterSpacing, lineHeight }}>היום</PGText>);
-    expect(s).toMatchObject({ fontFamily: 'Heebo-SemiBold', letterSpacing, lineHeight });
+    const s = style(<PGText step="caption" weight={400} style={{ fontWeight: '600', letterSpacing: 0.6, lineHeight: 20 }}>היום</PGText>);
+    expect(s).toMatchObject({ fontFamily: 'Heebo-SemiBold', letterSpacing: 0.6, lineHeight: 20 });
   });
 
   it('a weight the app has no file of takes the nearest one it has, never a missing file and never a throw', () => {

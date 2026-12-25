@@ -1,6 +1,5 @@
 import { authSession } from '../auth/session';
 import { BACKEND_URL } from '../health/config';
-import { parseRetryAfter } from './serverWait';
 
 // The one authenticated REST surface for the app. Reads the access token from the
 // single AuthSession plane (QA4 Suspect #1), and on a 401 performs a refresh —
@@ -125,7 +124,7 @@ export class ApiClient {
     const url = `${this.deps.baseUrl}${path}`;
     const timeoutMs = this.deps.timeoutMs ?? (SLOW_CALLS.has(`${method} ${path}`) ? SLOW_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
     const session = this.deps.session;
-    type Attempt = { status: number; ok: boolean; waitSec?: number; read: () => Promise<{ parsed: boolean; data: unknown }> };
+    type Attempt = { status: number; ok: boolean; read: () => Promise<{ parsed: boolean; data: unknown }> };
 
     // One attempt, bounded end to end: the response and, when it is read, its body.
     // RA-406: the status a response arrived with, so a 403 whose body outlasts the deadline stays a 403.
@@ -146,9 +145,7 @@ export class ApiClient {
       // Track 6: a send()'s error body is read too, except a session 401 that a refresh may retry.
       const wantsCode = opts.codes && !res.ok && !(viaSession && !retried && res.status === 401);
       if ((res.ok && res.status !== 204) || res.status === 403 || (retried && res.status === 401) || wantsCode) await readOnce(); // inside the deadline
-      // MB-789: how long a 429 asked to wait (its header alone; a fake or a proxy may send none).
-      const wait = res.status === 429 && typeof res.headers?.get === 'function' ? res.headers.get('Retry-After') : null;
-      return { status: res.status, ok: res.ok, ...(wait ? { waitSec: parseRetryAfter(wait).holdSec } : {}), read: readOnce };
+      return { status: res.status, ok: res.ok, read: readOnce };
     }).catch((): Attempt | 'network' => (arrived === 403
       ? { status: 403, ok: false, read: async () => ({ parsed: false, data: undefined }) }
       : 'network'));
@@ -187,9 +184,7 @@ export class ApiClient {
     }
     if (!res.ok) {
       const failed = { ok: false as const, status: res.status, error: `request failed (${res.status})` };
-      // MB-802: the general limit's 429 has no code and names its wait in the header alone; a number in the body comes first.
-      const waits = res.waitSec === undefined ? failed : { ...failed, retryAfterSec: res.waitSec };
-      return opts.codes ? { ...waits, ...typedDetails((await res.read()).data) } : waits;
+      return opts.codes ? { ...failed, ...typedDetails((await res.read()).data) } : failed;
     }
 
     // H-08, H-10, H-11: a 204 carries no body, so there is nothing to parse and its json() rejects; it is a success.

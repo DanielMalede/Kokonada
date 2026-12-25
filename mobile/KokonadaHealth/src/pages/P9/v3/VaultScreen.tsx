@@ -1,11 +1,11 @@
 // P9 "נתוני בריאות וחשבון" (V.vault, prototype.html line 600): the health-data consent, the signed-in phone, what is kept
 // and for how long, the person's rights, and the account's exits (export, deletion, sign-out). A legal surface: neutral
-// pebble, and always FLAG_SECURE while shown (native.md N-03). The consent is given on the consent screen and withdrawn here, in the
-// dialog the button opens in place (WithdrawConsent.tsx, R-04). Layout only here: glass cards and rows, the two-column "what is kept"
+// pebble, and always FLAG_SECURE while shown (native.md N-03). The consent itself is given and withdrawn on the consent
+// screen, which owns the withdrawal dialog (R-04). Layout only here: glass cards and rows, the two-column "what is kept"
 // table, the deletion note and its outlined button at the end. Not one word of the consent, withdrawal, deletion or
 // retention copy changed. Round 3 adds what the prototype has between the consent and the phone card: the Health Connect row,
-// the strap row (read from healthCards), the age-consent card and its withdrawal dialog. The phone before this one (L609) comes with
-// the account's details (BE-850); with none, or once the server has dropped it, nothing stands in its place.
+// the strap row (read from healthCards), the age-consent card and its withdrawal dialog. The phone before this one is not drawn:
+// no server route answers it (state lane), see the proposed row UI-860.
 // Not built (reason a): the Garmin row, closed by the owner.
 import React, { useState } from 'react';
 import { View } from 'react-native';
@@ -15,15 +15,10 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { useSecureScreen } from '../../../native/secureScreen';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
-import { Card, CardTitle, GlassCta, Group, LinkButton, Note, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip, Tile, TileRow } from './kit';
-import { KEPT_VALUE_WIDTH } from './metrics';
-import { WithdrawConsentDialog } from './WithdrawConsent';
+import { Card, CardTitle, GlassCta, Group, LinkButton, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip, Tile, TileRow } from './kit';
 import { AgeWithdrawDialog } from './AgeWithdraw';
-import { LoadingPage } from './LoadingPage';
 import { useOnce } from './useOnce';
 import { useHealthCardStates } from './stateBridge';
-import { phoneAgo } from '../../../state/v3/previousPhone';
-import { bodyConsent } from '../../../state/v3/healthCards';
 import { BackBar, Glyph } from '../../../app/ui/primitives';
 
 const KEPT: Array<[StrKey, StrKey]> = [
@@ -31,14 +26,7 @@ const KEPT: Array<[StrKey, StrKey]> = [
   ['vault.k.hr', 'vault.k.hrFor'], ['vault.k.tracks', 'vault.k.tracksFor'],
 ];
 
-// The first read of the store not done and nothing of the consent held yet: the lit tiles of the prototype (L919), never offline (UI-1105).
 export function VaultScreen() {
-  const loading = useApp((s) => !s.ready && s.online && !s.grantId && !s.withdrawPending && !s.wdHeld);
-  useSecureScreen();
-  return loading ? <LoadingPage id="vault" title="vault.title" /> : <VaultBody />;
-}
-
-function VaultBody() {
   const tr = useT();
   const a = useActions();
   // The withdrawal still owed to the server: one send at a time (UI-986); a second press sent the same grant twice.
@@ -48,16 +36,12 @@ function VaultBody() {
   })));
   const { hc, strap } = useHealthCardStates();
   const [ageOpen, setAgeOpen] = useState(false);
-  const [wdOpen, setWdOpen] = useState(false);
+  useSecureScreen();
 
-  // MB-799: the card says what the server last said; until it did, 'unknown' draws no chip and claims nothing.
-  const consent = useApp(bodyConsent);
-  const state: 'active' | 'device' | 'done' | 'none' | 'unknown' = { granted: 'active', owed: 'device', withdrawn: 'done', none: 'none', unknown: 'unknown' }[consent] as 'active' | 'device' | 'done' | 'none' | 'unknown';
+  const state: 'active' | 'device' | 'done' | 'none' = grantId ? 'active' : withdrawPending ? 'device' : wdHeld ? 'done' : 'none';
   const newPhone = a.isNewPhone();
   const when = (iso: string) => new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB');
   const until = session?.newPhoneUntil ? when(session.newPhoneUntil) : '';
-  const prev = session?.previousPhone;
-  const prevDays = prev ? phoneAgo(prev, new Date()) : null;
   const held = wdHeld ? when(wdHeld.deleteAt) : '';
   // Health Connect, by the store's card state: the prototype's four lines (withdrawing, allowed, consent without permissions, neither), and for
   // what the prototype does not draw here the connect screen's own words: partly allowed, access taken away, not installed, needs an update.
@@ -67,7 +51,7 @@ function VaultBody() {
 
   return (
     <View testID="vault-frame" style={{ flex: 1 }}>
-    <PageScroll testID="vault" covered={ageOpen || wdOpen}>
+    <PageScroll testID="vault" covered={ageOpen}>
       <BackBar label={tr('nav.you')} onPress={() => a.back()} />
       <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr('vault.title')}</PGText>
 
@@ -85,21 +69,20 @@ function VaultBody() {
       <Card testID="vault-consent" gap={space.s8 + space.s2}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.s8 }}>
           <View style={{ flex: 1 }}><CardTitle>{tr('vault.consent')}</CardTitle></View>
-          {state === 'unknown' ? null : <StatusChip testID="vault-consent-state" dot={state === 'active'} text={tr(state === 'active' ? 'vault.c.active' : state === 'device' ? 'vault.c.withdrawnDevice' : state === 'done' ? 'vault.c.withdrawn' : 'vault.c.none')} />}
+          <StatusChip testID="vault-consent-state" dot={state === 'active'} text={tr(state === 'active' ? 'vault.c.active' : state === 'device' ? 'vault.c.withdrawnDevice' : state === 'done' ? 'vault.c.withdrawn' : 'vault.c.none')} />
         </View>
         {/* L603: it waits for a sign-in; or how many tries since when (the plain line before a second try); L604: its one button. */}
         {state === 'device' ? <Para live>{needsLogin ? tr('vault.c.pendingLogin') : tries > 1 && since ? tr('vault.c.pendingTries', { n: tries, since: when(since) }) : tr('vault.c.pending')}</Para> : null}
-        {state === 'device' && needsLogin ? <GlassCta small testID="vault-wd-login" label={tr(session?.kind === 'email' ? 'si.email.login' : 'notme2.google.go')} onPress={() => a.relogin()} /> : null}
-        {state === 'device' && !needsLogin ? <GlassCta small testID="vault-wd-retry" label={tr('vault.c.retry')} disabled={retry.busy} onPress={() => { void retry.run(() => a.withdrawConsent()); }} /> : null}
-        {/* The withdrawal is asked in place (L604: sheet:withdraw): one press here, one on the dialog's confirm. */}
+        {state === 'device' && needsLogin ? <GlassCta testID="vault-wd-login" label={tr(session?.kind === 'email' ? 'si.email.login' : 'notme2.google.go')} onPress={() => a.relogin()} /> : null}
+        {state === 'device' && !needsLogin ? <GlassCta testID="vault-wd-retry" label={tr('vault.c.retry')} disabled={retry.busy} onPress={() => { void retry.run(() => a.withdrawConsent()); }} /> : null}
         {/* While a withdrawal waits for the server the card says only that (prototype L602-604): no "anytime" line, no "give" button; the retry above is the one action. */}
         {state !== 'device' ? <Para>{tr(state === 'active' ? 'vault.c.immediate' : 'vault.c.anytime')}</Para> : null}
-        {state !== 'device' ? <GlassCta small testID="vault-consent-cta" label={tr(state === 'active' ? 'vault.c.withdraw' : 'vault.c.give')} onPress={() => { if (state === 'active') setWdOpen(true); else a.go('consent'); }} /> : null}
+        {state !== 'device' ? <GlassCta testID="vault-consent-cta" label={tr(state === 'active' ? 'vault.c.withdraw' : 'vault.c.give')} onPress={() => a.go('consent')} /> : null}
         {state !== 'device' ? <LinkButton label={tr('doc.what')} onPress={() => a.openDoc('what')} /> : null}
       </Card>
 
       <TileRow testID="vault-hc">
-        <Row testID="vault-hc-row" title="Health Connect" sub={tr(hcSub)} lead={<Tile top={tr('you.logo')} bottom="HC" />} chevron onPress={hc === 'withdrawing' ? undefined : () => { void a.hcLink(); }} />
+        <Row title="Health Connect" sub={tr(hcSub)} lead={<Tile top={tr('you.logo')} bottom="HC" />} />
       </TileRow>
       <TileRow testID="vault-strap">
         <Row title={tr('connect.strap')} sub={tr(strapSub)} lead={<Tile solid><Glyph name="strap" sizeDp={18} testID="pulse-glyph" /></Tile>} minHeight={64} chevron onPress={() => a.go('you')} testID="vault-strap-row" />
@@ -109,7 +92,7 @@ function VaultBody() {
         <Card testID="vault-age" gap={space.s8}>
           <CardTitle>{tr('vault.age.title')}</CardTitle>
           <Para line={1.5}>{tr(minor ? 'vault.age.bodyMinor' : 'vault.age.body')}</Para>
-          <GlassCta small testID="vault-age-withdraw" label={tr('vault.age.withdraw')} onPress={() => setAgeOpen(true)} />
+          <GlassCta testID="vault-age-withdraw" label={tr('vault.age.withdraw')} onPress={() => setAgeOpen(true)} />
         </Card>
       ) : null}
 
@@ -118,13 +101,9 @@ function VaultBody() {
           <CardTitle>{tr('vault.phone')}</CardTitle>
           <Para size={12} line={1.45}>{tr('vault.phone.sub')}</Para>
           <PairRow label={tr('vault.phone.this')} sub={tr(session.kind === 'email' ? 'vault.kind.email' : 'vault.kind.google')} value={tr('vault.phone.now')} />
-          {prev && prevDays !== null ? (
-            <PairRow past testID="vault-prev-phone" label={tr('vault.phone.prev', { model: prev.model })} sub={prev.how === 'replaced' ? tr('vault.phone.prevHow') : undefined}
-              value={prevDays === 0 ? tr('vault.phone.ago0') : prevDays === 1 ? tr('vault.phone.ago1') : tr('vault.phone.agoN', { n: prevDays })} />
-          ) : null}
           <Para size={12} line={1.45}>{tr('vault.phone.mail')}</Para>
           <PairRow label={session.email} />
-          {newPhone ? <Note testID="vault-newphone">{tr(session.kind === 'email' ? 'vault.newPhone.email' : 'vault.newPhone.google', { until })}</Note> : null}
+          {newPhone ? <Para size={12} line={1.5} testID="vault-newphone">{tr(session.kind === 'email' ? 'vault.newPhone.email' : 'vault.newPhone.google', { until })}</Para> : null}
           <LinkButton label={tr('vault.notMe')} onPress={() => a.openSheet({ kind: 'notme' })} />
         </Card>
       ) : null}
@@ -137,10 +116,10 @@ function VaultBody() {
 
       <Card testID="vault-kept" gap={space.s8}>
         <CardTitle>{tr('vault.kept')}</CardTitle>
-        {KEPT.map(([k, f]) => <PairRow key={k} label={tr(k)} value={tr(f)} valueWidth={KEPT_VALUE_WIDTH} />)}
-        <PairRow label={tr('vault.k.tuning')} value={tr('vault.k.tuningFor')} valueWidth={KEPT_VALUE_WIDTH} />
-        <PairRow label={tr('vault.k.baseline')} value={tr('vault.k.baselineFor')} valueWidth={KEPT_VALUE_WIDTH} />
-        {minor ? <PairRow label={tr('vault.k.turn18')} value={tr('vault.k.turn18For')} valueWidth={KEPT_VALUE_WIDTH} /> : null}
+        {KEPT.map(([k, f]) => <PairRow key={k} label={tr(k)} value={tr(f)} />)}
+        <PairRow label={tr('vault.k.tuning')} value={tr('vault.k.tuningFor')} />
+        <PairRow label={tr('vault.k.baseline')} value={tr('vault.k.baselineFor')} />
+        {minor ? <PairRow label={tr('vault.k.turn18')} value={tr('vault.k.turn18For')} /> : null}
         <Para line={1.55}>{tr('vault.encrypted')}</Para>
       </Card>
 
@@ -150,7 +129,6 @@ function VaultBody() {
       </View>
     </PageScroll>
     {ageOpen ? <AgeWithdrawDialog onClose={() => setAgeOpen(false)} /> : null}
-    {wdOpen ? <WithdrawConsentDialog onClose={() => setWdOpen(false)} /> : null}
     </View>
   );
 }

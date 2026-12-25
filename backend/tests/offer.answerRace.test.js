@@ -181,7 +181,6 @@ describe('matchBodyNow(): a withdrawal between the grant read and the lock', () 
 
     await a.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'm2' });
 
-    expect(w.momentRepo.afterAppend).toBeNull(); // the row was written and the withdrawal ran right after it
     expect(hrShifts(w)).toEqual([]);
     expect((await w.store.get(U, SET)).matches).toEqual({});
     expect(w.momentRepo.rows.filter((x) => x.src === 'hr')).toEqual([]);

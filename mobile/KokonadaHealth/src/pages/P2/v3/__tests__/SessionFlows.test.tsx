@@ -26,21 +26,18 @@ const coach = (root: any) => root.findAllByType(CoachMark);
 const connected = (h: any) => ({ device: { ...h.s().device, spotify: 'connected' } });
 
 describe('the first run\'s coach', () => {
-  it('step 1 before a tap: what a tap does, a skip, under the plate with the arrow up (COACHPOS :1412)', async () => {
+  it('step 1 before a tap: what a tap does, a skip, the arrow down, at the prototype\'s place', async () => {
     const { r } = await mountWith({ firstRun: true, coachDone: false, coachAck: 0, taps: [] });
     const c = coach(r.root);
     expect(c).toHaveLength(1);
-    expect(c[0].props).toMatchObject({ title: 'נגיעה בלוח מסמנת את ההרגשה עכשיו.', body: 'למעלה יותר אנרגיה, ימינה נעים יותר.', step: 1, steps: 3, stepsLabel: 'שלב 1 מתוך 3', arrow: 'up' });
+    expect(c[0].props).toMatchObject({ title: 'נגיעה בלוח מסמנת את ההרגשה עכשיו.', body: 'למעלה יותר אנרגיה, ימינה נעים יותר.', step: 1, steps: 3, stepsLabel: 'שלב 1 מתוך 3', arrow: 'down' });
     expect(c[0].props.actions.map((x: any) => x.label)).toEqual(['דילוג']);
-    // UI-1000 (LOOK-1 finding 1): this pinned top 128, the prototype's markup default before COACHPOS moves the card; at 128 it
-    // lay over the AI notice, the title and "pick from a list". The plate's bottom is 400 + 118; the card is 10 under it.
-    expect(StyleSheet.flatten(host(r.root, 'coach-place')[0].props.style)).toMatchObject({ position: 'absolute', top: 528, start: 26, end: 26 });
-    expect(StyleSheet.flatten(host(r.root, 'ctx-row')[0].props.style).top).toBe(528 + 96 + 8);
+    expect(StyleSheet.flatten(c[0].props.style)).toMatchObject({ position: 'absolute', top: 128, start: 26, end: 26 });
   });
   it('step 2 after a tap: "הבנתי" moves on and "דילוג" ends it, both the store\'s', async () => {
     const { h, r } = await mountWith({ firstRun: true, coachDone: false, coachAck: 0, taps: [TAP] });
     const c = coach(r.root)[0].props;
-    expect(c).toMatchObject({ title: 'אפשר לסמן עוד שתי נקודות.', step: 2, arrow: 'up' });
+    expect(c).toMatchObject({ title: 'אפשר לסמן עוד שתי נקודות.', step: 2, arrow: 'down' });
     expect(c.body ?? '').toBe('');
     expect(c.actions.map((x: any) => x.label)).toEqual(['דילוג', 'הבנתי']);
     expect(c.actions[1].strong).toBe(true);

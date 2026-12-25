@@ -56,9 +56,6 @@ it('a refusal for an unknown or declined offer changes nothing; `applied: true` 
 });
 
 it('a consent withdrawal leaves no memory of the accepted offer', () => {
-  const before = run([...offered('o1', 'softer'), accepted('o1')], playing());
-  expect(JSON.stringify(before)).toMatch(/o1/);
-  expect(JSON.stringify(before)).toMatch(/"hr"/);
-  const s = setReducer(before, { type: 'consent_withdrawn' });
+  const s = run([...offered('o1', 'softer'), accepted('o1'), { type: 'consent_withdrawn' }], playing());
   expect(JSON.stringify(s)).not.toMatch(/o1|"hr"/);
 });

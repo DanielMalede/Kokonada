@@ -5,15 +5,16 @@
 //
 // The report button and its note are drawn only when `onReport` is given: today there is no support address (owner
 // decision), so the boundary passes none and the screen shows "reopen" alone.
-import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent, type TextStyle } from 'react-native';
+import React, { useContext } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
 import { themes, rgba, type ThemeName } from '../../../app/theme/pebble';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { fontFace } from '../../../design/v2/typeface/faces';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { t, type Lang } from '../../../i18n/v3/t';
-import { OFFLINE, PLAIN, blockTop, offlineTop, plainBox } from './plainMetrics';
-import { watchOnline } from './crashOffline';
+import { useSurfaceFrame } from '../../../design/pg/surface/surfaceFrame';
+import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
+import { PLAIN, blockTop, plainBox } from './plainMetrics';
 import { CrashEntrance } from './CrashEntrance';
 
 /** The pebble's place in the prototype's frame (SCN.crash, :900): x 195, y 300, radius 84. */
@@ -49,21 +50,10 @@ export type CrashScreenProps = {
 
 export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebble = true }: CrashScreenProps) {
   const window = useWindowDimensions();
-  // Nothing but this screen's own view is read: it is drawn when the app failed, so it takes no provider, no context and no store. Its
-  // own measured size is the frame it stands in; on an edge-to-edge Android that runs under the navigation bar the window leaves
-  // out, and the difference is the bar's inset. Until it is measured (or if it never is) the window and the prototype's margin.
-  const [own, setOwn] = useState<{ width: number; height: number } | null>(null);
-  const onLayout = (e: LayoutChangeEvent) => {
-    const { width: w, height: h } = e?.nativeEvent?.layout ?? { width: 0, height: 0 };
-    setOwn((prev) => (prev && prev.width === w && prev.height === h ? prev : { width: w, height: h }));
-  };
-  // The connection, read straight from the network module (crashOffline: react-native alone, cannot throw). Unknown means no line.
-  const [online, setOnline] = useState<boolean | null>(null);
-  useEffect(() => watchOnline(setOnline), []);
-  const offline = online === false;
-  const measured = own && own.width > 0 && own.height > 0 ? own : null;
-  const { width, height } = frame ?? measured ?? window;
-  const { bottom } = frame ? { bottom: PLAIN.bottom } : plainBox(window, measured, measured ? measured.height - window.height : null);
+  const surface = useSurfaceFrame(); // null when the app failed above the surface: then the window, as before
+  const insets = useContext(SystemInsetsContext);
+  const { width, height } = frame ?? (surface && surface.height > 0 ? { width: surface.width, height: surface.height } : window);
+  const { bottom } = frame ? { bottom: PLAIN.bottom } : plainBox(window, surface, insets?.bottom ?? null);
   const c = themes[theme];
   const direction = lang === 'he' ? 'rtl' : 'ltr';
   const text = (size: number, line: number, color: string, weight = 400, family = 'Heebo'): TextStyle => ({
@@ -71,11 +61,10 @@ export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebb
   });
 
   return (
-    <View testID="crash" onLayout={onLayout} style={[styles.fill, { backgroundColor: c.ground, direction }]}>
+    <View testID="crash" style={[styles.fill, { backgroundColor: c.ground, direction }]}>
       <CrashEntrance>
       {pebble ? <PlainPebble theme={theme} width={width} height={height} /> : null}
-      {offline ? <OfflineBar theme={theme} lang={lang} height={height} /> : null}
-      <View testID="crash-block" style={{ position: 'absolute', top: blockTop(height, offline), bottom, left: PLAIN.inset, right: PLAIN.inset }}>
+      <View testID="crash-block" style={{ position: 'absolute', top: blockTop(height), bottom, left: PLAIN.inset, right: PLAIN.inset }}>
         <ScrollView style={styles.fill} fadingEdgeLength={{ start: 0, end: PLAIN.fadeBottom }}
           contentContainerStyle={{ paddingTop: PLAIN.scrollPadTop, paddingBottom: PLAIN.scrollTail, gap: PLAIN.scrollGap }}>
           <Text testID="crash-title" accessibilityRole="header" allowFontScaling maxFontSizeMultiplier={VOICE_CAP}
@@ -102,32 +91,6 @@ export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebb
         </View>
       </View>
       </CrashEntrance>
-    </View>
-  );
-}
-
-/**
- * The prototype's offline bar (.offl, :86) on the entry screens: a struck cloud and one line, 46 from the top. Plain: a tint and a
- * hairline from the theme's own ink instead of the surface's glass, and the cloud built of two views instead of an icon component.
- */
-function OfflineBar({ theme, lang, height }: { theme: ThemeName; lang: Lang; height: number }) {
-  const c = themes[theme];
-  const ink = theme === 'night' ? PEBBLE.themes.night.text[1] : PEBBLE.themes.day.text[1];
-  const line = rgba(c.text2);
-  return (
-    <View testID="crash-offline" accessibilityLiveRegion="polite" pointerEvents="none"
-      style={{
-        position: 'absolute', top: offlineTop(height), left: OFFLINE.inset, right: OFFLINE.inset, flexDirection: 'row', alignItems: 'center',
-        gap: OFFLINE.between, paddingVertical: OFFLINE.padY, paddingHorizontal: OFFLINE.padX, borderRadius: OFFLINE.radius,
-        backgroundColor: rgbaString(ink, OFFLINE.fillAlpha), borderWidth: PLAIN.rim, borderColor: rgbaString(ink, OFFLINE.rimAlpha),
-      }}>
-      <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: OFFLINE.icon, height: OFFLINE.icon, alignItems: 'center', justifyContent: 'center' }}>
-        <View style={{ width: OFFLINE.icon - 2, height: OFFLINE.icon / 2, borderRadius: OFFLINE.icon / 3, borderWidth: OFFLINE.stroke, borderColor: line }} />
-        <View style={{ position: 'absolute', width: OFFLINE.icon + 2, height: OFFLINE.stroke, backgroundColor: line, transform: [{ rotate: '45deg' }] }} />
-      </View>
-      <Text testID="crash-offline-text" allowFontScaling style={{ ...face('Heebo', 400), flexShrink: 1, fontSize: OFFLINE.text, lineHeight: OFFLINE.line, color: rgba(c.text1), textAlign: 'left', writingDirection: lang === 'he' ? 'rtl' : 'ltr' }}>
-        {t('banner.entryOffline', lang)}
-      </Text>
     </View>
   );
 }

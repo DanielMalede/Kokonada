@@ -43,7 +43,6 @@ export const ACCOUNT_STRINGS = {
   'age.yearLabel': { he: 'שנת לידה', en: 'Birth year' },
   'age.consent': { he: 'הסכמה לשמירת תוצאת הבדיקה ותאריך המעבר שלה', en: 'I agree that the check result and the date I passed it are kept' },
   'age.consent18': { he: 'הסכמה לשמירת תוצאת הבדיקה ותאריך המעבר שלה, וגם של החודש והשנה שבהם מלאות 18', en: 'I agree that the check result and the date I passed it are kept, and also the month I turn 18' },
-  'age.consentWhy': { he: 'קודם בוחרים חודש ושנה', en: 'Choose a month and a year first', enStatus: D },
   'age.privacy': { he: 'מדיניות הפרטיות', en: 'Privacy policy' },
   'age.invalid': { he: 'התאריך לא נראה תקין. אפשר לבחור שוב.', en: "The date doesn't look right. You can choose again.", enStatus: D },
   'age.controller': { he: '[בעל השליטה במידע] · [כתובת לפניות פרטיות]', en: '[Data controller] · [privacy contact address]', enStatus: D },
@@ -84,7 +83,6 @@ export const ACCOUNT_STRINGS = {
   'e.code.deadExpired': { he: 'הקוד פג', en: 'Code expired' },
   'e.code.deadStale': { he: 'הקוד לא בתוקף', en: 'Code no longer valid' },
   'e.code.deadLocked': { he: 'הקוד נחסם', en: 'Code blocked' },
-  'e.mailapp': { he: 'לפתוח את אפליקציית המייל', en: 'Open the mail app', enStatus: D },
   'e.code.check': { he: 'לבדוק שוב', en: 'Check again' },
   'e.code.checking': { he: 'בודקים', en: 'Checking' },
   'e.code.paste': { he: 'הקוד נבדק לבד אחרי הספרה השישית. אפשר גם להדביק אותו. לא הגיע? כדאי לבדוק בספאם ובקידומי מכירות.', en: 'The code is checked on its own after the sixth digit. You can also paste it. Not there? Check spam and promotions.' },
@@ -217,8 +215,8 @@ export const ACCOUNT_STRINGS = {
   'logout.pendingWd': { he: 'ביטול ההסכמה: יישלח לבד כשהחיבור יחזור, גם בלי להיכנס שוב. עד אז הטלפון לא קורא ממקורות הגוף, אבל נתונים מ-Garmin Connect ממשיכים להגיע לשרת עד שהביטול יגיע.', en: 'Consent withdrawal: it will be sent on its own when the connection is back, even without signing in again. Until then the phone does not read body sources, but Garmin Connect data keeps reaching the server until the withdrawal arrives.', enStatus: D },
   'logout.pendingMoment': { he: 'מחיקת רגע: תישלח לבד כשהחיבור יחזור. אם האפליקציה תימחק לפני כן, הרגע יישאר בחשבון.', en: 'Moment deletion: it will be sent on its own when the connection is back. If the app is deleted before then, the moment stays in the account.' },
   'logout.pendingForget': { he: 'בקשה לשכוח משהו שנלמד: תישלח לבד כשהחיבור יחזור. אם האפליקציה תימחק לפני כן, מה שנלמד יישאר בחשבון.', en: 'A request to forget something learned: it will be sent on its own when the connection is back. If the app is deleted before then, what was learned stays in the account.', enStatus: D },
-  'logout.unsentMoments1': { he: 'רגע אחד שעוד לא עלה: יציאה עכשיו תמחק אותו מהטלפון, והוא לא יעלה לחשבון.', en: 'One moment that has not been uploaded: signing out now will delete it from the phone, and it will not be uploaded to the account.', enStatus: D }, // L931
-  'logout.unsentMomentsN': { he: '{n} רגעים שעוד לא עלו: יציאה עכשיו תמחק אותם מהטלפון, והם לא יעלו לחשבון.', en: '{n} moments that have not been uploaded: signing out now will delete them from the phone, and they will not be uploaded to the account.', enStatus: D }, // L931
+  'logout.unsentMoments1': { he: 'רגע אחד שעוד לא עלה והוא לא יעלה', en: 'One moment that has not been uploaded, and it will not be', enStatus: D },
+  'logout.unsentMomentsN': { he: '{n} רגעים שעוד לא עלו והם לא יעלו', en: '{n} moments that have not been uploaded, and they will not be', enStatus: D },
   'logout.export': { he: 'לשמור קודם עותק של הנתונים', en: 'Save a copy of the data first', enStatus: D },
   'logout.stay': { he: 'להישאר', en: 'Stay' },
   'logout.go': { he: 'יציאה', en: 'Sign out' },
@@ -264,7 +262,6 @@ export const ACCOUNT_STRINGS = {
   'delpend.momentsN': { he: '{n} רגעים שעוד לא עלו יימחקו גם הם.', en: '{n} moments that have not been uploaded will be deleted too.', enStatus: D },
   'delpend.start': { he: 'להתחלה', en: 'Back to the start' },
   'delpend.check': { he: 'לבדוק שוב', en: 'Check again' },
-  'delpend.tryFailed': { he: 'לא הצלחנו עכשיו. המחיקה נשארת בתור, וננסה שוב לבד.', en: "We couldn't just now. The deletion stays queued, and we will try again on our own.", enStatus: D },
   'delpend.now': { he: 'לנסות עכשיו', en: 'Try now' },
   'delpend.support': { he: 'פנייה לתמיכה', en: 'Contact support' },
   'delpend.cancel': { he: 'ביטול המחיקה', en: 'Cancel deletion' },
@@ -290,9 +287,6 @@ export const ACCOUNT_STRINGS = {
   'lock.active': { he: 'Kokonada פעילה', en: 'Kokonada is active' },
   'lock.spotify': { he: 'Spotify · מנגן', en: 'Spotify · playing' },
   'lock.spotifyOwn': { he: 'ההתראה של Spotify עצמה, לא של Kokonada.', en: "Spotify's own notification, not Kokonada's." },
-  'notif.preview': { he: 'כך היא נראית', en: 'What it looks like', enStatus: D },
-  'notif.previewApp': { he: 'Kokonada · עכשיו', en: 'Kokonada · now', enStatus: D },
-  'learned.error': { he: 'לא הצלחנו לטעון את מה שנלמד. אפשר לנסות שוב.', en: "We couldn't load what was learned. You can try again.", enStatus: D },
   'lock.remind': { he: 'רגע לעצור?', en: 'A moment to pause?' },
   'lock.remindTap': { he: 'נגיעה פותחת את הלוח.', en: 'Tap to open the board.' },
   'lock.remindNote': { he: 'התזכורת לא נשלחת בזמן סט, וגם לא ביום שכבר היה בו סט. על מסך הנעילה אין מילת מצב, מספר דופק או שם שיר.', en: "The reminder isn't sent during a set, or on a day that already had a set. The lock screen never shows a state word, heart-rate number or track name." },
@@ -493,8 +487,7 @@ export const ACCOUNT_STRINGS = {
   'exp.saveNote': { he: 'בשמירה בוחרים תיקייה, ושני הקבצים נשמרים בה. העותק שמחכה כאן נמחק אחרי 24 שעות או ביציאה מהחשבון.', en: 'When saving you pick a folder, and both files are saved there. The copy waiting here is deleted after 24 hours or when you sign out.' },
   'exp.share': { he: 'שיתוף…', en: 'Share…' },
   'exp.save': { he: 'שמירה בטלפון…', en: 'Save on the phone…' },
-  'exp.intro': { he: 'קובץ JSON מובנה, ולצידו סיכום קריא בשפת האפליקציה, שנפתח בכל דפדפן ומסביר כל שדה. כל נתון בסיכום מסומן במקור שלו (Garmin [דגם], Health Connect, Spotify).', en: 'A structured JSON file, and beside it a readable summary in the app\'s language that opens in any browser and explains every field. Each item in the summary is marked with its source (Garmin [model], Health Connect, Spotify).' },
-  'exp.intro.list': { he: 'הם כוללים:', en: 'They include:' }, // L678: the sentence about moments not sent stands between the two
+  'exp.intro': { he: 'קובץ JSON מובנה, ולצידו סיכום קריא בשפת האפליקציה, שנפתח בכל דפדפן ומסביר כל שדה. כל נתון בסיכום מסומן במקור שלו (Garmin [דגם], Health Connect, Spotify). הם כוללים:', en: 'A structured JSON file, and beside it a readable summary in the app\'s language that opens in any browser and explains every field. Each item in the summary is marked with its source (Garmin [model], Health Connect, Spotify). They include:' },
   'exp.i.account': { he: 'פרטי החשבון', en: 'Account details' },
   'exp.i.account.sub': { he: 'שם, מייל, שפה', en: 'Name, email, language' },
   'exp.i.consents': { he: 'ההסכמות שלך', en: 'Your consents' },
@@ -511,9 +504,6 @@ export const ACCOUNT_STRINGS = {
   'exp.i.tracks.sub': { he: 'הסטים ושמות השירים שעוד שמורים', en: 'Sets and track names still kept' },
   'exp.i.body': { he: 'קריאות הגוף', en: 'Body readings' },
   'exp.i.body.sub': { he: 'דופק ודופק במנוחה', en: 'Heart rate and resting heart rate', enStatus: 'drafted' },
-  'exp.i.body.pending': { he: 'יימחקו בשרת לפני שהקובץ יוכן', en: 'They will be deleted on the server before the file is made', enStatus: D }, // L678
-  'exp.i.body.done': { he: 'אין. הן נמחקו כשביטלת את ההסכמה', en: 'None. They were deleted when you withdrew your consent', enStatus: D }, // L678
-  'exp.i.body.none': { he: 'אין, כי לא נתת הסכמה', en: 'None, because you did not give consent', enStatus: D }, // L678
   'exp.i.inferred': { he: 'מה Kokonada הסיקה', en: 'What Kokonada inferred' },
   'exp.i.inferred.sub': { he: 'מילות מצב הגוף, קו הבסיס האישי ושינויים לעומת קו הבסיס שלך', en: 'Body-state words, your personal baseline and changes against it' },
   'exp.i.devices': { he: 'המכשירים', en: 'Devices' },
@@ -522,8 +512,6 @@ export const ACCOUNT_STRINGS = {
   'exp.unsent1': { he: 'רגע אחד שעוד לא עלה לא ייכלל בקובץ.', en: 'One moment that has not been uploaded will not be included in the file.', enStatus: D },
   'exp.unsentN': { he: '{n} רגעים שעוד לא עלו לא ייכללו בקובץ.', en: '{n} moments that have not been uploaded will not be included in the file.', enStatus: D },
   'exp.go': { he: 'הכנת הקובץ', en: 'Preparing the file' },
-  'exp.busyWd': { he: 'קודם שולחים את ביטול ההסכמה, ואחר כך מכינים את הקובץ.', en: 'First the withdrawal of consent is sent, then the file is prepared.', enStatus: D }, // L679
-  'exp.busyClose': { he: 'אפשר לסגור. הקובץ יחכה לך באזור האישי, תחת ייצוא.', en: 'You can close this. The file will wait for you in your personal area, under Export.', enStatus: D }, // L679
   'exp.busy': { he: 'מכינים את הקובץ. זה יכול לקחת כמה דקות.', en: 'Preparing the file. This can take a few minutes.', enStatus: D },
   'exp.offline': { he: 'צריך חיבור כדי להכין את הקובץ.', en: 'You need a connection to prepare the file.', enStatus: D },
   'exp.fail': { he: 'הקובץ לא הוכן כי החיבור נותק. שום דבר לא נשמר בטלפון.', en: 'The file was not prepared because the connection dropped. Nothing was saved on the phone.', enStatus: D },
@@ -618,7 +606,7 @@ export const ACCOUNT_STRINGS = {
   'share.date.sub': { he: 'היום והשעה של הרגע', en: "The moment's day and time" },
   'share.save': { he: 'שמירה לתמונות', en: 'Save to photos' },
   'share.go': { he: 'שיתוף…', en: 'Share…' },
-  'share.saved': { he: 'נשמר בתמונות', en: 'Saved to photos', enStatus: D }, // L807, said as a toast
+  'share.saved': { he: 'התמונה נשמרה.', en: 'The image was saved.', enStatus: D },
   'share.gone': { he: 'הרגע הזה כבר לא זמין.', en: 'This moment is no longer available.' },
   'share.noSave': { he: 'אי אפשר לשמור או לשתף כאן עדיין.', en: 'Saving or sharing is not available here yet.', enStatus: D },
   'share.saving': { he: 'שומרים…', en: 'Saving…', enStatus: D },
@@ -638,10 +626,4 @@ export const ACCOUNT_STRINGS = {
   'aireport.send': { he: 'שליחה', en: 'Send' },
   'aireport.unavailable': { he: 'הדיווח עוד לא נשלח: אין עדיין דרך לשלוח אותו מהגרסה הזאת.', en: 'The report was not sent: this version has no way to send it yet.', enStatus: D },
   'aireport.sent': { he: 'הדיווח נשלח. תודה.', en: 'The report was sent. Thank you.', enStatus: D },
-  // prototype L909, L970: the person cancelled the phone's confirmation
-  'del.notConfirmed': { he: 'המחיקה לא אושרה.', en: "Deletion wasn't confirmed." },
-  'exp.notConfirmed': { he: 'הייצוא לא אושר.', en: "Export wasn't confirmed." },
-  // prototype L490: back from the mail app
-  'e.restore': { he: 'חזרת. אפשר להזין את הקוד ששלחנו. הוא בתוקף עוד {m} דקות.', en: "You're back. You can enter the code we sent. It's valid for {m} more minutes." },
-  'e.restore1': { he: 'חזרת. אפשר להזין את הקוד ששלחנו. הוא בתוקף עוד דקה.', en: "You're back. You can enter the code we sent. It's valid for 1 more minute.", enStatus: D },
 } satisfies Record<string, Str>;

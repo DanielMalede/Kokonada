@@ -25,38 +25,14 @@ describe('P9 vault', () => {
   it('no consent: says so and offers to give it; with a grant: says it is active and offers the withdrawal', async () => {
     const h = await accountMount({ signedIn: true });
     h.signIn(GOOGLE);
-    // "Not given" is said only when the server said so (bodyConsent 'none'); until it did, the card claims nothing (next test).
-    await act(() => h.store.setState({ consentRecord: 'none' } as never));
     const r = await h.mount(<VaultScreen />);
     expect(texts(r.root)).toContain(he('vault.c.none'));
     expect(texts(r.root)).toContain(he('vault.c.give'));
     await act(() => h.store.setState({ grantId: 'g0' }));
     expect(texts(r.root)).toContain(he('vault.c.active'));
     expect(texts(r.root)).toContain(he('vault.c.withdraw'));
-    // The withdrawal is asked in place, in the dialog: it no longer goes through the whole consent text first (LOOK-3 finding 9).
     await press(r.root, he('vault.c.withdraw'));
-    expect(h.s().screen).not.toBe('consent');
-    expect(texts(r.root)).toContain(he('wd.title'));
-  });
-
-  it('a consent record that is not known: no chip says "not given" or "withdrawn"; the way to give it is there', async () => {
-    const h = await accountMount({ signedIn: true });
-    h.signIn(GOOGLE);
-    const r = await h.mount(<VaultScreen />);
-    expect(h.s().consentRecord).toBe('unknown');
-    expect(hostsById(r.root, 'vault-consent-state')).toHaveLength(0);
-    expect(texts(r.root)).not.toContain(he('vault.c.none'));
-    expect(texts(r.root)).not.toContain(he('vault.c.withdrawn'));
-    expect(texts(r.root)).toContain(he('vault.c.give'));
-    expect(texts(r.root)).toContain(he('vault.c.anytime'));
-  });
-
-  it('a withdrawal the server confirmed shows "withdrawn" even with nothing held', async () => {
-    const h = await accountMount({ signedIn: true });
-    h.signIn(GOOGLE);
-    await act(() => h.store.setState({ consentRecord: 'withdrawn' } as never));
-    const r = await h.mount(<VaultScreen />);
-    expect(texts(r.root)).toContain(he('vault.c.withdrawn'));
+    expect(h.s().screen).toBe('consent');
   });
 
   it('a withdrawal waiting for the server shows only its pending text and the retry: no "anytime" line, no give or withdraw button (prototype L602-604)', async () => {
@@ -258,37 +234,16 @@ describe('P9 vault, round 3: Health Connect, the strap, the age check', () => {
     h.signIn({ ...GOOGLE, newPhoneUntil: new Date(h.account.clock + 3600_000).toISOString() });
     await press(r.root, he('vault.age.withdraw'));
     expect(texts(r.root)).toContain(he('agewd.bodyNewOffline'));
-    // The deleting button waits: it is disabled (state and accessibility), and a call on the raw node opens nothing.
-    const go = byTestId(r.root, 'agewd-go');
-    expect(go).toHaveLength(1);
-    expect(go[0].props.disabled).toBe(true);
-    expect(go[0].props.accessibilityState).toMatchObject({ disabled: true });
-    await expect(press(r.root, he('agewd.go'))).rejects.toThrow('is disabled');
-    await act(() => go[0].props.onPress?.());
+    await press(r.root, he('agewd.go'));
     expect(h.s().sheet).toBeNull();
   });
 
-  it('the phone before this one (L609, BE-850): its model, how it left and when; nothing in its place when there is none', async () => {
+  it('the phone before this one is not drawn: no server route answers it, so nothing stands in its place', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
     const r = await h.mount(<VaultScreen />);
     expect(hostsById(r.root, 'vault-prev-phone')).toHaveLength(0);
     expect(texts(r.root)).not.toContain(he('vault.phone.prevHow'));
-    const ago = (days: number) => { const d = new Date(); d.setDate(d.getDate() - days); return d.toISOString(); };
-    const show = (days: number, how: 'replaced' | 'signed_out' = 'replaced') => act(() => { h.signIn({ ...GOOGLE, previousPhone: { model: 'Pixel 6', platform: 'android', signedOutAt: ago(days), how } }); });
-    await show(3);
-    for (const line of [he('vault.phone.prev', { model: 'Pixel 6' }), he('vault.phone.prevHow'), he('vault.phone.agoN', { n: 3 })]) expect(texts(r.root)).toContain(line);
-    await show(0);
-    expect(texts(r.root)).toContain(he('vault.phone.ago0'));
-    await show(1);
-    expect(texts(r.root)).toContain(he('vault.phone.ago1'));
-    // Signed out in another way: the line that says this phone did it would be untrue.
-    await show(2, 'signed_out');
-    expect(texts(r.root)).toContain(he('vault.phone.prev', { model: 'Pixel 6' }));
-    expect(texts(r.root)).not.toContain(he('vault.phone.prevHow'));
-    // The server has dropped it by then; an app that stayed open does too.
-    await show(31);
-    expect(hostsById(r.root, 'vault-prev-phone')).toHaveLength(0);
   });
 });
 

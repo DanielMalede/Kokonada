@@ -1,8 +1,7 @@
 // Text in a Pebble & Glass step: face, size and line height from the scale, the theme's text colour, scaling always on.
-import React, { useContext, useLayoutEffect, useRef } from 'react';
+import React from 'react';
 import { StyleSheet, Text, type StyleProp, type TextProps, type TextStyle } from 'react-native';
 import { rgbaString } from '../color/colour';
-import { LayerHeadingContext } from '../surface/layerFocus';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { STEPS, fontStyleFor, lineHeightFor, nearestWeight, sizeSp, tabularNumbers, textProps, weightAsked, type Step } from '../type/typeScale';
@@ -35,7 +34,7 @@ const NIGHT_SHADOW = { textShadowColor: rgbaString(SHADOW.color), textShadowOffs
  */
 function takeWeight(style: StyleProp<TextStyle>): { asked?: number; style: StyleProp<TextStyle> } {
   const flat = StyleSheet.flatten(style);
-  if (!flat || flat.fontWeight === undefined || flat.fontFamily !== undefined) return { style };
+  if (!flat || flat.fontWeight === undefined || flat.fontFamily === undefined) return { style };
   const { fontWeight, ...rest } = flat;
   return { asked: weightAsked(fontWeight), style: rest };
 }
@@ -44,15 +43,9 @@ export function PGText({ step, tone = 1, weight, numeric = true, caps = false, c
   const { t, direction, theme } = usePG();
   if (!STEPS.includes(step)) throw new Error(`unknown type step ${step}`);
   const own = takeWeight(style);
-  // A heading in a sheet or a dialog tells its layer where a screen reader is to stand.
-  const layer = useContext(LayerHeadingContext);
-  const node = useRef<React.ComponentRef<typeof Text>>(null);
-  const heading = rest.accessibilityRole === 'header';
-  useLayoutEffect(() => (heading && layer && node.current ? layer(node.current) : undefined), [heading, layer]);
   const face = fontStyleFor(step, own.asked !== undefined ? nearestWeight(step, own.asked) : caps ? weight ?? PEBBLE.typography.extra.weight600 : weight);
   return (
     <Text
-      ref={node}
       {...rest}
       {...textProps(step)}
       style={[

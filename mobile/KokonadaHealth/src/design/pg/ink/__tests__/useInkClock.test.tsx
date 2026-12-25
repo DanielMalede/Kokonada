@@ -14,8 +14,7 @@ function fakeTicker() {
     now: () => now,
   };
   const advance = (ms: number) => {
-    // After a long wait the sums of 1000/30 differ in their last bits: a timer due within a millionth of a millisecond is due.
-    const end = now + ms + 1e-6;
+    const end = now + ms;
     for (;;) {
       const due = [...timers.values()].filter((t) => t.next <= end).sort((a, b) => a.next - b.next)[0];
       if (!due) break;
@@ -23,7 +22,7 @@ function fakeTicker() {
       due.next += due.ms;
       act(() => due.fn());
     }
-    now = end - 1e-6;
+    now = end;
   };
   return { ticker, advance, count: () => timers.size };
 }

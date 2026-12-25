@@ -40,7 +40,7 @@ class OutboxRunner(
     }
     val base = apiBase() ?: return RunResult.RETRY
     while (true) {
-      val item = OutboxPolicy.next(store.items(accountId)) ?: return done(accountId, token)
+      val item = OutboxPolicy.next(store.items(accountId)) ?: return RunResult.DONE
       if (!store.claim(accountId, item.id)) continue
       val r = http.execute(request(base, item, token.token))
       val deletion = item.kind != OutboxKind.CONSENT_WITHDRAW
@@ -51,8 +51,6 @@ class OutboxRunner(
           store.remove(accountId, item.id)
           onSent(item.id, item.kind.wire, "done")
         }
-        // H-25: the server holds no such grant, so nothing is left to withdraw. A 404 without that code proves nothing.
-        r.status == 404 && !deletion && codeOf(r.body) == "GRANT_NOT_FOUND" -> { store.remove(accountId, item.id); onSent(item.id, item.kind.wire, "done") }
         r.status == 404 && deletion -> { store.remove(accountId, item.id); onSent(item.id, item.kind.wire, "not_found") }
         r.status == -1 || r.status >= 500 || r.status == 429 -> {
           store.setState(accountId, item.id, OutboxState.QUEUED, tried = if (r.left && r.status != 429) true else item.tried)
@@ -68,28 +66,17 @@ class OutboxRunner(
     }
   }
 
-  /** MB-740: nothing waits any more. On a phone signed out of the account, the token it was sent with is of no further use. */
-  private fun done(accountId: String, used: EraseToken): RunResult {
-    if (store.signedIn() != accountId && store.items(accountId).isEmpty() && store.token(accountId) == used) store.deleteToken(accountId)
-    return RunResult.DONE
-  }
-
-  private fun codeOf(body: String?): String? = runCatching { JSONObject(body ?: "").optString("code") }.getOrNull()
-
   private fun expired(iso: String): Boolean =
     runCatching { Instant.parse(iso).toEpochMilli() <= nowMs() }.getOrDefault(true) // RA-12: unreadable = expired
 
   companion object {
-    /** The one purpose an erase token may withdraw; the server refuses a body without it (H-25). */
-    private const val HEALTH_PURPOSE = "health_biometric_processing"
-
     fun request(base: String, item: OutboxItem, token: String): HttpSpec {
       val root = base.trimEnd('/')
       val h = mapOf("Authorization" to "Bearer $token", "Idempotency-Key" to item.id, "Content-Type" to "application/json")
       return when (item.kind) {
         OutboxKind.CONSENT_WITHDRAW -> HttpSpec(
           "POST", "$root/api/consent/withdraw", h,
-          JSONObject().put("purpose", HEALTH_PURPOSE).put("grantId", item.grantId).put("clientAt", item.clientAt).put("deviceId", item.deviceId).toString(),
+          JSONObject().put("grantId", item.grantId).put("clientAt", item.clientAt).put("deviceId", item.deviceId).toString(),
         )
         OutboxKind.MOMENT_DELETE -> HttpSpec(
           "DELETE", "$root/api/moments/" + URLEncoder.encode(item.momentId, "UTF-8").replace("+", "%20") + "?forget=" + (item.forget == true),

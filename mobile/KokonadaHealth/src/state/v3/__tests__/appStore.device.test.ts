@@ -163,18 +163,13 @@ describe('device — boot and the Spotify link', () => {
     expect(env.srv.log.some((l) => l.event === 'set_start')).toBe(false);
   });
 
-  // MB-803: the server cannot know (BE-858), so no build is refused for it; the sheet opens from the board, when Spotify says so.
-  it('no Premium: the sheet opens from what Spotify said, never from a build; the points stay', async () => {
-    const env = await setup({ failBuild: 'GENERIC' });
+  it('a build refused for no Premium returns to the board with the Premium sheet; the points stay', async () => {
+    const env = await setup({ failBuild: 'SPOTIFY_NOT_PREMIUM' });
     env.s().go('session');
     env.s().tapPlate({ x: 0.3, y: -0.4 });
     await env.s().makeSet();
     await flush();
-    expect([env.s().screen, env.s().sheet, env.s().set.failure]).toEqual(['genesis', null, 'server']);
-    env.s().backToBoard();
-    env.player.onDemand = false; env.player.askOnDemand();
-    expect(env.s().device.spotifyPremium).toBe(false);
-    env.s().openSheet({ kind: 'nopremium' });
+    expect(env.s().screen).toBe('session');
     expect(env.s().sheet).toEqual({ kind: 'nopremium' });
     expect(env.s().taps).toHaveLength(1);
     expect(env.s().set.phase).toBe('idle');

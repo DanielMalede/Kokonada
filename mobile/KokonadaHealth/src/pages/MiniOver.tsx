@@ -3,11 +3,11 @@
 // ScreenFrame takes `miniShown`, so its list fades out and ends over the player; nothing changes when no set plays.
 import { useState } from 'react';
 import { useApp } from '../app/AppContext';
-import { MiniPlayer, miniStands } from './P2/v3/MiniPlayer';
+import { MiniPlayer } from './P2/v3/MiniPlayer';
 import { miniExtra } from './P2/v3/boardLayout';
 
 export function useMiniShown(): boolean {
-  return useApp((s) => miniStands(s.set.phase));
+  return useApp((s) => s.set.phase === 'playing');
 }
 
 /** How much taller than its 58 the mini player is now (large text), for the list that ends over it, and where it tells its height. */

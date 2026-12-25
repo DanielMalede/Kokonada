@@ -67,7 +67,7 @@ function worstText(theme: Theme, look: LookName, at: (x: number, y: number) => [
 const field = Skia.RuntimeEffect.Make(INK_SKSL) as SkRuntimeEffect;
 const live = (rgb: Rgb9, place: Place, glow = 1): InkLive => ({
   t: makeShared(2.4), place: makeShared(place), look: makeShared({ rgb, mk: 1 }), opacity: makeShared(1),
-  genesis: makeShared(glow === 1 ? NO_GENESIS : { ...genesisAt(3), glow }), blooms: makeShared([]), ink: makeShared(0), speed: makeShared(0),
+  genesis: makeShared(glow === 1 ? NO_GENESIS : { ...genesisAt(3), glow }), blooms: makeShared([]),
 }) as unknown as InkLive;
 const NO_PEBBLE: Place = { x: 195, y: 420, r: 0, ink: 1 };
 

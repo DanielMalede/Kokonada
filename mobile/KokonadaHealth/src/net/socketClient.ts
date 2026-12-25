@@ -280,7 +280,7 @@ export class KokonadaSocket {
     if (this.pending && this.pending.epoch !== this.epoch) this.dropPending();
     if (this.pending) {
       const p = this.pending;
-      if (__DEV__) console.log('[koko] RE-SENDING pending request after (re)connect:', p.kind, 'reqId=', p.reqId);
+      console.log('[koko] RE-SENDING pending request after (re)connect:', p.kind, 'reqId=', p.reqId);
       if (p.kind === 'playlist') this.socket?.emit('request_playlist', { reqId: p.reqId });
       else this.socket?.emit('request_heart_playlist', { reqId: p.reqId, heartRate: this.currentRate(p) });
     }
@@ -369,7 +369,7 @@ export class KokonadaSocket {
   };
 
   private handlePlaylist = (payload: any) => {
-    if (__DEV__) console.log('[koko] playlist_ready received tracks=', payload?.tracks?.length,
+    console.log('[koko] playlist_ready received tracks=', payload?.tracks?.length,
       'reqId=', payload?.reqId, 'trigger=', payload?.trigger, 'latest=', this.latestReqId);
     if (!payload) return;
     // Live-mode band recalibration: the server auto-pushes a `biometric` playlist with no
@@ -394,7 +394,7 @@ export class KokonadaSocket {
   // and auto-retry the SAME pending request on a bounded schedule — the user never sees a
   // hard error for a brand-new account. Budget-exhausted → degrade to a soft error.
   private handleBuilding = (payload?: any) => {
-    if (__DEV__) console.log('[koko] playlist_building received: hasMessage=', typeof payload?.message === 'string', 'reqId=', payload?.reqId,
+    console.log('[koko] playlist_building received: hasMessage=', typeof payload?.message === 'string', 'reqId=', payload?.reqId,
       'retries=', this.buildingRetries, 'latest=', this.latestReqId);
     // Same reqId gate as every response — a superseded request stays silent.
     if (!payload || payload.reqId !== this.latestReqId || this.latestReqId === 0) return;
@@ -425,7 +425,7 @@ export class KokonadaSocket {
       // reconnect, and handleConnect re-sends `pending` too: that re-send is the retry.
       if (!this.isConnected()) return;
       const p = this.pending;
-      if (__DEV__) console.log('[koko] building retry — re-sending request reqId=', reqId);
+      console.log('[koko] building retry — re-sending request reqId=', reqId);
       if (p.kind === 'playlist') this.socket?.emit('request_playlist', { reqId });
       else this.socket?.emit('request_heart_playlist', { reqId, heartRate: this.currentRate(p) });
     }, this.deps.buildingRetryMs ?? DEFAULT_BUILDING_RETRY_MS);
@@ -473,7 +473,7 @@ export class KokonadaSocket {
   }
 
   private handlePlaylistError = (payload: any) => {
-    if (__DEV__) console.log('[koko] playlist_error received: hasMessage=', typeof payload?.message === 'string', 'reqId=', payload?.reqId, 'latest=', this.latestReqId);
+    console.log('[koko] playlist_error received: hasMessage=', typeof payload?.message === 'string', 'reqId=', payload?.reqId, 'latest=', this.latestReqId);
     // Same reqId gate as playlist responses — a superseded request stays silent.
     if (!payload || payload.reqId !== this.latestReqId || this.latestReqId === 0) return;
     if (this.pending?.reqId === payload.reqId) this.pending = null; // delivered — stop re-issuing
@@ -568,7 +568,7 @@ export class KokonadaSocket {
     this.latestReqId = this.reqCounter;
     this.pending = { kind: 'playlist', reqId: this.latestReqId, epoch: this.deps.getEpoch?.() };
     this.clearBuildingTimer(); this.buildingRetries = 0; // fresh request → fresh building budget
-    if (__DEV__) console.log('[koko] → request_playlist reqId=', this.latestReqId, 'hasSocket=', !!this.socket);
+    console.log('[koko] → request_playlist reqId=', this.latestReqId, 'hasSocket=', !!this.socket);
     if (!this.isConnected()) return this.latestReqId; // handleConnect sends it, the intent first (MB-278)
     this.emitEmotion();
     this.socket?.emit('request_playlist', { reqId: this.latestReqId });
@@ -588,8 +588,8 @@ export class KokonadaSocket {
     const at = typeof sampledAt === 'number' && Number.isFinite(sampledAt) ? sampledAt : undefined;
     this.pending = { kind: 'heart', reqId: this.latestReqId, heartRate, heartRateAt: at, epoch: this.deps.getEpoch?.() };
     this.clearBuildingTimer(); this.buildingRetries = 0; // fresh request → fresh building budget
-    // RA-45: whether a heart rate rides along, never the value (and the line itself is a debug build's only).
-    if (__DEV__) console.log('[koko] → request_heart_playlist reqId=', this.latestReqId, 'hasHr=', heartRate != null, 'hasSocket=', !!this.socket);
+    // RA-45: whether a heart rate rides along, never the value (a release build logs to logcat).
+    console.log('[koko] → request_heart_playlist reqId=', this.latestReqId, 'hasHr=', heartRate != null, 'hasSocket=', !!this.socket);
     if (!this.isConnected()) return this.latestReqId; // handleConnect sends it (MB-278)
     this.socket?.emit('request_heart_playlist', { reqId: this.latestReqId, heartRate });
     return this.latestReqId;

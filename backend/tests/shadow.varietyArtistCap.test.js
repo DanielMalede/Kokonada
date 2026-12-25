@@ -1,7 +1,7 @@
 'use strict';
 
-// RA-303: a full playlist of 60 artists needs no genre search (it once looked short and spent six to nine of them, whose answer was then
-// dropped again). RA-313: the pool is not trimmed by artist ids either: the 50-id limit belongs to the tag lookup, where the ids are read.
+// RA-303: the plan's artist cap (the genre lookup reads at most 50 artist ids in one request) must neither make a full playlist look
+// short, which spent six to nine genre searches whose answer the cap then dropped again, nor count only the lead artist of a track.
 
 process.env.NODE_ENV = 'test';
 process.env.SPOTIFY_CLIENT_ID = 'cid';
@@ -32,29 +32,32 @@ beforeEach(() => {
   });
 });
 
+const idsOfAll = (tracks) => new Set(tracks.flatMap((t) => t.artists.map((a) => a.id)));
+
 describe('a full playlist of 60 artists needs no genre search, at every step that has a plan', () => {
   test.each(['very_close', 'close', 'varied', 'very_varied'])('%s', async (variety) => {
     const out = await spotify.fetchVibeDiscovery('at', QUERY, { limit: 60, variety });
     expect(trackSearches).toBe(0);
-    expect(out).toHaveLength(60); // nothing is dropped for its artists
+    expect(idsOfAll(out).size).toBeLessThanOrEqual(50); // the one tag batch
+    expect(out.length).toBeGreaterThanOrEqual(50);
   });
 });
 
-describe('a full playlist whose tracks name several artists stays a full pool (RA-313)', () => {
-  test('sixty tracks that each name a second artist keep all sixty and need no genre search', async () => {
+describe('the cap counts every artist a track names, as the genre lookup reads them', () => {
+  test('sixty tracks that each name a second artist keep at most 50 ids in all', async () => {
     tracksOfPlaylist = () => Array.from({ length: 60 }, (_, i) => trackOf(i + 1, [{ id: `b${i + 1}`, name: `B${i + 1}` }]));
     const out = await spotify.fetchVibeDiscovery('at', QUERY, { limit: 60, variety: 'close' });
-    expect(out).toHaveLength(60);
-    expect(trackSearches).toBe(0);
+    expect(idsOfAll(out).size).toBeLessThanOrEqual(50);
+    expect(trackSearches).toBe(0); // the playlist was full; the cap only trims it
   });
 
-  test('shapePool keeps a track that brings new artist ids, and one of an artist already counted', () => {
+  test('shapePool leaves out a track that would bring the 51st id, and keeps later tracks of artists already counted', () => {
     const plan = planFor('close', QUERY, { limit: 60 });
     const lead = Array.from({ length: 49 }, (_, i) => trackOf(i + 1));
-    const crowd = trackOf(100, [{ id: 'x1', name: 'X1' }]);
-    const again = trackOf(200); again.artists = [{ id: 'a1', name: 'A1' }];
+    const crowd = trackOf(100, [{ id: 'x1', name: 'X1' }]); // 2 new ids: 49 + 2 > 50
+    const again = trackOf(200); again.artists = [{ id: 'a1', name: 'A1' }]; // an artist already counted
     const out = shapePool([[...lead, crowd, again]], plan, 60);
-    expect(out.map((t) => t.id)).toEqual([...lead.map((t) => t.id), crowd.id, again.id]);
+    expect(out.map((t) => t.id)).toEqual([...lead.map((t) => t.id), again.id]);
   });
 });
 

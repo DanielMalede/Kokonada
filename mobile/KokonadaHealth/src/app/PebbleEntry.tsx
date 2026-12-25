@@ -57,7 +57,7 @@ async function lookAhead(accountId: string): Promise<void> {
 export function pebbleServices(): MountServices {
   const known = () => {
     const now = signedIn.current();
-    return now ? { id: now.accountId, kind: 'google' as const, email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()), name: nameOf({ displayName: now.name }), ...(now.legal ? { legal: now.legal } : {}), ...(now.previousPhone ? { previousPhone: now.previousPhone } : {}) } : null;
+    return now ? { id: now.accountId, kind: 'google' as const, email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()), name: nameOf({ displayName: now.name }), ...(now.legal ? { legal: now.legal } : {}) } : null;
   };
   const account = accountServices(known, lookAhead, () => appLang(phone));
   const who = signedIn.current();
@@ -70,7 +70,7 @@ export function pebbleServices(): MountServices {
   return {
     ...session, ...account,
     stopHealth: v3Health.withdrawn,
-    health: { linked: v3Health.linked, changed: v3Health.changed, isLinked: v3Health.isLinked, importState: v3Health.importState, onImport: v3Health.onImport, holdImport: v3Health.holdImport },
+    health: { linked: v3Health.linked, changed: v3Health.changed, isLinked: v3Health.isLinked },
     liveHr: withHealthConnect(session.liveHr, v3Health),
     restored: ignition.restoredKey() === who.key,
     ...(here ? { arrived: { screen: here.spotify ? 'session' as const : 'connect' as const, toast: 'toast.googleIn' as const } } : {}),

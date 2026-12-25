@@ -103,12 +103,6 @@ export function motionPlan(reducedMotion: boolean): MotionPlan {
   };
 }
 
-/** A toast's hold with the phone's own wish (A11Y-17): Android's "time to take action" (getRecommendedTimeoutMillis) can make it
- *  longer, never shorter than its reading time. */
-export function toastHoldMs(readingMs: number, recommendedMs: number | undefined): number {
-  return typeof recommendedMs === 'number' && Number.isFinite(recommendedMs) ? Math.max(readingMs, recommendedMs) : readingMs;
-}
-
 /** How long a toast stays: 4 s, or a second for every 14 letters when it is longer (the prototype's reading time). */
 export function toastMs(text: string): number {
   return Math.max(M.toast.minVisibleMs, Math.round(text.length * PROTO.toastPerCharMs));

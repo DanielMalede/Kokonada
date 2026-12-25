@@ -74,4 +74,4 @@ export type DeletionStatus = { state: 'pending' | 'done' };
 // H-50 POST /api/auth/refresh: unchanged shape; a revoked device's family answers 401 SESSION_REVOKED.
 // H-51 POST /api/auth/google (CHANGED): the body gains `installation`.
 export type GoogleSignInV3Fields = { installation: Installation };
-// H-52 POST /api/auth/apple: removed. H-53 POST /api/auth/logout: the same call; the phone's erase token then only withdraws.
+// H-52 POST /api/auth/apple: removed. H-53 POST /api/auth/logout: unchanged.

@@ -1,10 +1,9 @@
 // The one rule for the ink of the words on the pebble (prototype :552, :700), used by the board, the body reading and You.
-import { SW } from '../../__tests__/__fixtures__/swatches';
 import { INK, WHITE } from '../paint';
 import { pebbleInk, rgbOf } from '../pebbleInk';
 
-const LIGHT = { p: SW.WHITE, a: SW.WHITE };
-const DEEP = { p: SW.NAVY, a: SW.SLATE };
+const LIGHT = { p: '#F4EFD8', a: '#F4EFD8' };
+const DEEP = { p: '#1B2A4A', a: '#23407A' };
 
 describe('the ink of the words on the pebble', () => {
   it('a clear pebble leaves the screen its own text colour', () => {

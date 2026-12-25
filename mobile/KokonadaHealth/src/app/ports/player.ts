@@ -16,27 +16,11 @@ export type PlayerSound = 'ok' | 'loading' | 'stopped' | 'closed' | 'elsewhere';
 export type PlayerLink = 'connected' | 'needs_sign_in' | 'not_installed' | 'failed';
 
 /** RA-B19: the `code` of a pause or a resume the player took and did not answer in time: it may still happen. */
-export type NoAnswer = 'NO_ANSWER';
+export const NO_ANSWER = 'NO_ANSWER';
 
 export interface PlayerPort {
-  /**
-   * Starts the set's queue from its first track; false when the player refused (no app, not premium). `contextUri`: the
-   * playlist that holds the same tracks in the same order; the player may play that instead, and goes song by song without it.
-   */
-  play(uris: string[], opts?: { contextUri?: string | null }): Promise<boolean>;
-  /**
-   * Replaces the songs from place `fromIndex` to the end while the set plays. The current song, one being started and the
-   * songs before them never change. False: no set plays, or the set has no such place.
-   */
-  replaceTail?(fromIndex: number, uris: string[]): Promise<boolean>;
-  /** Reads where the player is now and tells it as a change (the app was away and may have missed some). */
-  look?(): Promise<void>;
-  /**
-   * MB-754: whether the set's music plays now, asked of the player itself after a time nothing was told; a yes is told as a
-   * change too. False: paused, closed, or it plays something that is not the set's (a stop after that leaves that music
-   * alone). Null: there was no answer. Absent: the player tells every change.
-   */
-  playsNow?(): Promise<boolean | null>;
+  /** Starts the set's queue from its first track; false when the player refused (no app, not premium). */
+  play(uris: string[]): Promise<boolean>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   next(): Promise<void>;

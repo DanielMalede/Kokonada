@@ -18,7 +18,6 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SpotifyMark } from '../../P3/v3/SpotifyMark';
-import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
 import { curveKey, dashSpans, samplePath, VIEW_H, VIEW_W } from './energyCurve';
 import { bidiIsolate } from '../../../design/pg/type/typeScale';
 import { accentFill } from '../../accentFill';
@@ -234,7 +233,6 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
   const tr = useT();
   const a = useActions();
   const queue = useApp(useShallow((s) => s.tracks.slice(s.player.index + 1, s.player.index + 3)));
-  const playLabel = useSpotifyLabel('play');
   const live = playingNow && queue.length > 0;
   const played = !live && !d.tracksExpired && !!d.tracks?.length;
   if (!live && !played) return null;
@@ -250,7 +248,7 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
             <Row key={`${t.uri}:${i}`} testID="rcpt-track" title={t.title ?? ''} sub={t.artist ?? ''}
               accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
               onPress={() => { void a.spotifyOpenApp(t.uri); }}
-              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{playLabel}</Txt>} />
+              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{tr('upnext.playOn')}</Txt>} />
           ))}
         </RowGroup>
       ) : <PlayedList momentId={d.momentId} variant="group" />}
@@ -279,7 +277,7 @@ export function ReceiptScreen() {
   return (
     <ScreenFrame testID="receipt">
       <BackBar testID="receipt-back" label={tr(receipt.back === 'playing' ? 'rcpt.back.playing' : 'archive.tab')} onPress={() => a.back()} />
-      <PGText step="voice.m" accessibilityRole="header" style={{ textAlign: 'left' }}>{tr('rcpt.title')}</PGText>
+      <PGText step="voice.m" style={{ textAlign: 'left' }}>{tr('rcpt.title')}</PGText>
       {receipt.state === 'loading' || receipt.state === 'idle' ? <Txt v="body" tone={2} live>{tr('rcpt.loading')}</Txt> : null}
       {receipt.state === 'gone' || receipt.state === 'error' ? (
         <View style={{ gap: space.s12, alignItems: 'flex-start' }}>
@@ -289,9 +287,9 @@ export function ReceiptScreen() {
       ) : null}
       {ready && head ? (
         <>
-          {!online ? <EnterView joins style={{ flex: 0 }}><Note>{tr('rcpt.stale')}</Note></EnterView> : null}
+          {!online ? <EnterView style={{ flex: 0 }}><Note>{tr('rcpt.stale')}</Note></EnterView> : null}
           <GlassPanel usage="tiles" radius={TILE} testID="rcpt-head" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
-            <Txt v="voiceS" role="text" style={{ lineHeight: pm.n30 }}>{tr(head)}</Txt>
+            <Txt v="voiceS" style={{ lineHeight: pm.n30 }}>{tr(head)}</Txt>
             <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head) })}
               style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}>
               <Txt v="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr('aireport.title')}</Txt>

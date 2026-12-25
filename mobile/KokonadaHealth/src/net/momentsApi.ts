@@ -78,9 +78,4 @@ export class MomentsApi {
     const forget = q.forget ?? true;
     return this.http.request<null>('DELETE', `/api/moments/${encodeURIComponent(momentId)}?forget=${forget}`);
   }
-
-  /** H-61: H-08 for a note whose moment id never reached the phone. 204 also when there is no such note, and no tombstone. */
-  removeByClient(clientId: string, q: DeleteMomentQuery = {}): Promise<HttpResult<null>> {
-    return this.http.request<null>('DELETE', `/api/moments/by-client/${encodeURIComponent(clientId)}?forget=${q.forget ?? true}`);
-  }
 }

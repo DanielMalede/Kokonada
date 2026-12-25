@@ -25,7 +25,6 @@ import { exportKeeper } from './exportFiles';
 import { newId } from './ids';
 import { thisPhone } from './thisPhone';
 import type { Lang } from '../i18n/v3/t';
-import { previousPhoneOf } from '../state/v3/previousPhone';
 import type { AccountPort, AccountSession, GoogleFailKind, GoogleOutcome, PortFail } from '../state/v3/accountPort';
 
 const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
@@ -46,10 +45,7 @@ const LOGOUT_WAIT_MS = 3_000;
 /** The name the server holds, or null when it holds none. */
 export const nameOf = (u: { displayName?: unknown }): string | null => (typeof u.displayName === 'string' && u.displayName.trim() ? u.displayName.trim() : null);
 
-const sessionOf = (u: KokonadaUser, at: number): AccountSession => {
-  const previousPhone = previousPhoneOf(u);
-  return { id: u.id, kind: 'google', email: u.email, newPhoneUntil: newPhoneUntilOf(at), name: nameOf(u), ...(previousPhone ? { previousPhone } : {}) };
-};
+const sessionOf = (u: KokonadaUser, at: number): AccountSession => ({ id: u.id, kind: 'google', email: u.email, newPhoneUntil: newPhoneUntilOf(at), name: nameOf(u) });
 
 /**
  * `known`: the account the app already holds a session for (signed in before this store, through the v2 flow or a

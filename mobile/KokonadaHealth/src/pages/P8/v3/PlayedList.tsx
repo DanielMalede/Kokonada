@@ -13,7 +13,6 @@ import { momentTrackTitles, type MomentTitlesView } from '../../../state/v3/appS
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
 import { isLinkable, SPOTIFY_LIST_MAX } from '../../P3/v3/SpotifyMark';
-import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
 import { ART_PLACEHOLDER, artOf } from '../../P3/v3/PlayingParts';
 import type { StrKey } from '../../../i18n/v3/t';
 import { pm } from '../../pageMetrics';
@@ -43,8 +42,6 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }
 }) {
   const tr = useT();
   const { c } = useUi();
-  const playLabel = useSpotifyLabel('play');
-  const openLabel = useSpotifyLabel('open');
   if (view.state === 'idle' || view.state === 'loading') {
     return (
       <View testID="played-loading" accessibilityLiveRegion="polite" accessibilityLabel={tr('played.loading')} style={{ gap: space.s8 }}>
@@ -87,13 +84,13 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }
     return (
       <Row cover key={t.id} testID="played-row" title={t.title} sub={artists} accessibilityLabel={label} leading={<Thumb art={t.art} />}
         onPress={openable ? () => onOpen(t.uri as string) : undefined}
-        trailing={openable ? <Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{playLabel}</Txt> : undefined} />
+        trailing={openable ? <Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{tr('upnext.playOn')}</Txt> : undefined} />
     );
   });
   return (
     <View testID="played-ready" style={{ gap: space.s4 }}>
       {variant === 'group' ? <RowGroup testID="played-rows">{rows}</RowGroup> : rows}
-      {rows.length ? <GlassButton testID="played-open-spotify" size="pill" caps label={openLabel} onPress={onOpenSpotify} style={{ alignSelf: 'flex-start' }} /> : null}
+      {rows.length ? <GlassButton testID="played-open-spotify" size="pill" caps label={tr('play.openSpotify')} onPress={onOpenSpotify} style={{ alignSelf: 'flex-start' }} /> : null}
       {!view.complete ? (
         <View testID="played-partial" accessibilityLiveRegion="polite" style={{ gap: space.s2, alignItems: 'flex-start' }}>
           <Txt v="caption" tone={2}>{view.retryAfterSec !== null ? tr('played.partialWait', { w: waitWords(tr, view.retryAfterSec) }) : tr('played.partial')}</Txt>
@@ -108,5 +105,5 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }
 export function PlayedList({ momentId, variant }: { momentId: string; variant: Variant }) {
   const a = useActions();
   const view = useApp((s) => momentTrackTitles(s, momentId));
-  return <PlayedListView view={view} variant={variant} onOpen={(uri) => { void a.spotifyOpenApp(uri); }} onRetry={() => { void a.loadMomentTitles(momentId); }} onOpenSpotify={() => { void a.spotifyOpenDoor(); }} />;
+  return <PlayedListView view={view} variant={variant} onOpen={(uri) => { void a.spotifyOpenApp(uri); }} onRetry={() => { void a.loadMomentTitles(momentId); }} onOpenSpotify={() => { void a.spotifyOpenApp(); }} />;
 }

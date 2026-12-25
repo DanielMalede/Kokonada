@@ -21,7 +21,6 @@ class SpotifyRemote: NSObject {
   @objc func pause(_ resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) { unsupported(reject) }
   @objc func resume(_ resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) { unsupported(reject) }
   @objc func getCapabilities(_ resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) { unsupported(reject) }
-  @objc func getPlayOrder(_ resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) { unsupported(reject) }
   @objc func switchToLocalDevice(_ resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) { unsupported(reject) }
   @objc func getPlayerState(_ resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) { unsupported(reject) }
 }

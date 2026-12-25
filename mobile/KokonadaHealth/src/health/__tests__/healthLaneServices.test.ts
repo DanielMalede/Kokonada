@@ -854,35 +854,3 @@ describe('createInterimPushDemand — the uid a choice is recorded under (RA-5)'
     expect(d.current()).toBe(true);
   });
 });
-
-// MB-789: the mark of a half-finished history upload belongs to the grant the server named, for this account only.
-describe('currentGrantId', () => {
-  it('is the grant of the last answer; an answer that did not come changes nothing; a withdrawal ends it', async () => {
-    const w = load();
-    running = w.svc.healthLane;
-    w.signIn('user-1');
-    mockHc.granted = [HC_GRANT];
-    backend.consent = { granted: true, staleVersion: false, grantId: 'g1' } as FakeBackend['consent'];
-    expect(w.svc.currentGrantId('user-1')).toBeNull();
-    await w.svc.healthLane.evaluate();
-    expect([w.svc.currentGrantId('user-1'), w.svc.currentGrantId('user-2')]).toEqual(['g1', null]);
-    backend.consentMode = 'offline';
-    await w.svc.healthLane.evaluate();
-    expect(w.svc.currentGrantId('user-1')).toBe('g1');
-    backend.consentMode = 'ok';
-    backend.consent = { granted: false, staleVersion: false, grantId: null } as FakeBackend['consent'];
-    await w.svc.healthLane.evaluate();
-    expect(w.svc.currentGrantId('user-1')).toBeNull();
-  });
-
-  it('a withdrawal made here ends it at once', async () => {
-    const w = load();
-    running = w.svc.healthLane;
-    w.signIn('user-1');
-    mockHc.granted = [HC_GRANT];
-    backend.consent = { granted: true, staleVersion: false, grantId: 'g1' } as FakeBackend['consent'];
-    await w.svc.healthLane.evaluate();
-    await w.svc.onConsentWithdrawn();
-    expect(w.svc.currentGrantId('user-1')).toBeNull();
-  });
-});

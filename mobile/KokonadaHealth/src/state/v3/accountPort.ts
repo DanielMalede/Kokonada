@@ -11,14 +11,13 @@
 import type { AuthRevokedReason, Lang } from '../../net/wire';
 import type { OnPhoneExport } from '../../storage/wordsStore';
 import type { LegalVersions } from './legalVersions';
-import type { PreviousPhone } from './previousPhone';
 
 export type AccountKind = 'google' | 'email';
 
 /** `newPhoneUntil`: the instant the 24 h window after a new installation ends (spec r12), or null. `name`: what the
  *  server calls the person (GET /me); absent or null while it is not known. `legal`: the versions of the terms and the policy
  *  it names; absent while it names none. */
-export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null; legal?: LegalVersions; /** The phone signed in before this one; absent when there is none to tell of. */ previousPhone?: PreviousPhone };
+export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null; legal?: LegalVersions };
 
 export type PortFail = { ok: false; code: string; retryAfterSec?: number; triesLeft?: number };
 export type PortResult<T> = { ok: true; data: T } | PortFail;
@@ -69,11 +68,6 @@ export interface AccountPort {
   stepUpVerify(action: StepUpAction, code: string): Promise<PortResult<{ stepUpToken: string }>>; // H-44
   deleteAccount(proof: Proof): Promise<PortResult<{ receipt: string }>>; // H-47
   deletionStatus(receipt: string): Promise<PortResult<{ state: 'pending' | 'done' }>>; // H-48
-  /**
-   * SP-10: the person proves who they are and nothing is asked for: the export that waits on this phone is about to leave it.
-   * Only for a phone with no screen lock (a password, or Google's window). An empty proof is never ok.
-   */
-  confirmIdentity?(proof: Proof): Promise<PortResult<Record<string, never>>>;
   exportData(proof: Proof): Promise<PortResult<{ handle: string; sizeLabel: string }>>; // H-49
   /**
    * Deletes the health data a withdrawal from a new phone held back, before its retention date. No contract item
@@ -91,8 +85,7 @@ export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_s
 export interface DevicePort {
   /** Opens the mail app with the address, subject and body; false when there is none. */
   openMail(to: string, subject: string, body: string): Promise<boolean>;
-  /** 'shown': copied, and the phone itself already told the person (Android 13 and up). False: nothing was copied. */
-  copy(text: string): Promise<boolean | 'shown'>;
+  copy(text: string): Promise<boolean>;
   openSettings(): Promise<void>;
   /** Removes the picture the last share left on the phone for the app that received it. */
   clearShared?(): Promise<void>;
@@ -121,13 +114,9 @@ export interface AppLockPort {
   /** N-04 deviceLockRemoved: the phone's own screen lock was removed. */
   onDeviceLockRemoved?(cb: () => void): () => void;
 }
-export type OutboxItemIn =
-  | { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string; /** A request of it may have gone out already. */ tried?: boolean }
-  /** MB-740: a withdrawal still owed at a sign-out, for its own account and grant. */
-  | { kind: 'consent_withdraw'; id: string; accountId: string; grantId: string; clientAt: string; deviceId: string };
 export interface OutboxPort {
-  /** N-02: queues the item for WorkManager; an account deletion can be `not_allowed` when the device may not queue one (spec r11, r12). */
-  enqueue(item: OutboxItemIn): Promise<{ queued: true } | { queued: false; reason: 'not_allowed' }>;
+  /** N-02: queues the account deletion for WorkManager; `not_allowed` when the device may not queue one (spec r11, r12). */
+  enqueue(item: { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string; /** A request of it may have gone out already. */ tried?: boolean }): Promise<{ queued: true } | { queued: false; reason: 'not_allowed' }>;
   /**
    * Takes a queued deletion back ("ביטול המחיקה", MB-716). True only when it still waited and never left the phone; false
    * says nothing about whether the server carried it out.

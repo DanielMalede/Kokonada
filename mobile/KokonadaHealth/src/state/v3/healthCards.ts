@@ -15,18 +15,6 @@ export type HealthCards = {
   strap: { state: StrapCardState; name: string | null; lastReadAt: number | null };
 };
 
-/**
- * MB-799: what may be said of the consent to the body readings, for the export sheet and the vault. `owed`: withdrawn here, not
- * on the server yet. `unknown` claims nothing: the server was not reached, or it holds a consent to an older wording.
- */
-export type BodyConsent = 'granted' | 'owed' | 'withdrawn' | 'none' | 'unknown';
-export function bodyConsent(s: Pick<AppState, 'grantId' | 'withdrawPending' | 'consentRecord' | 'wdHeld' | 'bgNote'>): BodyConsent {
-  if (s.grantId) return 'granted';
-  if (s.withdrawPending !== null) return 'owed';
-  if (s.wdHeld !== null || s.bgNote !== null) return 'withdrawn';
-  return s.consentRecord === 'granted' ? 'unknown' : s.consentRecord;
-}
-
 type Of = Pick<AppState, 'device' | 'grantId' | 'withdrawPending' | 'liveHr' | 'pulse'>;
 
 export function healthCards(s: Of, nowMs: number): HealthCards {
