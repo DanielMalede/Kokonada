@@ -20,7 +20,7 @@ export function SpotifyConnRow() {
   const pill = sp === 'connected'
     ? <Pill testID="you-spotify-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'spotoff' })} />
     : <Pill testID="you-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} onPress={() => a.spotifyOpen()} />;
-  return <Row testID="you-spotify-row" title="Spotify" sub={tr(sub)} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={pill} />;
+  return <Row title="Spotify" sub={tr(sub)} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={pill} />;
 }
 
 export function HealthConnectConnRow() {
@@ -31,18 +31,17 @@ export function HealthConnectConnRow() {
   })));
   const lead = <Tile top={tr('you.logo')} bottom="HC" />;
   const title = 'Health Connect';
-  const rowId = 'you-hc-row';
   const link = (label: StrKey) => <Pill testID="you-hc" label={tr(label)} onPress={() => { void a.hcLink(); }} />;
   const off = <Pill testID="you-hc-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'hcdisc' })} />;
   // A withdrawal the server has not confirmed: the readings stopped on the phone, nothing to press (DEC-214).
-  if (pending) return <Row testID={rowId} title={title} sub={tr('vault.c.pending')} lead={lead} />;
-  if (av === 'unsupported') return <Row testID={rowId} title={title} sub={tr('connect.hc.unsupported')} lead={lead} />;
-  if (av === 'notInstalled') return <Row testID={rowId} title={title} sub={tr('connect.hc.notInstalled')} lead={lead} trailing={link('connect.hc.install')} />;
-  if (av === 'needsUpdate') return <Row testID={rowId} title={title} sub={tr('connect.hc.needsUpdate')} lead={lead} trailing={link('connect.hc.update')} />;
-  if (grant === 'all') return <Row testID={rowId} title={title} sub={tr('connect.hc.on')} lead={lead} trailing={off} />;
-  if (grant === 'partial') return <Row testID={rowId} title={title} sub={tr('connect.hc.partial')} lead={lead} trailing={<View style={{ gap: space.s4 }}>{link('connect.hc.complete')}{off}</View>} />;
+  if (pending) return <Row title={title} sub={tr('vault.c.pending')} lead={lead} />;
+  if (av === 'unsupported') return <Row title={title} sub={tr('connect.hc.unsupported')} lead={lead} />;
+  if (av === 'notInstalled') return <Row title={title} sub={tr('connect.hc.notInstalled')} lead={lead} trailing={link('connect.hc.install')} />;
+  if (av === 'needsUpdate') return <Row title={title} sub={tr('connect.hc.needsUpdate')} lead={lead} trailing={link('connect.hc.update')} />;
+  if (grant === 'all') return <Row title={title} sub={tr('connect.hc.on')} lead={lead} trailing={off} />;
+  if (grant === 'partial') return <Row title={title} sub={tr('connect.hc.partial')} lead={lead} trailing={<View style={{ gap: space.s4 }}>{link('connect.hc.complete')}{off}</View>} />;
   const sub: StrKey = lost ? 'connect.hc.gone' : denials >= 2 ? 'connect.hc.throttled' : denied ? 'connect.hc.denied' : 'connect.hc.sub';
-  return <Row testID={rowId} title={title} sub={tr(sub)} lead={lead} trailing={link(denials >= 2 ? 'connect.hc.settings' : denied || lost ? 'connect.tryAgain' : 'connect.connect')} />;
+  return <Row title={title} sub={tr(sub)} lead={lead} trailing={link(denials >= 2 ? 'connect.hc.settings' : denied || lost ? 'connect.tryAgain' : 'connect.connect')} />;
 }
 
 export function StrapConnRow() {
@@ -50,14 +49,13 @@ export function StrapConnRow() {
   const a = useActions();
   const { name, state, consent } = useApp(useShallow((s) => ({ name: s.device.strap.name, state: s.device.strap.state, consent: !!s.grantId })));
   const title = tr('connect.strap');
-  const rowId = 'you-strap-row';
   const lead = <Tile solid><Glyph name="strap" sizeDp={18} testID="pulse-glyph" /></Tile>;
   if (name) {
-    return <Row testID={rowId} title={title} sub={tr('connect.strap.on', { name })} lead={lead}
+    return <Row title={title} sub={tr('connect.strap.on', { name })} lead={lead}
       trailing={<Pill testID="you-strap-off" label={tr('music.disconnect')} onPress={() => { void a.strapForget(); }} />} />;
   }
-  if (state === 'unsupported') return <Row testID={rowId} title={title} sub={tr('connect.strap.unsupported')} lead={lead} />;
+  if (state === 'unsupported') return <Row title={title} sub={tr('connect.strap.unsupported')} lead={lead} />;
   const sub: StrKey = state === 'notFound' ? 'connect.strap.notFound' : consent ? 'connect.strap.sub' : 'connect.strap.afterConsent';
-  return <Row testID={rowId} title={title} sub={tr(sub)} lead={lead}
+  return <Row title={title} sub={tr(sub)} lead={lead}
     trailing={<Pill testID="you-strap" label={tr(state === 'notFound' ? 'connect.tryAgain' : 'connect.connect')} disabled={state === 'searching'} onPress={() => { void a.strapLink(); }} />} />;
 }

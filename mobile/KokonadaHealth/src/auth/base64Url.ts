@@ -14,18 +14,5 @@ export function base64UrlText(part: string): string | null {
       out += String.fromCharCode(Math.floor(value / 2 ** bits) % 256);
     }
   }
-  return out; // the claims read here (exp, sub) are ASCII
-}
-
-/** A JWT's claims, unchecked: its issuer and the server check it, this only reads. Null for anything else. */
-export function jwtClaims(token: string): Record<string, unknown> | null {
-  const parts = token.split('.');
-  const text = parts.length === 3 ? base64UrlText(parts[1]) : null;
-  if (text === null) return null;
-  try {
-    const claims: unknown = JSON.parse(text);
-    return claims !== null && typeof claims === 'object' ? claims as Record<string, unknown> : null;
-  } catch {
-    return null;
-  }
+  return out; // the claims read here (exp) are ASCII
 }

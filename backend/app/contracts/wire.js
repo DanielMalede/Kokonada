@@ -13,7 +13,7 @@ const setEndReasonServer = list('other_phone', 'session_revoked', 'account_delet
 const momentRowKindUser = list('steer');
 const momentRowKindHr = list(
   'offer_accepted', 'offer_declined', 'offer_unanswered',
-  'start_offer_accepted', 'start_offer_declined', 'source_lost', 'strap_settled', 'body_state',
+  'start_offer_accepted', 'start_offer_declined', 'source_lost', 'body_state',
 );
 
 const VOCAB = Object.freeze({
@@ -30,7 +30,6 @@ const VOCAB = Object.freeze({
   reason: list('too_soft', 'too_lively', 'not_style'),
   bodyState: list('quiet', 'active', 'slowed', 'brisk', 'steady'),
   hrSource: list('ble_strap', 'health_connect'),
-  baselineCompare: list('near', 'slightly_above', 'above', 'below'),
   playback: list('playing', 'paused', 'ext_paused'),
   boundaryCause: list('natural', 'skip', 'previous'),
   setEndReasonPhone,

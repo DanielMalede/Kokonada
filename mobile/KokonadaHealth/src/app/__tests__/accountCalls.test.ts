@@ -23,7 +23,6 @@ class Server {
   /** The answer of the next deletion is lost on the way back. */
   loseAnswer = false;
   revoked: string[] = [];
-  signed: unknown[] = [];
 
   fetch = async (url: string, init: any) => {
     if (!this.online) throw new Error('offline');
@@ -34,7 +33,6 @@ class Server {
 
   private answer(route: string, h: Record<string, string>, b: any): { status: number; body: unknown } {
     if (route === 'GET /api/auth/account/deletion-status') return h.Authorization === 'Bearer kdr_1' ? { status: 200, body: { state: this.finishes ? 'done' : 'pending' } } : { status: 404, body: { code: 'NOT_FOUND' } };
-    if (route === 'POST /api/auth/nonce') return { status: 200, body: { nonce: 'n-1', expiresAt: 'x' } };
     if (h.Authorization !== `Bearer ${this.access}` || this.gone) return { status: 401, body: { error: 'x' } };
     const gate = (action: string) => {
       if (!this.wantsCode) return null;
@@ -52,8 +50,7 @@ class Server {
       case 'DELETE /api/auth/account': { const stop = gate('delete'); if (stop) return stop; this.keys.push(h['Idempotency-Key']); if (!this.loseAnswer) this.gone = true; return { status: 202, body: { receipt: 'kdr_1' } }; }
       case 'GET /api/auth/account/export': { const stop = gate('export'); if (stop) return stop; this.exports += 1; return { status: 200, body: { user: { id: UID } } }; }
       case 'POST /api/auth/sessions/revoke-others':
-        if (b.installation?.sig !== `sign_out_others user:${UID} n-1`) return { status: 400, body: { code: 'BAD_REQUEST' } };
-        this.signed.push(b.installation); this.revoked.push(b.reason); this.access = 'acc-1'; this.refresh = 'ref-1';
+        this.revoked.push(b.reason); this.access = 'acc-1'; this.refresh = 'ref-1';
         return { status: 200, body: { token: 'acc-1', refreshToken: 'ref-1', eraseToken: null, user: { id: UID, displayName: 'Dana', email: 'd@example.com' } } };
       default: return { status: 404, body: { code: 'NOT_FOUND' } };
     }
@@ -72,19 +69,13 @@ async function setup(more: { files?: boolean } = {}) {
   const google = { next: { type: 'ok', email: 'D@example.com' } as GoogleConfirm, shown: 0 };
   const held = { email: 'd@example.com' as string | null, session: { id: UID, kind: 'google', email: 'd@example.com', newPhoneUntil: null, name: 'Dana' } as AccountSession | null };
   let n = 0;
-  const accountApi = createAccountApi({ api, session, outbox: { setEraseToken: async () => undefined } });
-  const key = { signs: true };
-  const phone = {
-    supported: () => true, nonce: accountApi.nonce,
-    sign: async (purpose: string, account: string, nonce: string) => (key.signs ? { installationId: 'i-1', publicKey: 'k', model: 'Pixel 8', nonce, sig: `${purpose} ${account} ${nonce}` } : null),
-  };
   const calls = createAccountCalls({
-    api: accountApi, phone,
+    api: createAccountApi({ api, session, outbox: { setEraseToken: async () => undefined } }),
     confirmGoogle: async () => { google.shown += 1; return google.next; },
     email: async () => held.email, session: () => held.session, newId: () => `key-${n += 1}`, now: () => new Date(0),
     ...(more.files ? { keepExport: async () => ({ handle: 'f1', sizeLabel: '1 KB' }) } : {}),
   });
-  return { srv, session, disk, google, held, key, calls };
+  return { srv, session, disk, google, held, calls };
 }
 
 it('a deletion hands back the receipt and nothing else; its state is the server\'s own', async () => {
@@ -145,20 +136,6 @@ it('signing out the others keeps this phone in: the new pair is kept with its ac
   expect([h.session.sessionEpoch(), h.session.getAccessToken(), h.session.getSignedInAt()]).toEqual([epoch, 'acc-1', 1000]);
   expect(h.disk.value).toEqual({ v: 2, access: 'acc-1', refresh: 'ref-1', uid: UID, signedInAt: 1000 });
   expect(events).toEqual([]);
-});
-
-it('BE-792: signing out the others is signed by this phone for its account; a phone that cannot sign, or with nobody signed in, asks for nothing', async () => {
-  const h = await setup();
-  h.key.signs = false;
-  expect(await h.calls.revokeOthers('user')).toEqual({ ok: false, code: 'CANNOT_SIGN' });
-  h.key.signs = true;
-  const mine = h.held.session;
-  h.held.session = null;
-  expect(await h.calls.revokeOthers('user')).toEqual({ ok: false, code: 'UNAUTHENTICATED' });
-  expect([h.srv.revoked, h.session.getAccessToken()]).toEqual([[], 'acc-0']);
-  h.held.session = mine;
-  expect(await h.calls.revokeOthers('user')).toMatchObject({ ok: true });
-  expect(h.srv.signed).toEqual([{ installationId: 'i-1', publicKey: 'k', model: 'Pixel 8', nonce: 'n-1', sig: `sign_out_others user:${UID} n-1` }]);
 });
 
 it('while the phone cannot keep a file, the export asks the server for nothing', async () => {

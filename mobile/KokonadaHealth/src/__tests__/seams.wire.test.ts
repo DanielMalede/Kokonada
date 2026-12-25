@@ -7,8 +7,8 @@ import type {
   SetStartPayload, SetStartAck, PlanSnapshot, SetPlayingAck, SteerSetPayload, SteerSetAck, SetEndPayload,
   SetEndedEvent, OfferCandidateEvent, OfferShownPayload, OfferAnswerPayload, OfferAnswerAck, OfferWithdrawnEvent,
   BiometricPushPayload, BodyStateEvent, AuthRevokedEvent, WireErrorEvent, SocketAuth, NextPlan, PutNextPlanBody,
-  SetState, MomentSummary, MomentDetail, MomentRowView, PutAnswersBody, Learned, Features, WithdrawConsentBody,
-  WithdrawConsentResponse, PulseStateV3, ServerToClientV3, ClientToServerV3, ClientAcksV3, ApiError, NextPlanError, ConsentWithdrawnEvent,
+  SetState, MomentSummary, MomentDetail, PutAnswersBody, Learned, Features, WithdrawConsentBody,
+  WithdrawConsentResponse, PulseStateV3, ServerToClientV3, ClientToServerV3, ApiError, NextPlanError, ConsentWithdrawnEvent,
 } from '../net/wire';
 import type {
   Installation, Session, SignupBody, VerifyBody, LoginBody, StepUpAction, StepUpCodeBody, DeleteAccountBody,
@@ -49,7 +49,7 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const push: BiometricPushPayload = { source: 'ble_strap', raw: { bpm: 72, sampleAt: 't', settled: true } };
     const body: BodyStateEvent = { v: 3, bodyState: null, estimate: true, source: null, sampleAt: null };
     const revoked: AuthRevokedEvent = { v: 3, reason: 'password_reset' };
-    const wireErr: WireErrorEvent = { v: 3, event: 'set_playback', code: 'SET_NOT_PLAYING' };
+    const wireErr: WireErrorEvent = { v: 3, event: 'steer_set', code: 'BAD_PAYLOAD' };
     const auth: SocketAuth = { token: 't', wire: 3 };
     const s2c: ServerToClientV3['offer_candidate'] = cand;
     const c2s: ClientToServerV3['set_end'] = end;
@@ -73,20 +73,6 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     expect([noTaps, prompt, winding, phoneEnd, v2, len, badCode]).toHaveLength(7);
   });
 
-  it('S-19 body_match, and the refusals the server sends', () => {
-    const ask: ClientToServerV3['body_match'] = { v: 3, setId: 's', surface: 'lock', idemKey: 'k' };
-    const did: ClientAcksV3['body_match'] = { ok: true, applied: true, dir: 'softer', bodyState: 'brisk', appliesFrom: 'next', duplicate: false };
-    const no: ClientAcksV3['body_match'] = { ok: false, code: 'NO_LIVE_SOURCE' };
-    const ev: ServerToClientV3['body_matched'] = { v: 3, setId: 's', dir: 'livelier', appliesFrom: 'after_next' };
-    const gone: SetStartAck = { ok: false, code: 'NOT_FOUND' };
-    const offers: [ClientAcksV3['offer_shown'], ClientAcksV3['offer_answer']] = [{ ok: false, code: 'FEATURE_OFF' }, { ok: false, code: 'OFFER_UNKNOWN' }];
-    // @ts-expect-error the server never matches towards a slower rise
-    const slow: ServerToClientV3['body_matched'] = { ...ev, dir: 'slower_rise' };
-    // @ts-expect-error every other event has an ack
-    const acked: WireErrorEvent = { v: 3, event: 'steer_set', code: 'BAD_PAYLOAD' };
-    expect([ask, did, no, ev, gone, slow, acked, ...offers]).toHaveLength(9);
-  });
-
   it('HTTP H-01…H-26', () => {
     const next: NextPlan = { planVersion: 12, persistent: { setLenMin: 40, dir: 'auto', styles: [], excludeStyles: [] }, oneShot: { styles: null, noLearn: false } };
     const put: PutNextPlanBody = { persistent: next.persistent, oneShot: next.oneShot };
@@ -97,12 +83,6 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const withdrawn: ConsentWithdrawnEvent = { v: 3, grantId: null, at: null };
     expect([over.trackIndex, withdrawn.grantId, withdrawn.at]).toEqual([null, null, null]);
     const summary: MomentSummary = { momentId: 'm', kind: 'note', createdAt: 't', endedAt: null, taps: [{ x: 0, y: 0 }], contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null } };
-    const withHeart: MomentSummary = { ...summary, tz: 'Asia/Jerusalem', hrSource: 'ble_strap', hrUsed: true };
-    // @ts-expect-error Garmin Connect is never the source of a set's heart rate (DEC-211)
-    const garmin: MomentSummary = { ...summary, hrSource: 'garmin_connect' };
-    const settledRow: MomentRowView = { src: 'hr', kind: 'strap_settled', d: null, bodyState: null, at: 't', atTrack: 0 };
-    const baseline: NonNullable<PulseStateV3['baseline']> = { bpm: 58, days: 9, compare: 'slightly_above' };
-    expect([withHeart, garmin, settledRow, baseline]).toHaveLength(4);
     const detail: MomentDetail = { ...summary, plan: null, trail: [], tracks: null, tracksExpired: true };
     const answers: PutAnswersBody = { fit: 'partial', reasons: ['too_soft'], howNow: { x: 0.2, y: 0.1 }, mode: 'asked' };
     // BE-583 (owner D, 2026-12-22): a facet a heart-rate row informs says so.
@@ -138,7 +118,7 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const del: DeleteAccountBody = { clientAt: 't' };
     const status: DeletionStatus = { state: 'done' };
     const code: AuthErrorCode = 'CODE_STALE';
-    const revokeOthers: RevokeOthersBody = { reason: 'not_me', installation: inst };
+    const revokeOthers: RevokeOthersBody = { reason: 'not_me' };
     const erase: EraseTokenResponse = { eraseToken: 'e', expiresAt: 't' };
     expect([inst, session, signup, verify, login, stepUp, del, status, code, revokeOthers, erase]).toHaveLength(11);
 

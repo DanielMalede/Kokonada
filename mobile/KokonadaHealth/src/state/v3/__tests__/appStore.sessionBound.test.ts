@@ -160,8 +160,7 @@ describe('RA-5: what waits for the connection is driven by the socket and outliv
     expect(a.s().nextPlan?.planVersion).toBe(1);
   });
 
-  // MB-717: a sign-out the person chose deletes the notes that never went up; what they asked to delete is still owed.
-  it('offline deletions survive a chosen sign-out and a restart, the notes do not; sent under the same account only', async () => {
+  it('offline notes and deletions survive a sign-out and a restart, and are sent under the same account only', async () => {
     const local = new FakeLocal();
     const a = await grantedA(local);
     goOffline(a);
@@ -175,7 +174,7 @@ describe('RA-5: what waits for the connection is driven by the socket and outliv
     expect(notes(a.srv)).toHaveLength(0);
     await accountHarness({ srv: a.srv, local, signedIn: 'uA' });
     await flush();
-    expect(notes(a.srv)).toHaveLength(0);
+    expect(notes(a.srv)).toHaveLength(1);
     expect(a.srv.log.filter((l) => l.event === 'DELETE /api/moments/m-old?forget=true')).toHaveLength(1);
     expect(local.getItem(pendingKey('uA'))).toBeNull();
   });

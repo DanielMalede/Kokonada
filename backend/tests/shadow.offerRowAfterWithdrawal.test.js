@@ -108,7 +108,6 @@ test('RA-3: a boundary that expires a shown offer after the withdrawal writes no
   const { pending } = await w.store.get(U, SET);
   await a.shown({ userId: U, setId: SET, offerId: pending.offerId, surface: 'card' });
   // The withdrawal has landed in the ledger, but this instance has not heard it yet (the message is in flight).
-  w.repo.rows = []; // the set's own hr_live row (MB-603), written under the grant
   w.consent.grants.delete(U);
   await a.onBoundary({ userId: U, setId: SET, toIndex: 1 });
   expect(w.repo.rows.filter((r) => r.userId === U && r.src === 'hr')).toEqual([]);

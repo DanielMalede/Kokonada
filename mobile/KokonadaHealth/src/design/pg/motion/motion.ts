@@ -8,8 +8,9 @@ const M = PEBBLE.motion;
 
 /** A CSS cubic-bezier's four numbers. */
 export type Curve = readonly number[];
-/** The CSS keyword the prototype leaves to the browser: `ease` (its fades, presses and slides). */
+/** The CSS keywords the prototype leaves to the browser: `ease` (its fades, presses and slides) and `ease-out` (the touch ring). */
 export const EASE: Curve = [0.25, 0.1, 0.25, 1];
+export const EASE_OUT: Curve = [0, 0, 0.58, 1];
 export const LINEAR: Curve = [0, 0, 1, 1];
 
 // Read from docs/build-plan/prototype.html where the token contract has no name for it, or another number (its line beside it).
@@ -18,8 +19,8 @@ const PROTO = {
   popFromScale: 0.97, // :96 scale(.97)
   rowPressMs: 200, // :117 button.row background-color .2s
   stepDotMs: 200, // :151 .step5 button i transform .2s
+  touch: { durationMs: 600, fromScale: 0.4, toScale: 1.3, sizeDp: 44 }, // :91-92 .touchfx
   skeletonMs: 1600, // :102 .skel 1.6s linear infinite
-  pulse: { durationMs: 1200, stepMs: 100 }, // :573 fade 1.2s ${i*0.1}s infinite alternate
   lateFade: { delayMs: 450, durationMs: 350 }, // :102 .efade>* fade .35s .45s
   leaveMs: 240, // a dialog and a toast leave as the sheet falls (the round's ruling; the prototype cuts)
   toastPerCharMs: 1000 / 14, // :368 max(4, length / 14) seconds
@@ -39,10 +40,10 @@ export type MotionPlan = {
   /** The toast and the coach mark start this far down and this small, as the dialog does. */
   readonly popFrom: { readonly translateYDp: number; readonly scale: number };
   readonly stepDotMs: number;
+  /** The ring under a finger; 0 ms draws none. */
+  readonly touch: { readonly durationMs: number; readonly fromScale: number; readonly toScale: number; readonly sizeDp: number };
   /** One pass of the skeleton's light; 0 holds it still. */
   readonly skeletonMs: number;
-  /** One way of a pulsing card's fade, and how much later each card of the list starts; 0 holds it still. */
-  readonly pulse: { readonly durationMs: number; readonly stepMs: number };
   /** A legal screen's parts arrive after the pebble has glided away. */
   readonly lateFade: { readonly delayMs: number; readonly durationMs: number };
   readonly toggleSlideMs: number;
@@ -67,8 +68,8 @@ export function motionPlan(reducedMotion: boolean): MotionPlan {
       toastPopMs: 0,
       popFrom: { translateYDp: 0, scale: 1 },
       stepDotMs: 0,
+      touch: { ...PROTO.touch, durationMs: 0 },
       skeletonMs: 0,
-      pulse: { durationMs: 0, stepMs: 0 },
       lateFade: { delayMs: 0, durationMs: 0 },
       toggleSlideMs: 0,
       stateChangeMs: M.stateChange,
@@ -90,8 +91,8 @@ export function motionPlan(reducedMotion: boolean): MotionPlan {
     toastPopMs: M.toast.popMs,
     popFrom: { translateYDp: PROTO.popFromYDp, scale: PROTO.popFromScale },
     stepDotMs: PROTO.stepDotMs,
+    touch: PROTO.touch,
     skeletonMs: PROTO.skeletonMs,
-    pulse: PROTO.pulse,
     lateFade: PROTO.lateFade,
     toggleSlideMs: M.toggleSlide,
     stateChangeMs: M.stateChange,

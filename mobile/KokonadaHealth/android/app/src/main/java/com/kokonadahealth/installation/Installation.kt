@@ -33,14 +33,12 @@ class Installation(
   private val vault: InstallationVault,
   private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
-  /** Signs [message] with ECDSA P-256 over SHA-256, making the key at the first call. */
+  /** Signs the server's nonce (its UTF-8 text) with ECDSA P-256 over SHA-256, making the key at the first call. */
   @Throws(GeneralSecurityException::class)
-  fun sign(purpose: String, account: String, nonce: String): Signed {
-    val text = message(purpose, account, nonce)
-    return synchronized(LOCK) {
-      val held = held()
-      if (held != null) signed(held.first, held.second, text) else fresh(text)
-    }
+  fun sign(nonce: String): Signed = synchronized(LOCK) {
+    require(nonce.length in 1..MAX_NONCE) { "not a nonce" }
+    val held = held()
+    if (held != null) signed(held.first, held.second, nonce) else fresh(nonce)
   }
 
   /** The id, or null while this phone has none; it makes nothing. */
@@ -54,26 +52,26 @@ class Installation(
   }
 
   /** The first signature proves the new key, so a StrongBox that makes a key it cannot use falls back as well. */
-  private fun fresh(text: String): Signed {
+  private fun fresh(nonce: String): Signed {
     ours().forEach(vault::delete)
     val id = newId()
     val alias = ALIAS_PREFIX + id
     if (vault.strongBox) {
       try {
-        return signed(id, vault.create(alias, strongBox = true), text)
+        return signed(id, vault.create(alias, strongBox = true), nonce)
       } catch (e: GeneralSecurityException) {
         vault.delete(alias)
       } catch (e: ProviderException) {
         vault.delete(alias)
       }
     }
-    return signed(id, vault.create(alias, strongBox = false), text)
+    return signed(id, vault.create(alias, strongBox = false), nonce)
   }
 
-  private fun signed(id: String, keys: KeyPair, text: String): Signed {
+  private fun signed(id: String, keys: KeyPair, nonce: String): Signed {
     val sig = Signature.getInstance("SHA256withECDSA").run {
       initSign(keys.private)
-      update(text.toByteArray(Charsets.UTF_8))
+      update(nonce.toByteArray(Charsets.UTF_8))
       sign()
     }
     val b64 = Base64.getEncoder()
@@ -86,23 +84,8 @@ class Installation(
     /** The server refuses a longer nonce or model name. */
     private const val MAX_NONCE = 256
     private const val MAX_MODEL = 64
-
-    /** The longest is `password:` and an address of 254 characters. */
-    private const val MAX_ACCOUNT = 320
-    private val PURPOSES = setOf("sign_in", "erase_token", "sign_out_others")
     private val UUID_TEXT = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     private val LOCK = Any()
-
-    /**
-     * What is signed, the same text as devices.js `signedText`: the server's nonce with what it is for and for which
-     * account, so a signature is of no use for another account or purpose, and this key signs nothing but this form.
-     */
-    fun message(purpose: String, account: String, nonce: String): String {
-      require(purpose in PURPOSES) { "not a purpose" }
-      require(account.length in 1..MAX_ACCOUNT && account.none(Char::isISOControl)) { "not an account" }
-      require(nonce.length in 1..MAX_NONCE && nonce.none(Char::isISOControl)) { "not a nonce" }
-      return "kokonada:installation:v2\n$purpose\n$account\n$nonce"
-    }
 
     fun modelName(model: String?): String = model.orEmpty().trim().take(MAX_MODEL)
   }

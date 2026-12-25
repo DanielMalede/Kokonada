@@ -2,7 +2,7 @@
 // the resting heart rate (Garmin Connect is display only, DEC-211), refresh, and the states without a grant. No HRV
 // and no sleep (DEC-212). The estimate notice (DEC-216) sits with the word, and the screen says Kokonada is not a
 // medical device. Without a current consent nothing is asked of the server and nothing is kept.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useAppStore, useT } from '../../../app/AppContext';
@@ -10,24 +10,17 @@ import { GlassPanel, Glyph, Notice, PrimaryButton, ScreenFrame, Skeleton, Txt, u
 import { PebbleSpace } from '../../../app/ui/Pebble';
 import { aiNoticeKeys } from '../../../state/v3/pebbleFace';
 import { bodyReading, type BodyReading } from '../../../state/v3/bodyReading';
-import { layout, radius, rgba, space } from '../../../app/theme/pebble';
+import { radius, rgba, space } from '../../../app/theme/pebble';
 import { PGText } from '../../../design/pg/components/PGText';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { AvatarButton } from '../../P3/v3/PageAvatar';
-import { rgbaString } from '../../../design/pg/color/colour';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
-import { usePG } from '../../../design/pg/theme/PGProvider';
-import { GlassScrollView } from '../../../design/pg/glass/GlassScrollView';
-import { LARGE_TEXT } from '../../../design/pg/components/metrics';
-import { INK, WHITE } from '../../../design/pg/components/paint';
-import { pebbleInk } from '../../../design/pg/components/pebbleInk';
-import { useAppActive } from '../../../design/pg/ink/useAppActive';
-import type { BaselineCompare, PulseStateV3 } from '../../../net/wire';
+import { rgbaString } from '../../../design/pg/color/colour';
+import type { PulseStateV3 } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { pm } from '../../pageMetrics';
-import { MiniLayer, useMiniExtra, useMiniShown } from '../../MiniOver';
+import { MiniLayer, MiniRoom } from '../../MiniOver';
 import { useSecureScreen } from '../../../native/secureScreen';
-import { BODY_FADE, BODY_RISE } from './metrics';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -46,27 +39,14 @@ function ageOf(sampleAt: string | null, now: number): { when: { key: StrKey; n?:
 /** How often the number is read again (the board's rule: 5 s or slower, never per sample, never inside a motion). */
 export const READ_EVERY_MS = 5_000;
 
-/** Colour on the pebble from this share on counts as worn (prototype L700: `cur.mk<0.5` leaves the ink to the screen). */
-const WORN_FROM = 0.5;
-
-/** The ink of the number on the pebble (prototype L552, L700): the shared rule of the board. Dark ink and no shadow on a light pebble by day,
- *  white with the pebble's shadow on a deep one; on the clear pebble the screen's own text colour (no colour given, the text's own night shadow). */
-export function pebbleNumberInk(palette: { p: string; a: string }, theme: 'day' | 'night', mk: number): { color: string | undefined; shadow: boolean } {
-  const color = pebbleInk(palette, theme === 'day', mk >= WORN_FROM);
-  return { color, shadow: color === WHITE };
-}
-
 /** What the pebble says (L550): the live number in the pebble's serif 40 (a dash when the reading is too old), the body word
- *  when there is a state but no number. In the pebble's ink (L552); the pebble itself is never driven by it (DEC-207). */
+ *  when there is a state but no number. White with the pebble text shadow; the pebble itself is never driven by it (DEC-207). */
 function PebbleReading({ bpm, dash, word }: { bpm: number | null; dash: boolean; word: string | null }) {
-  const { palette, mk } = usePG();
-  const { theme } = useUi();
   const text = bpm !== null ? String(bpm) : dash ? '—' : word;
   if (!text) return <PebbleSpace />;
-  const ink = pebbleNumberInk(palette, theme, mk);
   const node = (
-    <PGText step="voice.l" testID={bpm !== null ? 'pebble-bpm' : 'pebble-word'} color={ink.color}
-      style={[{ textAlign: 'center' }, ink.shadow ? { textShadowColor: rgbaString(PEBBLE.elevation.shareCardShadow.color, 0.7), textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } } : null, ink.color === INK ? { textShadowRadius: 0 } : null]}>{text}</PGText>
+    <PGText step="voice.l" testID={bpm !== null ? 'pebble-bpm' : 'pebble-word'} color={PEBBLE.constant.white.hex}
+      style={{ textAlign: 'center', textShadowColor: rgbaString(PEBBLE.elevation.shareCardShadow.color, 0.7), textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } }}>{text}</PGText>
   );
   return (
     <PebbleSpace fallback={<View style={{ alignItems: 'center' }}>{node}</View>}>
@@ -85,7 +65,7 @@ function PebbleCaption({ reading }: { reading: BodyReading | null }) {
 }
 
 /** The line under the title (12sp, second level, polite): what the data is, how old it is, or why it is not shown. */
-function StatusLine({ pulse, lost, syncing, failed }: { pulse: { data: PulseStateV3 | null }; lost: boolean; syncing: boolean; failed: boolean }) {
+function StatusLine({ pulse, lost, syncing }: { pulse: { data: PulseStateV3 | null }; lost: boolean; syncing: boolean }) {
   const tr = useT();
   const a = useActions();
   const data = pulse.data;
@@ -102,7 +82,6 @@ function StatusLine({ pulse, lost, syncing, failed }: { pulse: { data: PulseStat
       </View>
     );
   } else if (syncing) line = <Txt v="caption" tone={2}>{tr('bodyScr.syncing')}</Txt>;
-  else if (failed) line = <Txt v="caption" tone={2}>{tr('bodyScr.error')}</Txt>; // a refresh that did not work is said here, under the title (L799)
   else if (data?.body.bodyState) {
     line = live ? <Txt v="caption" tone={2}>{tr('bodyScr.live')}</Txt>
       : old ? <Txt v="caption" tone={2}>{tr('bodyScr.old')}</Txt>
@@ -111,19 +90,11 @@ function StatusLine({ pulse, lost, syncing, failed }: { pulse: { data: PulseStat
   return <View accessibilityLiveRegion="polite" testID="body-status" style={{ minHeight: 18 }}>{line}</View>;
 }
 
-/** The line under the sentence (prototype data-bs, L715-L716): too old to compare, Health Connect no longer updating, no personal baseline yet,
- *  or how the heart rate stands against the person's own baseline (near, a little above, above: the prototype's words). A baseline with no
- *  fresh sample, and a heart rate below it (no words in the prototype), draw no sentence. Says nothing the data cannot back. */
-export function lineUnder(p: { old: boolean; lost: boolean; hours: number | null; baseline: { compare: BaselineCompare | null } | null }): { key: StrKey | null; n?: number } {
+/** The line under the sentence (prototype data-bs, L716): too old to compare, Health Connect no longer updating, or no personal baseline yet
+ *  (`bodyReading().baseline` is null: the state computes none, so the line never compares to one). Says nothing the data cannot back. */
+export function lineUnder(p: { old: boolean; lost: boolean; hours: number | null }): { key: StrKey; n?: number } {
   if (p.old) return { key: 'bodyScr.base.old' };
-  if (p.lost && p.hours !== null) return { key: 'bodyScr.base.hcStale', n: p.hours };
-  if (!p.baseline) return { key: 'bodyScr.base.none' };
-  switch (p.baseline.compare) {
-    case 'near': return { key: 'bodyScr.base.near' };
-    case 'above': return { key: 'bodyScr.base.above' };
-    case 'slightly_above': return { key: 'bodyScr.base.slightlyAbove' };
-    default: return { key: null };
-  }
+  return p.lost && p.hours !== null ? { key: 'bodyScr.base.hcStale', n: p.hours } : { key: 'bodyScr.base.none' };
 }
 
 /** The reading: the sentence that names the state, the line under it with how sure (the data's age), the resting heart rate and the sources. */
@@ -136,9 +107,7 @@ function Reading({ data, sources, reading, lost }: { data: PulseStateV3; sources
   const rest = data.restingHr;
   const restAge = rest ? ageOf(rest.at, Date.now()).when : null;
   const hours = when?.key === 'bodyScr.age.hours' ? when.n ?? null : null;
-  // The state's reading carries the server's baseline (H-26, MB-667); without a reading the screen's own pulse block is the same field.
-  const baseline = reading ? reading.baseline : (data.baseline ?? null);
-  const under = lineUnder({ old, lost, hours, baseline });
+  const under = lineUnder({ old, lost, hours });
   const low = reading ? reading.confidence === 'low' : old || when?.key === 'bodyScr.age.hours' || when?.key === 'bodyScr.age.day';
   return (
     <View style={{ gap: pm.n10 }}>
@@ -146,7 +115,7 @@ function Reading({ data, sources, reading, lost }: { data: PulseStateV3; sources
         <View testID="body-reading" style={{ alignItems: 'center', gap: space.s2, paddingHorizontal: space.s12 }}>
           <Txt v="caption" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.estimate')}{data.body.source ? ` · ${tr(`bodyScr.source.${data.body.source}` as StrKey)}` : ''}</Txt>
           <Txt v="voiceS" testID="body-sentence" style={{ textAlign: 'center', lineHeight: pm.n30 }}>{tr(old ? 'bodyScr.head.old' : (`bodyScr.head.${word}` as StrKey))}</Txt>
-          <Txt v="label" tone={2} testID="body-line" style={{ textAlign: 'center' }}>{under.key ? `${tr(under.key, under.n === undefined ? undefined : { n: under.n })} ` : ''}{tr('bodyScr.confidence')} <Txt v="label" tone={2} medium>{tr(low ? 'bodyScr.conf.low' : 'bodyScr.conf.mid')}</Txt></Txt>
+          <Txt v="label" tone={2} testID="body-line" style={{ textAlign: 'center' }}>{tr(under.key, under.n === undefined ? undefined : { n: under.n })} {tr('bodyScr.confidence')} <Txt v="label" tone={2} bold style={{ fontWeight: '500' }}>{tr(low ? 'bodyScr.conf.low' : 'bodyScr.conf.mid')}</Txt></Txt>
         </View>
       ) : <Txt v="voiceS" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.noReading')}</Txt>}
       <View style={{ flexDirection: 'row', gap: pm.n10 }}>
@@ -154,7 +123,7 @@ function Reading({ data, sources, reading, lost }: { data: PulseStateV3; sources
           <GlassPanel usage="tiles" radius={20} testID="tile-resting" style={{ flex: 1, paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
             <Txt v="caption" tone={2}>{tr('bodyScr.restHr')}</Txt>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: pm.n6 }}>
-              <PGText step="title" weight={400} numeric testID="resting-number" style={{ fontSize: pm.n24, lineHeight: pm.n28p8 }}>{String(rest.bpm)}</PGText>
+              <PGText step="voice.s" numeric>{String(rest.bpm)}</PGText>
               <Txt v="caption" tone={2}>{tr('bodyScr.bpm')}</Txt>
             </View>
             <Txt v="caption" tone={2}>{tr(`bodyScr.source.${rest.source}` as StrKey)}</Txt>
@@ -208,25 +177,7 @@ function BodySkeleton() {
   );
 }
 
-/** The page's frame (L550-L554): the head (title, status, the number on the pebble and its caption) is fixed at y 46, and only the block under it
- *  scrolls, fading out over its last 28. From a large text size the head would leave that block no room, so the whole page scrolls as one. */
-function BodyFrame({ head, children, miniShown, miniExtra }: { head: React.ReactNode; children?: React.ReactNode; miniShown: boolean; miniExtra: number }) {
-  const { fontScale } = usePG();
-  const top = <View testID="body-head" style={{ marginTop: -BODY_RISE, gap: layout.gap }}>{head}</View>;
-  if (fontScale >= LARGE_TEXT) return <ScreenFrame testID="body" miniShown={miniShown} miniExtra={miniExtra}>{top}{children}</ScreenFrame>;
-  return (
-    <ScreenFrame testID="body" scroll={false} miniShown={miniShown} miniExtra={miniExtra}>
-      {top}
-      <GlassScrollView testID="body-scroll" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} fadeBottom={BODY_FADE} style={{ flex: 1 }} contentContainerStyle={{ gap: layout.gap }}>
-        {children}
-      </GlassScrollView>
-    </ScreenFrame>
-  );
-}
-
 export function BodyScreen() {
-  const miniShown = useMiniShown();
-  const [miniExtra, setMiniHeight] = useMiniExtra();
   useSecureScreen();
   const tr = useT();
   const a = useActions();
@@ -235,17 +186,13 @@ export function BodyScreen() {
     consent: !!s.grantId, wdPending: !!s.withdrawPending, pulse: s.pulse, lost: s.device.hcLost, strap: !!s.device.strap.name, hcGrant: s.device.hcGrant,
   })));
   const word = pulse.data?.body.bodyState ?? null;
+  const [done, setDone] = useState(false);
   // The number is read again every few seconds from the store, never on each sample and never inside a motion; it reaches nothing but this text.
-  // The timer runs only while the app is in front (a headless task keeps JS timers alive in the background), and the number is read once on the way back.
   const [tick, setTick] = useState(0);
-  const active = useAppActive();
-  const wasAway = useRef(false);
   useEffect(() => {
-    if (!active) { wasAway.current = true; return undefined; }
-    if (wasAway.current) { wasAway.current = false; setTick((n) => n + 1); }
     const id = setInterval(() => setTick((n) => n + 1), READ_EVERY_MS);
     return () => clearInterval(id);
-  }, [active]);
+  }, []);
   // `tick` is the timer: the number is read again when it turns, never per sample.
   // The number is read from the store when the timer turns or the consent or the data changes, never per sample: the store is not a dependency of the render.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- tick is the timer, consent and pulse.data are what a new reading follows
@@ -253,29 +200,31 @@ export function BodyScreen() {
   const loading = pulse.state === 'loading';
   const sources = (strap ? 1 : 0) + (hcGrant === 'all' || hcGrant === 'partial' ? 1 : 0) + (pulse.data?.restingHr?.source === 'garmin_connect' ? 1 : 0);
 
-  // The answer to a refresh is a toast (L799); a failure is said in the status line under the title.
   const refresh = async () => {
+    setDone(false);
     await a.refreshPulse();
-    if (store.getState().pulse.state === 'ready') a.showToast('bodyScr.updatedDone');
+    if (store.getState().pulse.state === 'ready') setDone(true);
   };
 
   if (!consent) {
     return (
       <View style={{ flex: 1 }}>
-        <BodyFrame miniShown={miniShown} miniExtra={miniExtra}
-          head={<><TitleRow refreshLabel="" onRefresh={() => undefined} disabled showRefresh={false} /><PebbleSpace /></>}>
-          <View style={{ alignItems: 'center', gap: pm.n6, paddingHorizontal: pm.n14 }}>
-            <Txt v="voiceS" style={{ textAlign: 'center' }}>{tr('bodyScr.emptyTitle')}</Txt>
-            <Txt v="label" tone={2} style={{ textAlign: 'center', lineHeight: pm.n22 }}>{tr('bodyScr.empty')}</Txt>
-          </View>
-          {wdPending ? (
-            <GlassPanel usage="tiles" radius={20} style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
-              <Txt v="label" tone={2} live style={{ textAlign: 'center', lineHeight: pm.n21 }}>{tr('bodyScr.wdPending')}</Txt>
-            </GlassPanel>
-          ) : <View style={{ alignSelf: 'center', width: 210 }}><PrimaryButton label={tr('bodyScr.connect')} onPress={() => a.openConsent('body')} /></View>}
-          <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4 }}>{tr('bodyScr.notMedical')}</Txt>
-        </BodyFrame>
-        <MiniLayer onHeight={setMiniHeight} />
+      <ScreenFrame testID="body">
+        <TitleRow refreshLabel="" onRefresh={() => undefined} disabled showRefresh={false} />
+        <PebbleSpace />
+        <View style={{ alignItems: 'center', gap: pm.n6, paddingHorizontal: pm.n14 }}>
+          <Txt v="voiceS" style={{ textAlign: 'center' }}>{tr('bodyScr.emptyTitle')}</Txt>
+          <Txt v="label" tone={2} style={{ textAlign: 'center', lineHeight: pm.n22 }}>{tr('bodyScr.empty')}</Txt>
+        </View>
+        {wdPending ? (
+          <GlassPanel usage="tiles" radius={20} style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
+            <Txt v="label" tone={2} live style={{ textAlign: 'center', lineHeight: pm.n21 }}>{tr('bodyScr.wdPending')}</Txt>
+          </GlassPanel>
+        ) : <View style={{ alignSelf: 'center', width: 210 }}><PrimaryButton label={tr('bodyScr.connect')} onPress={() => a.openConsent('body')} /></View>}
+        <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4 }}>{tr('bodyScr.notMedical')}</Txt>
+        <MiniRoom />
+      </ScreenFrame>
+      <MiniLayer />
       </View>
     );
   }
@@ -284,30 +233,31 @@ export function BodyScreen() {
   if (loading && !pulse.data) {
     return (
       <View style={{ flex: 1 }}>
-        <BodyFrame miniShown={miniShown} miniExtra={miniExtra} head={<TitleRow refreshLabel={tr('bodyScr.syncing')} disabled onRefresh={() => undefined} showRefresh />}>
+        <ScreenFrame testID="body">
+          <TitleRow refreshLabel={tr('bodyScr.syncing')} disabled onRefresh={() => undefined} showRefresh />
           <BodySkeleton />
-        </BodyFrame>
-        <MiniLayer onHeight={setMiniHeight} />
+          <MiniRoom />
+        </ScreenFrame>
+        <MiniLayer />
       </View>
     );
   }
 
   return (
     <View style={{ flex: 1 }}>
-      <BodyFrame miniShown={miniShown} miniExtra={miniExtra}
-        head={(
-          <>
-            <TitleRow refreshLabel={tr(loading ? 'bodyScr.syncing' : 'bodyScr.refresh')} disabled={loading} onRefresh={() => { void refresh(); }} showRefresh />
-            <StatusLine pulse={pulse} lost={lost} syncing={loading} failed={pulse.state === 'error'} />
-            <PebbleReading bpm={reading?.bpm ?? null} dash={reading?.age === 'old'} word={word ? tr(`body.${word}` as StrKey) : null} />
-            <PebbleCaption reading={reading} />
-          </>
-        )}>
-        {pulse.data ? <Reading data={pulse.data} sources={Math.max(1, sources)} reading={reading} lost={lost} /> : <Txt v="voiceS" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.noReading')}</Txt>}
-        <Notice text={aiNoticeKeys(word).map((k) => tr(k)).join(' ')} />
-        <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4, paddingHorizontal: space.s8 }}>{tr('bodyScr.notMedical')}</Txt>
-      </BodyFrame>
-      <MiniLayer onHeight={setMiniHeight} />
+    <ScreenFrame testID="body">
+      <TitleRow refreshLabel={tr(loading ? 'bodyScr.syncing' : 'bodyScr.refresh')} disabled={loading} onRefresh={() => { void refresh(); }} showRefresh />
+      <StatusLine pulse={pulse} lost={lost} syncing={loading} />
+      <PebbleReading bpm={reading?.bpm ?? null} dash={reading?.age === 'old'} word={word ? tr(`body.${word}` as StrKey) : null} />
+      <PebbleCaption reading={reading} />
+      {pulse.data ? <Reading data={pulse.data} sources={Math.max(1, sources)} reading={reading} lost={lost} /> : <Txt v="voiceS" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.noReading')}</Txt>}
+      {pulse.state === 'error' ? <Txt v="label" live>{tr('bodyScr.error')}</Txt> : null}
+      {done && pulse.state === 'ready' ? <Txt v="label" tone={2} live>{tr('bodyScr.updatedDone')}</Txt> : null}
+      <Notice text={aiNoticeKeys(word).map((k) => tr(k)).join(' ')} />
+      <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4, paddingHorizontal: space.s8 }}>{tr('bodyScr.notMedical')}</Txt>
+      <MiniRoom />
+    </ScreenFrame>
+    <MiniLayer />
     </View>
   );
 }

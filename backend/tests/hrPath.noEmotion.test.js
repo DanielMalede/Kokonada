@@ -63,12 +63,10 @@ describe('H-26 · /api/pulse/state carries the body block, never a state', () =>
     lastNightSleep: { deep: 80, light: 200, rem: 90, date: new Date() },
   };
 
-  test('only body, restingHr and baseline, with closed words', () => {
+  test('only body and restingHr, with closed body words', () => {
     const body = { bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: '2026-12-17T10:00:00.000Z' };
-    const dto = toPulseStateDTO(profile, { body: { ...body, baseline: { bpm: 64, days: 12, compare: 'near', domain: 'stress', stateId: 'x' } }, restingHr: { bpm: 58, source: 'health_connect', at: '2026-12-16T06:00:00.000Z' } });
-    // `baseline` is H-26's later decision: the person's own usual pulse and a closed word of distance, never a state.
-    expect(Object.keys(dto).sort()).toEqual(['baseline', 'body', 'restingHr']);
-    expect(dto.baseline).toEqual({ bpm: 64, days: 12, compare: 'near' });
+    const dto = toPulseStateDTO(profile, { body, restingHr: { bpm: 58, source: 'health_connect', at: '2026-12-16T06:00:00.000Z' } });
+    expect(Object.keys(dto).sort()).toEqual(['body', 'restingHr']);
     expect(dto.body).toEqual(body); // every closed word passes through as given
     expect(BODY_WORDS).toContain(dto.body.bodyState);
     expect(dto.body.estimate).toBe(true);
@@ -78,28 +76,9 @@ describe('H-26 · /api/pulse/state carries the body block, never a state', () =>
     }
   });
 
-  // BE-834: `baseline` is the fields lane's ruled addition to H-26 (MB-601, T4). Whatever its producer hands over, the
-  // three blocks are whitelists: no emotion input (taps, a note, a mood word, valence or arousal) and no inferred state
-  // can ride along in body, restingHr or baseline. A regression guard: green from the start.
-  test('no emotion field rides along in any block, whatever the producer adds', () => {
-    const emotion = { taps: [{ x: 0.2, y: -0.4 }], note: 'tired', emotion: 'sad', mood: 'low', valence: -0.6, arousal: 0.3, affect: { label: 'x' }, label: 'x', stateId: 'x' };
-    const dto = toPulseStateDTO(profile, {
-      body: { bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: null, ...emotion, baseline: { bpm: 64, days: 12, compare: 'near', ...emotion } },
-      restingHr: { bpm: 58, source: 'health_connect', at: null, ...emotion },
-    });
-    expect(dto).toEqual({
-      body: { bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: null },
-      restingHr: { bpm: 58, source: 'health_connect', at: null },
-      baseline: { bpm: 64, days: 12, compare: 'near' },
-    });
-    const text = JSON.stringify(dto);
-    for (const k of Object.keys(emotion)) expect(text).not.toContain(`"${k}"`);
-    expect(text).not.toContain('tired');
-  });
-
-  test('no body and no resting rate: a null word, still an estimate, and null resting and baseline blocks', () => {
+  test('no body and no resting rate: a null word, still an estimate, and a null resting block', () => {
     const dto = toPulseStateDTO(profile, {});
-    expect(dto).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null, baseline: null });
+    expect(dto).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null });
   });
 
   test('each of the five closed words reaches the wire', () => {
@@ -112,12 +91,5 @@ describe('H-26 · /api/pulse/state carries the body block, never a state', () =>
   test('a body word outside the closed set never reaches the wire', () => {
     const dto = toPulseStateDTO(profile, { body: { bodyState: 'acute-stress', estimate: true, source: 'ble_strap', sampleAt: null } });
     expect(dto.body.bodyState).toBeNull();
-  });
-
-  test('the baseline says only its four closed words of distance; any other word is null', () => {
-    expect([...VOCAB.baselineCompare].sort()).toEqual(['above', 'below', 'near', 'slightly_above']);
-    const compareOf = (compare) => toPulseStateDTO(profile, { body: { baseline: { bpm: 64, days: 12, compare } } }).baseline.compare;
-    for (const word of VOCAB.baselineCompare) expect(compareOf(word)).toBe(word);
-    for (const word of ['stressed', 'acute-stress', 'anxious', '', null]) expect(compareOf(word)).toBeNull();
   });
 });

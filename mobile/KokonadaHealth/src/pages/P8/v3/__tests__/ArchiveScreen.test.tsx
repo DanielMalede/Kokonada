@@ -70,8 +70,6 @@ describe('P8 archive', () => {
     expect(texts(r.root)).toContain('אי אפשר לשחזר את הרגע.');
     expect(byTestId(r.root, 'erasure-action')).toHaveLength(2);
     expect(button(r.root, 'גם לשכוח מה ש-Kokonada למדה מהרגע הזה').props.accessibilityState).toMatchObject({ checked: true });
-    // L1317: the forget control is a switch in a glass row, not a tick box.
-    expect(button(r.root, 'גם לשכוח מה ש-Kokonada למדה מהרגע הזה').props.accessibilityRole).toBe('switch');
     await press(r.root, 'למחוק');
     await flush();
     expect(h.srv.moments).toHaveLength(0);

@@ -1,19 +1,16 @@
-// Small parts that live in time: the skeleton of a screen that is loading (.skel :102) and of a list of cards (:573), the late
-// fade of a legal screen (.efade :102) and the coach mark (.coach :167-172).
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+// Small parts that live in time: the skeleton of a list that is loading (.skel :102), the late fade of a legal screen
+// (.efade :102), the ring under a finger (.touchfx :91) and the coach mark (.coach :167-172).
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
-import Reanimated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { rgbaString } from '../color/colour';
-import { EnterMotionContext, GlassPanel } from '../glass/GlassPanel';
-import type { GlassEnterLink } from '../glass/glassModel';
 import { easingOf, popStyle, useMountProgress } from '../motion/anim';
 import { Entrance } from '../motion/Enter';
-import { EASE, LINEAR } from '../motion/motion';
+import { EASE, EASE_OUT, LINEAR } from '../motion/motion';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
-import { COACH_BORDER, COACH_SHADOW, SKELETON_LIGHT } from './paint';
+import { COACH_BORDER, COACH_SHADOW, SKELETON_LIGHT, TOUCH_RING } from './paint';
 import { BORDER_DP, GAP_DP, PILL, SPACE } from './metrics';
 
 /** A band of light crosses the block every 1.6 s, on the UI thread. Still under reduced motion. Put it over a glass card. */
@@ -42,50 +39,8 @@ export function Shimmer({ radius = 0, testID = 'shimmer' }: { radius?: number; t
 }
 const SKELETON_SPAN = 3;
 
-/**
- * A block of something that is loading. The prototype has two: a screen's tiles, with the light passing over them (.skel :919), and,
- * with `pulse`, the archive's list of cards (:573): plain glass that fades in and out, card `pulse` (from 1) a tenth of a second
- * after the one before it and resting 15% fainter.
- */
-export function Skeleton({ pulse, ...block }: SkeletonProps & { pulse?: number }) {
-  return pulse === undefined ? <LitBlock {...block} /> : <PulsingCard {...block} at={pulse} />;
-}
-type SkeletonProps = { heightDp: number; radius?: number; style?: StyleProp<ViewStyle>; testID?: string };
-const PULSE_FAINTER = 0.15;
-
-/** All the pulsing cards on a screen are one entrance to the canvas, so one blur lies behind them and not one for each. */
-const PULSE_ID = 'pulse';
-
-/**
- * It runs on Reanimated, so the blur the ink's canvas draws behind the card fades with it (EnterMotionContext). It stands still under
- * reduced motion and while the phone saves battery.
- */
-function PulsingCard({ heightDp, radius = PEBBLE.radius.tile, style, testID = 'skeleton', at }: SkeletonProps & { at: number }) {
-  const { motion, lowPower } = usePG();
-  const { durationMs, stepMs } = motion.pulse;
-  const still = durationMs === 0 || lowPower;
-  const rest = 1 - at * PULSE_FAINTER;
-  const progress = useSharedValue(rest);
-  useEffect(() => {
-    if (still) { progress.value = rest; return undefined; }
-    const [a, b, c, d] = EASE;
-    const there = withTiming(1, { duration: durationMs, easing: Easing.bezier(a, b, c, d) });
-    progress.value = withDelay(at * stepMs, withSequence(withTiming(0, { duration: 0 }), withRepeat(there, FOR_EVER, true)));
-    return () => cancelAnimation(progress);
-  }, [still, durationMs, stepMs, at, rest, progress]);
-  const shown = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const link = useMemo<GlassEnterLink>(() => ({ id: PULSE_ID, progress, fromTranslateYDp: 0, toJSON: () => PULSE_ID }), [progress]);
-  return (
-    <EnterMotionContext.Provider value={link}>
-      <Reanimated.View testID={testID} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[style, shown]}>
-        <GlassPanel usage="tiles" radius={radius} style={{ height: heightDp }} />
-      </Reanimated.View>
-    </EnterMotionContext.Provider>
-  );
-}
-const FOR_EVER = -1;
-
-function LitBlock({ heightDp, radius = PEBBLE.radius.tile, style, testID = 'skeleton' }: SkeletonProps) {
+/** One card of a list that is loading: the glass look of a row's card with the light passing over it. */
+export function Skeleton({ heightDp, radius = PEBBLE.radius.tile, style, testID = 'skeleton' }: { heightDp: number; radius?: number; style?: StyleProp<ViewStyle>; testID?: string }) {
   const { t } = usePG();
   return (
     <View testID={testID} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
@@ -121,26 +76,39 @@ export function BusyBar({ testID = 'busy-bar' }: { testID?: string }) {
 }
 const BUSY_PART = 0.4;
 
-/**
- * The parts that appear together start and end together, so they are one entrance to the canvas and one blur lies behind them all. A
- * part that mounts in a later pass has a time, and so a name, of its own.
- */
-let batch = 0;
-let batchOpen = false;
-function lateBatch(): string {
-  if (!batchOpen) {
-    batch += 1;
-    batchOpen = true;
-    queueMicrotask(() => { batchOpen = false; });
-  }
-  return `late-${batch}`;
-}
-
 /** Each part of a legal screen fades in once the pebble has left (.35 s after .45 s), its glass with it. */
 export function LateFade({ children, style }: { children?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   const { motion } = usePG();
-  const [together] = useState(lateBatch);
-  return <Entrance together={together} style={style} durationMs={motion.lateFade.durationMs} delayMs={motion.lateFade.delayMs} easing={EASE}>{children}</Entrance>;
+  return <Entrance style={style} durationMs={motion.lateFade.durationMs} delayMs={motion.lateFade.delayMs} easing={EASE}>{children}</Entrance>;
+}
+
+export type TouchPoint = { x: number; y: number };
+/** The ring where a finger landed. `at` is in the coordinates of the view this is drawn in; a new key replays it. */
+export function TouchRing({ at, onDone }: { at: TouchPoint; onDone?: () => void }) {
+  const { motion } = usePG();
+  const { durationMs, fromScale, toScale, sizeDp } = motion.touch;
+  const p = useMountProgress(durationMs, EASE_OUT);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    const id = setTimeout(() => done.current?.(), durationMs);
+    return () => clearTimeout(id);
+  }, [durationMs]);
+  if (durationMs === 0) return null;
+  return (
+    <Animated.View testID="touch-ring" pointerEvents="none" style={[styles.ring, {
+      width: sizeDp, height: sizeDp, borderRadius: sizeDp / 2, left: at.x - sizeDp / 2, top: at.y - sizeDp / 2,
+      opacity: p.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }), transform: [{ scale: p.interpolate({ inputRange: [0, 1], outputRange: [fromScale, toScale] }) }],
+    }]} />
+  );
+}
+
+/** The rings of a surface: spread `show` on its press, draw `rings` inside it. */
+export function useTouchRing(): { show: (at: TouchPoint) => void; rings: React.ReactNode } {
+  const [rings, setRings] = useState<Array<TouchPoint & { id: number }>>([]);
+  const next = useRef(0);
+  const show = useRef((at: TouchPoint) => { next.current += 1; const id = next.current; setRings((r) => [...r, { ...at, id }]); }).current;
+  return { show, rings: rings.map((r) => <TouchRing key={r.id} at={r} onDone={() => setRings((all) => all.filter((o) => o.id !== r.id))} />) };
 }
 
 export type CoachAction = { label: string; onPress: () => void; strong?: boolean };
@@ -188,6 +156,7 @@ const styles = StyleSheet.create({
   busyPart: { height: BAR_DP, borderRadius: PILL },
   band: { position: 'absolute', left: 0, top: 0, bottom: 0, direction: 'ltr' },
   skeleton: { borderWidth: BORDER_DP, overflow: 'hidden' },
+  ring: { position: 'absolute', backgroundColor: TOUCH_RING.fill, borderWidth: BORDER_DP, borderColor: TOUCH_RING.edge },
   coach: { borderRadius: PEBBLE.radius.coach, borderWidth: BORDER_DP, paddingTop: SPACE.s12, paddingHorizontal: SPACE.s16, paddingBottom: COACH_FOOT_DP, gap: SPACE.s4, boxShadow: COACH_SHADOW },
   arrow: { position: 'absolute', left: '50%', marginLeft: -ARROW_DP / 2, width: ARROW_DP, height: ARROW_DP, transform: [{ rotate: '45deg' }] },
   arrowUp: { top: -ARROW_DP / 2, borderTopWidth: BORDER_DP, borderLeftWidth: BORDER_DP },

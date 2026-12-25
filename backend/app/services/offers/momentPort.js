@@ -2,8 +2,7 @@
 
 // Track 3's momentRepo (docs/contracts/README.md "track 3 → track 4"): every `src:'hr'` MomentRow is written,
 // mirrored and erased through it, never by this track directly.
-//   appendRow({ userId, momentId, src:'hr', kind, d, atTrack, bodyState, key? })  (one row per `key` in a moment, RA-304)
-//   dropHrRow({ userId, momentId, key })  takes that row back (RA-305: the set refused the change)
+//   appendRow({ userId, momentId, src:'hr', kind, d, atTrack, bodyState })
 //   eraseHrRows({ userId, before }) → { deleted }
 //   mirrorOffers({ userId, momentId }, { shownCount, declinedDirs, lastShownAtTrack }), scoped to the owner (SEC-379-3)
 //   list(userId, { before, limit }) → moments newest first (BE-567 reads it to zero every moment's offer counters,
@@ -100,11 +99,6 @@ module.exports = {
     const r = repo();
     if (!r) throw new Error('momentRepo is not available');
     return r.appendRow(row);
-  },
-  async dropHrRow(args) {
-    const r = repo();
-    if (!r) return { deleted: 0 };
-    return r.dropHrRow(args);
   },
   async eraseHrRows(args) {
     const r = repo();

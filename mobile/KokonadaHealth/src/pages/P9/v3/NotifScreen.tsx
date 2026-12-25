@@ -3,8 +3,7 @@
 // (N-08); the reminder is off until turned on, at most one a day around a chosen time; two update switches; and the
 // ongoing notification Android requires while offers with the screen off are on. Drawn as the prototype draws it: glass
 // groups under labels, the switch rows pressing as one, the reminder times in one glass segmented control.
-// The reminder's three choices carry their clock times (the native plan's own hours, metrics.ts REMINDER_CLOCK), and under them stands the card of what
-// the reminder looks like (NotifPreview), as the prototype draws it.
+// Not built: the reminder's clock times (the store keeps morning, midday and evening), and a preview card of the reminder.
 import React from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
@@ -12,8 +11,6 @@ import { useApp, useActions, useT } from '../../../app/AppContext';
 import { Segmented } from '../../../design/pg/components/Selection';
 import { SectionHead, BackBar } from '../../../app/ui/primitives';
 import { Card, DimToggleRow, GlassCta, Group, PageScroll, Para, Row } from './kit';
-import { NotifPreview } from './NotifPreview';
-import { REMINDER_CLOCK } from './metrics';
 import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
 import type { ReminderTime } from '../../../state/v3/deviceServices';
@@ -25,8 +22,8 @@ const TIMES: Array<[ReminderTime, 'notif.morning' | 'notif.midday' | 'notif.even
 export function NotifScreen() {
   const tr = useT();
   const a = useActions();
-  const { enabled, channelBlocked, denied, prefs, locked } = useApp(useShallow((s) => ({
-    enabled: s.device.notif.enabled, channelBlocked: s.device.notif.channelBlocked, denied: s.device.notif.denied, prefs: s.device.prefs, locked: s.appLock.on,
+  const { enabled, channelBlocked, denied, prefs } = useApp(useShallow((s) => ({
+    enabled: s.device.notif.enabled, channelBlocked: s.device.notif.channelBlocked, denied: s.device.notif.denied, prefs: s.device.prefs,
   })));
   // A switch reads on only while the phone lets the notification through (prototype `SWR(S.x&&on, !on)`): a saved "on" after the
   // permission was taken away in the phone's settings is shown off, because nothing would be posted. The press then asks again.
@@ -41,8 +38,8 @@ export function NotifScreen() {
         <Card testID="notif-permission" gap={space.s8 + space.s2}>
           <Para live>{tr(denied ? 'notif.blocked' : 'notif.notAsked')}</Para>
           {denied
-            ? <GlassCta small label={tr('notif.phoneSettings')} onPress={() => { void a.openNotifSettings(); }} />
-            : <GlassCta small label={tr('notif.allow')} onPress={() => a.ntfAsk('none')} />}
+            ? <GlassCta label={tr('notif.phoneSettings')} onPress={() => { void a.openNotifSettings(); }} />
+            : <GlassCta label={tr('notif.allow')} onPress={() => a.ntfAsk('none')} />}
         </Card>
       ) : null}
 
@@ -52,18 +49,17 @@ export function NotifScreen() {
           dim={!enabled || channelBlocked} onChange={toggle('remind')} />
         {enabled && channelBlocked ? (
           <View style={{ paddingHorizontal: space.s16, paddingBottom: space.s12 }}>
-            <GlassCta small label={tr('notif.phoneSettings')} onPress={() => { void a.openNotifSettings(); }} />
+            <GlassCta label={tr('notif.phoneSettings')} onPress={() => { void a.openNotifSettings(); }} />
           </View>
         ) : null}
         {remindOn ? (
           <Row stack title={tr('notif.remTime')} testID="notif-remtime">
-            <Segmented testID="notif-times" items={TIMES.map(([k, label]) => ({ id: k, label: `${tr(label)} \u2066${REMINDER_CLOCK[k]}\u2069` }))} value={prefs.reminderTime}
+            <Segmented testID="notif-times" items={TIMES.map(([k, label]) => ({ id: k, label: tr(label) }))} value={prefs.reminderTime}
               onChange={(id) => { void a.setPrefs({ reminderTime: id as ReminderTime }); }} />
             <Para size={12} line={1.45}>{tr('notif.remNote')}</Para>
           </Row>
         ) : null}
       </Group>
-      {remindOn ? <NotifPreview locked={locked} /> : null}
 
       <SectionHead>{tr('notif.updates')}</SectionHead>
       <Group testID="group-updates">

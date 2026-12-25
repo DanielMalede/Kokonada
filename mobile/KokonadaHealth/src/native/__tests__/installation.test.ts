@@ -12,15 +12,15 @@ afterEach(() => { delete (NativeModules as Record<string, unknown>).KokonadaInst
 describe('Installation', () => {
   it('without the module there is no proof and no id', async () => {
     expect(Installation.isSupported()).toBe(false);
-    await expect(Installation.sign('sign_in', 'google:1', 'n')).resolves.toBeNull();
+    await expect(Installation.sign('n')).resolves.toBeNull();
     await expect(Installation.installationId()).resolves.toBeNull();
   });
 
   it('signs the nonce it was given and answers the record the server checks', async () => {
     const sign = jest.fn(async () => ({ ...PROOF, extra: 'dropped' }));
     install({ sign, installationId: async () => PROOF.installationId });
-    await expect(Installation.sign('erase_token', 'user:1', 'nonce-1')).resolves.toEqual({ ...PROOF, nonce: 'nonce-1' });
-    expect(sign).toHaveBeenCalledWith('erase_token', 'user:1', 'nonce-1');
+    await expect(Installation.sign('nonce-1')).resolves.toEqual({ ...PROOF, nonce: 'nonce-1' });
+    expect(sign).toHaveBeenCalledWith('nonce-1');
     await expect(Installation.installationId()).resolves.toBe(PROOF.installationId);
   });
 
@@ -31,7 +31,7 @@ describe('Installation', () => {
     ['no key', async () => ({ ...PROOF, publicKey: undefined })],
   ])('%s is no proof', async (_l, sign) => {
     install({ sign, installationId: async () => { throw new Error('x'); } });
-    await expect(Installation.sign('sign_in', 'google:1', 'n')).resolves.toBeNull();
+    await expect(Installation.sign('n')).resolves.toBeNull();
     await expect(Installation.installationId()).resolves.toBeNull();
   });
 });

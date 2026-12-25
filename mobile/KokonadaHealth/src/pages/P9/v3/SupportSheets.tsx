@@ -2,14 +2,13 @@
 // the dates the copy names are the prototype's bracketed placeholders until the owner supplies them (owner (c)); a
 // placeholder is never handed to a mail app.
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
 import { EqualPair, GlassButton, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
 import { Dialog } from '../../../app/ui/forms';
-import { Card, Group, Row } from './kit';
+import { Group, Row } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
-import { useOnce } from './useOnce';
 
 export function SupportSheet() {
   const tr = useT();
@@ -21,11 +20,8 @@ export function SupportSheet() {
       <Txt v="caption" tone={2}>{tr('support.attached')}</Txt>
       <PrimaryButton label={tr('support.mail')} onPress={() => { void a.writeSupport('mail'); }} />
       <GlassButton label={tr('support.abuse')} onPress={() => { void a.writeSupport('abuse'); }} />
-      {/* L895: the last two are links, centred, not two more buttons */}
-      <View style={styles.links}>
-        <QuietButton underline label={tr('vault.rights')} onPress={() => a.openSheet({ kind: 'rights' })} />
-        <QuietButton underline label={tr('support.lost')} onPress={() => a.openSheet({ kind: 'lost' })} />
-      </View>
+      <GlassButton label={tr('vault.rights')} onPress={() => a.openSheet({ kind: 'rights' })} />
+      <GlassButton label={tr('support.lost')} onPress={() => a.openSheet({ kind: 'lost' })} />
     </Sheet>
   );
 }
@@ -34,14 +30,13 @@ export function RightsSheet() {
   const tr = useT();
   const a = useActions();
   const go = (screen: 'vault') => a.go(screen);
-  const copy = useOnce();
   return (
     <Sheet onClose={() => a.closeSheet()} testID="rights-sheet">
       <SheetHead title={tr('rights.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
       <Txt v="body" tone={2}>{tr('rights.sentTo')} {tr('support.address')}{tr('rights.within')}</Txt>
       <Group testID="group-rights">
-        <Row chevron title={tr('rights.copy')} sub={tr('rights.copy.sub')} onPress={() => { void copy.run(() => a.exportAll()).then((r) => { if (r === undefined) return; if (r === 'reauth_needed') a.openSheet({ kind: 'expauth', then: 'export' }); else if (r !== 'stepup') a.openSheet({ kind: 'exp' }); }); }} />
-        <Row chevron title={tr('rights.fix')} sub={tr('rights.fix.sub')} onPress={() => { void a.writeSupport('rights'); }} />
+        <Row chevron title={tr('rights.copy')} sub={tr('rights.copy.sub')} onPress={() => { void a.exportAll().then((r) => { if (r === 'reauth_needed') a.openSheet({ kind: 'expauth', then: 'export' }); else if (r !== 'stepup') a.openSheet({ kind: 'exp' }); }); }} />
+        <Row title={tr('rights.fix')} sub={tr('rights.fix.sub')} />
         <Row chevron title={tr('rights.restrict')} sub={tr('rights.restrict.sub')} onPress={() => { void a.writeSupport('rights'); }} />
         <Row chevron title={tr('rights.withdraw')} sub={tr('rights.withdraw.sub')} onPress={() => go('vault')} />
         <Row chevron title={tr('rights.delete')} sub={tr('rights.delete.sub')} onPress={() => a.openSheet({ kind: 'del' })} />
@@ -62,13 +57,10 @@ export function NoMailDialog() {
     <Dialog onClose={() => a.closeSheet()} testID="nomail">
       <Txt v="voiceS">{tr('nomail.title')}</Txt>
       <Txt v="body" tone={2}>{tr('nomail.body')}</Txt>
-      {/* L1119: the address is a glass tile, centred; the two copies stand side by side; "close" is the link under them */}
-      <Card testID="nomail-address"><Txt v="body" style={styles.centred}>{tr('support.address')}</Txt></Card>
-      <EqualPair testID="nomail-actions" buttons={[
-        { testID: 'nomail-copy-address', label: tr('nomail.copyAddr'), onPress: () => { void a.copySupport('address'); } },
-        { testID: 'nomail-copy-details', label: tr('nomail.copyInfo'), onPress: () => { void a.copySupport('details'); } },
-      ]} />
-      <QuietButton underline label={tr('common.close')} onPress={() => a.closeSheet()} />
+      <Txt v="body" bold>{tr('support.address')}</Txt>
+      <GlassButton label={tr('nomail.copyAddr')} onPress={() => { void a.copySupport('address'); }} />
+      <GlassButton label={tr('nomail.copyInfo')} onPress={() => { void a.copySupport('details'); }} />
+      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
     </Dialog>
   );
 }
@@ -78,10 +70,10 @@ export function TermsChgSheet() {
   const tr = useT();
   const a = useActions();
   return (
-    <Sheet testID="termschg-sheet">
+    <Sheet onClose={() => undefined} testID="termschg-sheet">
       <Txt v="voiceS">{tr('termschg.title')}</Txt>
       <Txt v="body" tone={2}>{tr('termschg.body')}</Txt>
-      <QuietButton underline label={tr('termschg.read')} onPress={() => a.openDoc('terms')} />
+      <QuietButton label={tr('termschg.read')} onPress={() => a.openDoc('terms')} />
       <EqualPair testID="termschg-actions" buttons={[
         { testID: 'termschg-no', label: tr('termschg.no'), onPress: () => a.termsDecline() },
         { testID: 'termschg-ok', label: tr('termschg.ok'), onPress: () => a.termsAccept() },
@@ -106,11 +98,6 @@ export function PolChgSheet() {
   );
 }
 
-const styles = StyleSheet.create({
-  links: { alignItems: 'center' },
-  centred: { textAlign: 'center' },
-});
-
 const KINDS: Array<['offensive' | 'untrue' | 'other', StrKey]> = [['offensive', 'aireport.offensive'], ['untrue', 'aireport.untrue'], ['other', 'aireport.other']];
 
 /** Report the explanation sentence of a set (rules-built on the phone, so there is nothing to look up server-side). */
@@ -119,11 +106,9 @@ export function AiReportSheet({ sentence }: { sentence: string }) {
   const a = useActions();
   const [kind, setKind] = useState<'offensive' | 'untrue' | 'other' | null>(null);
   const [note, setNote] = useState<StrKey | null>(null);
-  const once = useOnce();
   const send = async () => {
     if (!kind) return;
-    const r = await once.run(() => a.reportSentence(kind, sentence).catch(() => 'failed' as const));
-    if (r === undefined) return;
+    const r = await a.reportSentence(kind, sentence);
     setNote(r === 'unavailable' ? 'aireport.unavailable' : r === 'failed' ? 'e.err.offline' : null);
   };
   return (
@@ -134,7 +119,7 @@ export function AiReportSheet({ sentence }: { sentence: string }) {
         {KINDS.map(([k, label]) => <GlassButton key={k} label={tr(label)} selected={kind === k} onPress={() => setKind(k)} />)}
       </View>
       {note ? <Txt v="label" live testID="aireport-note">{tr(note)}</Txt> : null}
-      <PrimaryButton label={tr('aireport.send')} disabled={!kind} busy={once.busy} onPress={() => { void send(); }} />
+      <PrimaryButton label={tr('aireport.send')} disabled={!kind} onPress={() => { void send(); }} />
     </Sheet>
   );
 }

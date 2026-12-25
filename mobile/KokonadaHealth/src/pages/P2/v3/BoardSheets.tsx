@@ -1,79 +1,39 @@
 // The board's sheets (P2): the list alternative to the plate (always available, layout.plate), the context
 // (closed keys, a second tap clears; DEC-215) and the next set's plan (DEC-209): edits are a local draft until
 // "לשמור לסט הבא", which PUTs the whole document with If-Match; the playing set never changes.
-import React, { useRef, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import React, { useState } from 'react';
+import { TextInput, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
-import { useApp, useAppStore, useActions, useT } from '../../../app/AppContext';
+import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
-import { TEXT_AREA_WASH } from '../../../design/pg/components/paint';
 import { DirectionGlyph } from '../../../design/pg/components/PGGlyph';
 import { RadioMark, Row, RowGroup, ToggleRow } from '../../../design/pg/components/Rows';
-import { Segmented } from '../../../design/pg/components/Selection';
-import { Pressable48 } from '../../../design/pg/components/Pressable48';
-import { PGText } from '../../../design/pg/components/PGText';
-import { WEIGHT_MEDIUM } from '../../../design/pg/components/metrics';
-import { moodPalette } from '../../../design/pg/color/mood';
-import { rgbaString } from '../../../design/pg/color/colour';
-import { usePG } from '../../../design/pg/theme/PGProvider';
-import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { MOOD_ANCHORS } from '../../../state/v3/pebbleFace';
-import { PICK_COLUMNS, PICK_DOT, PICK_RING, PICK_TILE_MIN } from './boardMetrics';
 import { TOGGLE_RADIUS } from '../../../state/v3/plate';
 import { toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
 import type { ContextKey, NextPlan, PlanDir, SetLenMin, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
-import { radius, rgba, space, spacing, stroke, type as typeScale } from '../../../app/theme/pebble';
+import { rgba, space, spacing, type as typeScale } from '../../../app/theme/pebble';
 
 const CONTEXTS: ContextKey[] = ['resting', 'walking', 'running', 'workout', 'commuting'];
 const LENS: SetLenMin[] = [20, 40, 60];
 const DIRS: PlanDir[] = ['auto', 'stay', 'down', 'up'];
 const STYLES: StyleKey[] = ['pop', 'rock', 'indie', 'elec', 'hiphop', 'rnb', 'jazz', 'class', 'amb', 'folk', 'isr', 'mizr', 'latin', 'metal', 'world'];
 
-/** The list's dots are coloured as a fresh mood (palAt(x, y, .85) :660). */
-const PICK_RECENCY = 0.85;
-const PICK_ROWS = Array.from({ length: MOOD_ANCHORS.length / PICK_COLUMNS }, (_, i) => MOOD_ANCHORS.slice(i * PICK_COLUMNS, (i + 1) * PICK_COLUMNS));
-
-/** One mood of the list (:660): a glass tile, its 16 dp dot in the mood's own colours over its name; chosen, ringed 2 dp. */
-function PickTile({ id, label, on, x, y, onPress }: { id: string; label: string; on: boolean; x: number; y: number; onPress: () => void }) {
-  const { theme, t } = usePG();
-  const p = moodPalette(x, y, PICK_RECENCY, theme);
-  return (
-    <Pressable48 testID={`pick-tile.${id}`} visualTestID={`pick-face.${id}`} accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={onPress}
-      glassRadius={PEBBLE.radius.input} style={styles.pickCell}
-      visualStyle={[styles.pickFace, on ? { borderWidth: PICK_RING, borderColor: rgbaString(t.text[1]) } : null]}>
-      <View testID={`pick-dot.${id}`} style={[styles.pickDot, { experimental_backgroundImage: `radial-gradient(circle at 30% 30%, ${p.a}, ${p.p} 55%, ${p.s})` }]} />
-      <PGText step="label" weight={WEIGHT_MEDIUM} style={styles.centre}>{label}</PGText>
-    </Pressable48>
-  );
-}
-
 export function PickSheet() {
   const tr = useT();
   const a = useActions();
-  const { rtl } = useUi();
   const taps = useApp((s) => s.taps);
   return (
     <Sheet onClose={() => a.closeSheet()} testID="pick-sheet" title={tr('pick.title')} closeLabel={tr('common.close')}
       actions={<PrimaryButton label={tr('common.done')} onPress={() => a.closeSheet()} />}>
       <Txt v="label" tone={2}>{tr('pick.sub')}</Txt>
-      <Txt v="caption" tone={2} style={styles.centre}>{`↑ ${tr('rim.up')}`}</Txt>
-      {/* :660: the board's own axes, so the grid stands left to right in both languages: most energy on top, pleasant at the right. */}
-      <View testID="pick-grid" style={styles.pickGrid}>
-        {PICK_ROWS.map((row, i) => (
-          <View key={i} testID={`pick-row.${i}`} style={styles.pickRow}>
-            {row.map(([x, y, key]) => (
-              <PickTile key={key} id={key} label={tr(`mood.${key}` as StrKey)}
-                on={taps.some((t) => Math.hypot(t.x - x, t.y - y) < TOGGLE_RADIUS)} x={x} y={y} onPress={() => a.pickTap({ x, y })} />
-            ))}
-          </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.chip.gap }}>
+        {MOOD_ANCHORS.map(([x, y, key]) => (
+          <GlassButton key={key} label={tr(`mood.${key}` as StrKey)}
+            selected={taps.some((t) => Math.hypot(t.x - x, t.y - y) < TOGGLE_RADIUS)} onPress={() => a.pickTap({ x, y })} />
         ))}
-      </View>
-      <View style={[styles.pickAxis, { flexDirection: rtl ? 'row' : 'row-reverse' }]}>
-        <Txt v="caption" tone={2}>{tr('rim.right')}</Txt>
-        <Txt v="caption" tone={2}>{`↓ ${tr('rim.down')}`}</Txt>
-        <Txt v="caption" tone={2}>{tr('rim.left')}</Txt>
       </View>
     </Sheet>
   );
@@ -94,11 +54,10 @@ export function ContextSheet() {
         ))}
       </View>
       {granted ? <OwnWords /> : (
-        // A .tile (:58, :637): radius 20, 13 by 15 inside; its link underlined (.link :114) (UI-1004).
-        <GlassPanel usage="tiles" radius={radius.tile} testID="words-closed" style={{ paddingVertical: TILE_PAD_Y, paddingHorizontal: TILE_PAD_X, gap: space.s2 }}>
+        <GlassPanel usage="tiles" radius={WORDS_RADIUS} testID="words-closed" style={{ padding: space.s12, gap: space.s2 }}>
           <Txt v="label" medium>{tr('words.label')}</Txt>
           <Txt v="label" tone={2}>{tr('words.closed')}</Txt>
-          <QuietButton underline testID="words-consent" label={tr('words.openConsent')} onPress={() => a.openConsent('session')} />
+          <QuietButton testID="words-consent" label={tr('words.openConsent')} onPress={() => a.openConsent('session')} />
         </GlassPanel>
       )}
     </Sheet>
@@ -108,11 +67,6 @@ export function ContextSheet() {
 /** One's own words (:637): kept by the store on this phone only, encrypted, and never sent (DEC-215). */
 const WORDS_MAX = 500;
 const WORDS_RADIUS = 16;
-/** .tile padding (:58). */
-const TILE_PAD_Y = 13;
-const TILE_PAD_X = 15;
-/** The text area (prototype textarea, :88): flat, white at 6%, a hairline, padding 12/14, 84 high. */
-const WORDS_BOX = { height: 84, padY: 12, padX: 14 } as const;
 function OwnWords() {
   const tr = useT();
   const a = useActions();
@@ -121,11 +75,11 @@ function OwnWords() {
   return (
     <View style={{ gap: space.s4 }}>
       <Txt v="label" tone={2}>{tr('words.label')}</Txt>
-      <View testID="context-words-box" style={{ height: WORDS_BOX.height, borderRadius: WORDS_RADIUS, borderWidth: stroke.hairline, borderColor: rgba(c.hairline), backgroundColor: TEXT_AREA_WASH }}>
+      <GlassPanel usage="tiles" radius={WORDS_RADIUS} style={{ minHeight: 96 }}>
         <TextInput testID="context-words" accessibilityLabel={tr('words.label')} value={words} onChangeText={(v) => a.setOwnWords(v)}
           maxLength={WORDS_MAX} multiline placeholder={tr('words.placeholder')} importantForAutofill="no" textAlignVertical="top"
-          placeholderTextColor={rgba(c.text3)} style={{ flex: 1, paddingVertical: WORDS_BOX.padY, paddingHorizontal: WORDS_BOX.padX, fontSize: typeScale.body, color: rgba(c.text1), writingDirection: rtl ? 'rtl' : 'ltr', textAlign: rtl ? 'right' : 'left' }} />
-      </View>
+          placeholderTextColor={rgba(c.text3)} style={{ minHeight: 96, padding: space.s12, fontSize: typeScale.body, color: rgba(c.text1), writingDirection: rtl ? 'rtl' : 'ltr', textAlign: rtl ? 'right' : 'left' }} />
+      </GlassPanel>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.s8 }}>
         <Txt v="caption" tone={3} style={{ flex: 1 }}>{tr('words.kept')}</Txt>
         <Txt v="caption" tone={3}>{tr('words.count', { n: words.length })}</Txt>
@@ -137,30 +91,18 @@ function OwnWords() {
 export function SetPlanSheet() {
   const tr = useT();
   const a = useActions();
-  const store = useAppStore();
   const { nextPlan } = useApp(useShallow((s) => ({ nextPlan: s.nextPlan })));
   const [draft, setDraft] = useState<NextPlan | null>(nextPlan);
   const [saving, setSaving] = useState(false);
   // Designer must-fix 4: a save the server did not take is said so, on the sheet itself.
   const [failed, setFailed] = useState<'error' | 'conflict' | null>(null);
-  // One save per frame (UI-992): two taps before "busy" drew wrote the plan twice; a save that threw left it busy, unsaid.
-  const inFlight = useRef(false);
   if (!draft) return null;
   const one = draft.oneShot.styles;
 
   const save = async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
     setSaving(true);
-    const r = await a.editPlan((p) => ({ ...draft, planVersion: p.planVersion })).catch(() => 'error' as const);
-    inFlight.current = false;
+    const r = await a.editPlan((p) => ({ ...draft, planVersion: p.planVersion }));
     setSaving(false);
-    // The answer may come after this sheet was closed, and another opened: it closes only its own, and a failure nobody can see on
-    // the sheet is said by a toast instead (C-9).
-    if (store.getState().sheet?.kind !== 'setplan') {
-      if (r !== 'ok') a.showToast(r === 'conflict' ? 'plan.conflict' : 'plan.notSaved');
-      return;
-    }
     setFailed(r === 'ok' ? null : r);
     if (r === 'ok') a.closeSheet();
   };
@@ -168,14 +110,9 @@ export function SetPlanSheet() {
   return (
     <Sheet onClose={() => a.closeSheet()} testID="setplan-sheet" title={tr('plan.title')} closeLabel={tr('common.close')} actions={<>{failed ? <Txt v="caption" live>{tr(failed === 'conflict' ? 'plan.conflict' : 'plan.notSaved')}</Txt> : null}<PrimaryButton label={tr('plan.save')} busy={saving} onPress={() => { void save(); }} /></>}>
       <Txt v="label" tone={2}>{tr('plan.length')}</Txt>
-      {/* :1288: the length is one glass track of three (seg3). */}
-      <Segmented
-        testID="plan-length"
-        accessibilityLabel={tr('plan.length')}
-        items={LENS.map((m) => ({ id: String(m), label: tr('plan.minutes', { m }) }))}
-        value={String(draft.persistent.setLenMin)}
-        onChange={(id) => setDraft(withSetLen(draft, Number(id) as SetLenMin))}
-      />
+      <View style={{ flexDirection: 'row', gap: spacing.chip.gap }}>
+        {LENS.map((m) => <GlassButton key={m} label={tr('plan.minutes', { m })} selected={draft.persistent.setLenMin === m} onPress={() => setDraft(withSetLen(draft, m))} />)}
+      </View>
       <Txt v="label" tone={2}>{tr('plan.where')}</Txt>
       <Txt v="caption" tone={2}>{tr('plan.line')}</Txt>
       {/* :1289: one row per direction, its name and line, the line it draws and the ring of a choice of one. */}
@@ -205,13 +142,3 @@ export function SetPlanSheet() {
     </Sheet>
   );
 }
-
-const styles = StyleSheet.create({
-  centre: { textAlign: 'center' },
-  pickGrid: { direction: 'ltr', gap: space.s8 },
-  pickRow: { flexDirection: 'row', gap: space.s8 },
-  pickCell: { flex: 1 },
-  pickFace: { minHeight: PICK_TILE_MIN, borderRadius: PEBBLE.radius.input, alignItems: 'center', justifyContent: 'center', gap: space.s4, padding: space.s4 },
-  pickDot: { width: PICK_DOT, height: PICK_DOT, borderRadius: PICK_DOT / 2 },
-  pickAxis: { justifyContent: 'space-between' },
-});

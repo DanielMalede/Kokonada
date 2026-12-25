@@ -19,7 +19,6 @@ async function mount(el: React.ReactNode, wrap = ui) {
   mounted.push(r);
   return { r, again: (next: React.ReactNode) => act(() => r.update(wrap(next))) };
 }
-const layOut = (r: ReactTestRenderer.ReactTestRenderer) => act(() => r.root.findAll((n) => n.props.testID === 'sheet-body' && typeof n.type === 'string')[0].props.onLayout({ nativeEvent: { layout: { height: 240 } } }));
 const leaving = (r: ReactTestRenderer.ReactTestRenderer) => r.root.findAll((n) => n.props.testID === 'sheet-leaving' && typeof n.type === 'string');
 
 describe('v3 layer motion', () => {
@@ -32,8 +31,7 @@ describe('v3 layer motion', () => {
 
   it('a sheet rises in .38 s under a scrim that fades in .3 s, once: a re-render of the open sheet replays nothing (.still)', async () => {
     const sheet = (n: number) => <Sheet onClose={() => {}}><Text>{`שורה ${n}`}</Text></Sheet>;
-    const { r, again } = await mount(sheet(1));
-    await layOut(r);
+    const { again } = await mount(sheet(1));
     expect(durations()).toEqual([300, 380]);
     for (const c of timing.mock.calls) expect((c[1] as { useNativeDriver: boolean }).useNativeDriver).toBe(true);
     timing.mockClear();

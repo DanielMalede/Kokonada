@@ -6,7 +6,7 @@
 // Prototype V.consent (L515, he-dark/consent.json): a glass sheet 86% high over a scrim, its handle, a 28 px shield, the title
 // (voice.m 32), the 14 px lead, then the sections each under a hairline (title 14 px weight 500, text 14 px text.2 at 1.45);
 // the choices (50 high, side by side, 12 apart) and the privacy link stay under the scrolling text.
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
@@ -32,32 +32,23 @@ export function ConsentScreen() {
   const tr = useT();
   const a = useActions();
   const { c } = useUi();
-  const { grantId, online, serverDown, minor } = useApp(useShallow((s) => ({ grantId: s.grantId, online: s.online, serverDown: s.serverDown, minor: s.minor })));
+  const { grantId, online, serverDown } = useApp(useShallow((s) => ({ grantId: s.grantId, online: s.online, serverDown: s.serverDown })));
   const outdated = useConsentOutdated();
   const [note, setNote] = useState<StrKey | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // One save and one withdrawal at a time (UI-987): two presses inside one frame both ran before the busy state drew, and
-  // a request that threw left "saving" (or the withdrawal dialog's busy) up for good with nothing said.
-  const inFlight = useRef(false);
   const agree = async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
     setSaving(true);
-    const r = await a.giveConsent().catch(() => 'error' as const);
-    inFlight.current = false;
+    const r = await a.giveConsent();
     setSaving(false);
     setNote(r === 'offline' ? 'consent.offline' : r === 'error' ? 'consent.notSaved' : null);
   };
 
   const withdraw = async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
     setBusy(true);
-    await a.withdrawConsent().catch(() => undefined);
-    inFlight.current = false;
+    await a.withdrawConsent();
     setBusy(false);
     setConfirm(false);
   };
@@ -65,20 +56,11 @@ export function ConsentScreen() {
   const actions = (
     <>
       <View testID="consent-actions-rule" style={{ height: stroke.hairline, backgroundColor: rgba(c.hairline), marginHorizontal: -space.s24, marginBottom: space.s12 }} />
-      {note && grantId ? <GlassNote role="alert" testID="consent-note" text={tr(note)} /> : null}
+      {note ? <GlassNote role="alert" testID="consent-note" text={tr(note)} /> : null}
       {grantId ? (
         <GlassButton label={tr('wd.go')} onPress={() => setConfirm(true)} size="cta" style={{ minHeight: 50 }} />
       ) : saving ? (
         <BusyCta text={tr('consent.saving')} />
-      ) : note ? (
-        // A save that failed (L518): the words and the two ways on are one note, 12/14 inside, the buttons in two equal columns, 10 apart.
-        <GlassPanel usage="tiles" radius={radius.note} testID="consent-note" style={{ paddingVertical: M.noteChoicePadY, paddingHorizontal: M.fieldPadX, gap: M.noteChoiceGap }}>
-          <Txt v="label" live>{tr(note)}</Txt>
-          <View style={{ flexDirection: 'row', gap: M.noteChoiceGap }}>
-            <GlassButton testID="consent-notnow" label={tr('consent.notNow')} onPress={() => { setNote(null); a.back(); }} style={{ flex: 1, minHeight: 50 }} />
-            <GlassButton testID="consent-retry" label={tr('common.tryAgain')} onPress={() => { setNote(null); void agree(); }} style={{ flex: 1, minHeight: 50 }} />
-          </View>
-        </GlassPanel>
       ) : (
         // A consent choice: the two answers are equal (R-04), side by side, neither one the primary. The prototype puts the
         // refusal first (L515: consentNo, consentYes).
@@ -95,20 +77,15 @@ export function ConsentScreen() {
     <View testID="consent" style={{ flex: 1 }}>
       {/* Only the sheet is hidden from TalkBack while the withdrawal is asked; the dialog is its sibling, so it stays reachable. */}
       <View testID="consent-behind" style={{ flex: 1 }} importantForAccessibility={confirm ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={confirm}>
-      {/* The shield, the title and the lead stay; the short tile and the sections scroll under them (:516-517). */}
-      <Sheet testID="consent-sheet" actions={actions} head={(
-        <View testID="consent-head" style={{ gap: space.s12 }}>
-          <View style={{ marginTop: space.s4 }}><Glyph name="shield" sizeDp={28} color={rgba(c.text2)} testID="consent-shield" /></View>
-          {grantId ? <QuietButton underline testID="consent-back" label={tr('common.back')} onPress={() => a.back()} style={LINK_START} /> : null}
-          <Txt v="voiceM">{tr('consent.title')}</Txt>
-          {outdated ? <GlassNote testID="consent-updated" text={tr('consent.updated')} /> : null}
-          <Txt v="label" tone={2} style={{ marginTop: -M.leadPull }}>{tr('consent.sub')}</Txt>
-        </View>
-      )}>
+      <Sheet testID="consent-sheet" onClose={() => undefined} actions={actions}>
+        <View style={{ marginTop: space.s4 }}><Glyph name="shield" sizeDp={28} color={rgba(c.text2)} testID="consent-shield" /></View>
+        {grantId ? <QuietButton underline testID="consent-back" label={tr('common.back')} onPress={() => a.back()} style={LINK_START} /> : null}
+        <Txt v="voiceM">{tr('consent.title')}</Txt>
+        {outdated ? <GlassNote testID="consent-updated" text={tr('consent.updated')} /> : null}
+        <Txt v="label" tone={2} style={{ marginTop: -M.leadPull }}>{tr('consent.sub')}</Txt>
         <GlassPanel usage="tiles" radius={radius.tile} testID="consent-short" style={{ paddingVertical: M.tilePadY, paddingHorizontal: M.tilePadX, gap: M.labelGap }}>
           <Txt v="label" style={[W500, { lineHeight: 14 * 1.5 }]}>{tr('consent.shortTitle')}</Txt>
           <Txt v="label" tone={2} style={{ lineHeight: 14 * 1.5 }}>{tr('consent.short')}</Txt>
-          {minor ? <Txt v="label" tone={2} testID="consent-minor-ask" style={{ lineHeight: 14 * 1.5 }}>{tr('consent.minorAsk')}</Txt> : null}
         </GlassPanel>
         {SECTIONS.map(([h, b]) => (
           <View key={h} testID="consent-section" style={{ borderTopWidth: stroke.hairline, borderColor: rgba(c.hairline), paddingTop: M.sectionTop }}>
@@ -125,7 +102,7 @@ export function ConsentScreen() {
           cannotRestore={tr('wd.cannotRestore')}
           confirm={tr('wd.go')}
           cancel={tr('wd.keep')}
-          busy={busy} onBusy={() => a.showToast('saving.wait')}
+          busy={busy}
           onConfirm={() => { void withdraw(); }}
           onCancel={() => setConfirm(false)}
         />

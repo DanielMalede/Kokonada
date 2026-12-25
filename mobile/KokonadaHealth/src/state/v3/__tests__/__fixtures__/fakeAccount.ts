@@ -181,11 +181,8 @@ export class FakeAccount implements AccountPort {
     return OK(this.current);
   }
   revoked: Array<'user' | 'not_me'> = [];
-  /** The refusal the server answers H-42 with: 'CONFLICT' for a session bound to no phone. */
-  revokeRefusal: string | null = null;
   async revokeOthers(reason: 'user' | 'not_me'): Promise<PortResult<AccountSession>> {
     const off = this.net<AccountSession>('revokeOthers'); if (off) return off;
-    if (this.revokeRefusal) return FAIL(this.revokeRefusal);
     this.revoked.push(reason);
     return OK(this.current!);
   }
@@ -260,17 +257,11 @@ export class FakeDevice implements DevicePort {
   /** What the file written on the phone would hold of the person's own words (read here, as the writer does). */
   exportWords: Array<{ momentId: string; text: string }> = [];
   exportSpace = true;
-  /** What the phone answers instead of taking the file. */
-  exportAnswer: DeviceResult | null = null;
   private keep(onPhone: OnPhoneExport) { this.exportWords = onPhone.map((r) => ({ momentId: r.momentId, text: r.words.read() })); }
   async saveExport(handle: string, onPhone: OnPhoneExport): Promise<DeviceResult> {
-    if (this.exportAnswer) return this.exportAnswer;
     if (!this.exportSpace) return 'no_space';
     this.exportSaved.push(handle); this.keep(onPhone); return 'ok';
   }
-  async shareExport(handle: string, onPhone: OnPhoneExport): Promise<DeviceResult> {
-    if (this.exportAnswer) return this.exportAnswer;
-    this.exportShared.push(handle); this.keep(onPhone); return 'ok';
-  }
+  async shareExport(handle: string, onPhone: OnPhoneExport): Promise<DeviceResult> { this.exportShared.push(handle); this.keep(onPhone); return 'ok'; }
   supportDetails() { return 'Kokonada 1.0 · Pixel 8 · Android 15'; }
 }

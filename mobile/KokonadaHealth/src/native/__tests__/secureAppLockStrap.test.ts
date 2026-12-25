@@ -130,7 +130,7 @@ describe('Strap (N-05)', () => {
     expect(a).toMatchObject({ name: 'HRM-Pro' });
     const list = await Strap.associations();
     expect(list).toHaveLength(1);
-    await expect(Strap.disassociate((a as Strap.StrapAssociation).associationId)).resolves.toBe(true);
+    await Strap.disassociate((a as Strap.StrapAssociation).associationId);
     await expect(Strap.associations()).resolves.toEqual([]);
   });
 
@@ -140,6 +140,6 @@ describe('Strap (N-05)', () => {
     install('KokonadaStrap', mod);
     await expect(Strap.associate()).resolves.toEqual({ cancelled: true });
     await expect(Strap.associations()).resolves.toEqual([]);
-    await expect(Strap.disassociate(1)).resolves.toBe(false); // a failure is never "forgotten" (RA-B11)
+    await expect(Strap.disassociate(1)).resolves.toBeUndefined();
   });
 });

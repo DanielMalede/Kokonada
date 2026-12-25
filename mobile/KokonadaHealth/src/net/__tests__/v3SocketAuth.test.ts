@@ -201,34 +201,15 @@ describe('RA-30: the v3 socket recovers from an expired token', () => {
     } finally { jest.useRealTimers(); }
   });
 
-  it('SEC-378-18: over the real socket.io-client, which sends a second CONNECT for a connect() while one is out, a timed try sends none', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { Manager } = require('socket.io-client');
-    // The transport is up (the engine alone is replaced), so every CONNECT the client writes is seen here.
-    const io = new Manager('http://127.0.0.1:1', { autoConnect: false, reconnection: false });
-    const sent: number[] = [];
-    io.open = () => io;
-    io._close = () => undefined; // the only socket was refused: the client would close the transport
-    io._packet = (p: { type: number }) => { sent.push(p.type); };
-    io._readyState = 'open';
-    const CONNECT = 0;
-    const refuse = () => io.emitReserved('packet', { type: 4, nsp: '/', data: { message: 'unauthorized' } });
-    const sock = io.socket('/', { auth: { token: 't1' } });
+  it('SEC-378-18: the fake, as socket.io-client: a connect() while a handshake is out sends a second CONNECT', () => {
+    const srv = new FakeSocketServer();
+    const auth = session(srv);
+    const sock = srv.createV3Socket(() => auth.current ?? '');
     sock.connect();
     sock.connect();
-    expect(sent).toEqual([CONNECT, CONNECT]); // the client itself does not hold the second one back
-    jest.useFakeTimers();
-    try {
-      let refreshes = 0;
-      recover(sock, { refresh: async () => { refreshes += 1; return refreshes === 1 ? null : 't2'; }, hasSession: () => true });
-      refuse(); // a refresh with no verdict, and a timed try after the wait
-      await jest.advanceTimersByTimeAsync(0);
-      expect([refreshes, sock.active]).toEqual([1, false]);
-      sent.length = 0;
-      sock.connect(); // the app's own connect() goes out first
-      await jest.advanceTimersByTimeAsync(10_000);
-      expect([refreshes, sent]).toEqual([1, [CONNECT]]);
-    } finally { jest.useRealTimers(); }
+    srv.flush();
+    expect(srv.handshakes.filter((h) => h.socket === sock)).toHaveLength(2);
+    expect(sock.state).toBe('connected');
   });
 
   it('SEC-378-18: a timed try while a handshake is out refreshes nothing and sends no second CONNECT', async () => {

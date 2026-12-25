@@ -24,12 +24,10 @@ function bearerIsErase(req) {
 }
 const sessionOrErase = (req, res, next) => (bearerIsErase(req) ? requireErase(req, res, next) : auth(req, res, next));
 // SEC-380-8: the erase token exists for the health-consent outbox, so it withdraws that purpose and nothing else.
-// SEC-BP-12: and only a grant it names. The unbound legacy body withdraws the LATEST grant, so a withdrawal queued on an
-// old phone would take down a newer grant given since and erase its data; it stays open to the session alone.
 function eraseHealthOnly(req, res, next) {
-  if (req.auth?.typ !== 'erase') return next();
-  if (req.body?.purpose !== HEALTH_CONSENT_PURPOSE) return res.status(403).json({ code: 'WRONG_TOKEN_TYPE' });
-  if (typeof req.body?.grantId !== 'string' || !req.body.grantId) return res.status(400).json({ code: 'GRANT_ID_REQUIRED' });
+  if (req.auth?.typ === 'erase' && req.body?.purpose !== HEALTH_CONSENT_PURPOSE) {
+    return res.status(403).json({ code: 'WRONG_TOKEN_TYPE' });
+  }
   return next();
 }
 

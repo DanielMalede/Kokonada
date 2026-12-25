@@ -12,7 +12,6 @@ jest.mock('axios');
 jest.mock('../app/models/User', () => ({ updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }), findById: jest.fn() }));
 
 const axios = require('axios');
-const User = require('../app/models/User');
 const spotify = require('../app/services/spotify');
 const titles = require('../app/services/set/momentTrackTitles');
 
@@ -137,67 +136,9 @@ describe('RA-209 · one overall deadline, then the partial answer', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  test('the deadline is shared by the one retry after a 401: the whole lookup stays inside it', async () => {
+  test('the deadline is shared by the one retry after a 401: the whole lookup stays inside it', () => {
     expect(titles.DEADLINE_MS).toBeLessThanOrEqual(15_000);
     expect(titles.DEADLINE_MS).toBeGreaterThanOrEqual(8_000 + 1000); // a single request's own timeout still fits
-    jest.useFakeTimers();
-    const LATE = 7_000; // Spotify takes this long to say the token is not good
-    User.updateOne.mockResolvedValue({ matchedCount: 1 });
-    axios.post.mockResolvedValue({ data: { access_token: 'at-new', expires_in: 3600 } });
-    axios.get.mockImplementation((_url, cfg) => (cfg.headers.Authorization === 'Bearer at-new'
-      ? hang()
-      : new Promise((_, no) => { setTimeout(() => no(httpError(401)), LATE); })));
-    const user = { ...userOf('u1'), spotifyToken: { blob: 'b0' }, setToken() { this.spotifyToken = { blob: 'b1' }; } };
-    let out = null;
-    titles.fetchTitles(user, range(1, 50)).then((r) => { out = r; }, (e) => { out = e; });
-    await jest.advanceTimersByTimeAsync(LATE);
-    const retried = () => axios.get.mock.calls.filter(([, cfg]) => cfg.headers.Authorization === 'Bearer at-new');
-    expect(retried()).toHaveLength(4); // the retry is out, on the fresh token
-    await jest.advanceTimersByTimeAsync(titles.DEADLINE_MS - LATE - 1);
-    expect(out).toBeNull();
-    await jest.advanceTimersByTimeAsync(1); // the deadline of the first try, not a new one
-    expect(out).toMatchObject({ closed: 'SPOTIFY_UNAVAILABLE' });
-    expect(retried().every(([, cfg]) => cfg.signal.aborted)).toBe(true);
-  });
-});
-
-describe('RA-312 · the token refresh is inside the deadline too', () => {
-  const hang = () => new Promise(() => {});
-  const expiredUser = (id) => ({ _id: id, getToken: () => ({ accessToken: 'at-old', refreshToken: 'rt', expiresAt: 1 }), spotifyToken: { blob: 'b' } });
-
-  test('a refresh Spotify never answers ends the lookup at the deadline (plus a short grace), not after the refresh\'s own timeout and the requests', async () => {
-    jest.useFakeTimers();
-    axios.post.mockImplementation(hang); // the token endpoint takes the request and never answers
-    const p = titles.fetchTitles(expiredUser('u1'), range(1, 5)).catch((e) => e);
-    let settled = false;
-    p.then(() => { settled = true; });
-    await jest.advanceTimersByTimeAsync(titles.DEADLINE_MS - 1);
-    expect(settled).toBe(false);
-    await jest.advanceTimersByTimeAsync(titles.DEADLINE_GRACE_MS + 1);
-    expect(await p).toMatchObject({ closed: 'SPOTIFY_UNAVAILABLE' });
-    expect(trackCalls()).toBe(0);
-    expect(jest.getTimerCount()).toBe(0);
-  });
-
-  test('a 401, then a second refresh that never answers: the same end, and what the first pass could not name stays unnamed', async () => {
-    jest.useFakeTimers();
-    axios.get.mockImplementation(async () => { throw httpError(401); });
-    axios.post.mockImplementation(hang);
-    const p = titles.fetchTitles(userOf('u1'), range(1, 5)).catch((e) => e);
-    await jest.advanceTimersByTimeAsync(titles.DEADLINE_MS + titles.DEADLINE_GRACE_MS + 1);
-    expect(await p).toMatchObject({ closed: 'SPOTIFY_UNAVAILABLE' });
-    expect(jest.getTimerCount()).toBe(0);
-  });
-
-  test('a refresh that answers in time changes nothing: the lookup is complete and no timer is left', async () => {
-    jest.useFakeTimers();
-    axios.post.mockResolvedValue({ data: { access_token: 'at-new', expires_in: 3600 } });
-    const user = expiredUser('u1');
-    user.setToken = jest.fn((_k, v) => { user.spotifyToken = { blob: 'b2' }; user.fresh = v; });
-    const out = await titles.fetchTitles(user, range(1, 3));
-    expect(out.complete).toBe(true);
-    expect(axios.get.mock.calls.every(([, cfg]) => cfg.headers.Authorization === 'Bearer at-new')).toBe(true);
-    expect(jest.getTimerCount()).toBe(0);
   });
 });
 

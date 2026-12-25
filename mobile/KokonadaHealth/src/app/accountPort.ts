@@ -19,12 +19,11 @@ import { apiClient } from '../net/apiClient';
 import { currentUserStore } from '../auth/currentUser';
 import { exchangeGoogle, googleConfirm, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
 import { accountApi } from '../auth/accountApi';
-import { googleAccount, installationProof } from '../auth/installationProof';
+import { installationProof } from '../auth/installationProof';
+import * as Installation from '../native/installation';
 import { createAccountCalls } from './accountCalls';
 import { exportKeeper } from './exportFiles';
 import { newId } from './ids';
-import { thisPhone } from './thisPhone';
-import type { Lang } from '../i18n/v3/t';
 import type { AccountPort, AccountSession, GoogleFailKind, GoogleOutcome, PortFail } from '../state/v3/accountPort';
 
 const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
@@ -51,16 +50,16 @@ const sessionOf = (u: KokonadaUser, at: number): AccountSession => ({ id: u.id, 
  * `known`: the account the app already holds a session for (signed in before this store, through the v2 flow or a
  * launch that restored it; src/app/sessionWatch.ts). The port answers it until it signs in or out itself.
  * `beforeShown`: runs once the session is installed and before the app is told who signed in (the mount looks up there
- * where the new store starts); it never fails a sign-in. `lang`: the language the app speaks now, for the export's page.
+ * where the new store starts); it never fails a sign-in.
  */
-export function googleAccountPort(known: () => AccountSession | null = () => null, beforeShown?: (accountId: string) => Promise<void>, lang: () => Lang = () => 'he'): AccountPort {
+export function googleAccountPort(known: () => AccountSession | null = () => null, beforeShown?: (accountId: string) => Promise<void>): AccountPort {
   let current: AccountSession | null = null;
   let own = false;
   const session = () => (own ? current : known());
   return {
     session,
     ...createAccountCalls({
-      api: accountApi, phone: thisPhone, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, ...exportKeeper(lang),
+      api: accountApi, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, ...exportKeeper(),
       async email() {
         const held = session()?.email;
         if (held) return held;
@@ -74,8 +73,7 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
       const step = await googleStep();
       if (step.type === 'cancelled' || step.type === 'inProgress') return { type: 'cancelled' };
       if (step.type === 'failed') return { type: 'failed', kind: asKind(step.kind) };
-      const account = googleAccount(step.idToken);
-      const proof = account ? await installationProof(thisPhone, { purpose: 'sign_in', account }) : null;
+      const proof = await installationProof({ supported: Installation.isSupported, nonce: accountApi.nonce, sign: Installation.sign });
       const out = await exchangeGoogle(step.idToken, proof ? { installation: proof } : {});
       if (out.type === 'failed') return { type: 'failed', kind: asKind(out.kind) };
       const at = Date.now();
@@ -91,8 +89,7 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
       await beforeShown?.(out.user.id).catch(() => undefined);
       if (authSession.sessionEpoch() !== epoch) return { type: 'failed', kind: 'unknown' }; // it ended, or another sign-in owns it
       // The identity goes where the app reads it, as the v2 sign-in does: the mount and the v2 flow route from it.
-      // The policy in force rides beside the user in the exchange, and on it in GET /me (UI-886).
-      currentUserStore.getState().setUser(out.policyVersion === undefined ? out.user : { ...out.user, policy: { version: out.policyVersion } });
+      currentUserStore.getState().setUser(out.user);
       current = sessionOf(out.user, at);
       own = true;
       return { type: 'signedIn', session: current };

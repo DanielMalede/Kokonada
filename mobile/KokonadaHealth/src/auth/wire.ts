@@ -6,9 +6,7 @@ import type { IsoTime, Lang } from '../net/wire';
 
 export type PublicUser = KokonadaUser;
 
-/** What a signature is made for; the server accepts it for nothing else (http.md H-31). */
-export type InstallationPurpose = 'sign_in' | 'erase_token' | 'sign_out_others';
-/** `publicKey` on first use only; `sig` signs the server nonce from H-34 with its purpose and account. */
+/** `publicKey` on first use only; `sig` signs the server nonce from H-34. */
 export type Installation = { installationId: string; publicKey?: string; model: string; nonce: string; sig: string };
 /** `eraseToken` is null when the session was asked with no installation (the server binds it to a phone). */
 export type Session = { token: string; refreshToken: string; eraseToken: string | null; user: PublicUser };
@@ -55,16 +53,15 @@ export type EmailChangeConfirmBody = { code: string };
 // H-41 POST /api/auth/email/change/undo
 export type EmailChangeUndoBody = { undoToken: string };
 export type EmailChangeUndoResponse = { restored: true };
-// H-42 POST /api/auth/sessions/revoke-others → Session: signed for `sign_out_others` and `user:<account id>`
-export type RevokeOthersBody = { reason: 'user' | 'not_me'; installation: Installation };
+// H-42 POST /api/auth/sessions/revoke-others → Session
+export type RevokeOthersBody = { reason: 'user' | 'not_me' };
 // H-43 POST /api/auth/step-up/code → 202
 /** `lang`: the mail's language (the server reads he without it). */
 export type StepUpCodeBody = { action: StepUpAction; lang?: Lang };
 // H-44 POST /api/auth/step-up/verify
 export type StepUpVerifyBody = { action: StepUpAction; code: string };
 export type StepUpVerifyResponse = { stepUpToken: string };
-// H-45 POST /api/auth/erase-token: signed for `erase_token` and `user:<account id>`
-export type EraseTokenBody = { installation: Installation };
+// H-45 POST /api/auth/erase-token
 export type EraseTokenResponse = { eraseToken: string; expiresAt: IsoTime };
 // H-47 DELETE /api/auth/account (access + stepup delete, or erase) → 202
 export type DeleteAccountBody = { clientAt: IsoTime };

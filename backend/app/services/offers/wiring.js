@@ -3,19 +3,18 @@
 // Subscribes the offer engine to the set bus (seam SM-3). setBus does not await its listeners, so every event
 // for one user runs on that user's own promise chain, in emit order: a burst of heart-rate samples steps the
 // trigger in order, and a set_playing emitted before them is applied first. `idle()` resolves when every chain
-// has drained (tests, shutdown). A failure is reported by scope only and never breaks the chain. `ready` (RA-308), a
-// promise that never rejects, is waited for before the first event of each chain: the carry-over of the playing sets.
+// has drained (tests, shutdown). A failure is reported by scope only and never breaks the chain.
 
 const { captureException } = require('../../config/sentry');
 
-function attachToSetBus(engine, setBus, { ready = Promise.resolve() } = {}) {
+function attachToSetBus(engine, setBus) {
   const { EVENTS } = setBus;
   const chains = new Map(); // userId -> tail promise
 
   const run = (fn) => (payload) => {
     const key = String(payload?.userId ?? '');
     if (!key) return undefined;
-    const prev = chains.get(key) || ready;
+    const prev = chains.get(key) || Promise.resolve();
     const next = prev.then(() => fn(payload)).catch((err) => {
       captureException(err instanceof Error ? err : new Error('offer wiring step failed'), { scope: 'offers.wiring' });
     });
@@ -37,7 +36,6 @@ function attachToSetBus(engine, setBus, { ready = Promise.resolve() } = {}) {
   return {
     detach() { for (const [event, l] of listeners) setBus.off(event, l); },
     async idle() {
-      await ready;
       while (chains.size) {
         await Promise.all([...chains.values()]);
       }

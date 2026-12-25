@@ -17,7 +17,6 @@ import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.android.appremote.api.error.CouldNotFindSpotifyApp
 import com.spotify.android.appremote.api.error.NotLoggedInException
-import com.spotify.android.appremote.api.error.SpotifyConnectionTerminatedException
 import com.spotify.android.appremote.api.error.UserNotAuthorizedException
 import com.spotify.protocol.types.Image
 import com.spotify.protocol.types.ImageUri
@@ -94,7 +93,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
     val request = AuthorizationRequest.Builder(clientId, AuthorizationResponse.Type.TOKEN, redirectUri)
       .setScopes(arrayOf("app-remote-control", "streaming"))
       .build()
-    if (BuildConfig.DEBUG) Log.d(NAME, "authorize → openLoginActivity")
+    Log.d(NAME, "authorize → openLoginActivity clientId=${clientId.take(6)}… redirect=$redirectUri")
     AuthorizationClient.openLoginActivity(activity, AUTH_REQUEST_CODE, request)
   }
 
@@ -105,15 +104,15 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
     authPromise = null
     when (response.type) {
       AuthorizationResponse.Type.TOKEN -> {
-        if (BuildConfig.DEBUG) Log.d(NAME, "authorize TOKEN received")
+        Log.d(NAME, "authorize TOKEN received (len=${response.accessToken?.length ?: 0})")
         promise?.resolve(response.accessToken)
       }
       AuthorizationResponse.Type.ERROR -> {
-        if (BuildConfig.DEBUG) Log.w(NAME, "authorize ERROR")
+        Log.w(NAME, "authorize ERROR: ${response.error}")
         promise?.reject("AUTH_ERROR", response.error ?: "authorization failed")
       }
       else -> {
-        if (BuildConfig.DEBUG) Log.w(NAME, "authorize CANCELLED/EMPTY type=${response.type}")
+        Log.w(NAME, "authorize CANCELLED/EMPTY type=${response.type}")
         promise?.reject("AUTH_CANCELLED", "authorization cancelled")
       }
     }
@@ -132,7 +131,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
     val settled = AtomicBoolean(false)
     val watchdog = Runnable {
       if (settled.compareAndSet(false, true)) {
-        if (BuildConfig.DEBUG) Log.w(NAME, "connect watchdog fired — no App Remote callback within ${CONNECT_WATCHDOG_MS}ms")
+        Log.w(NAME, "connect watchdog fired — no App Remote callback within ${CONNECT_WATCHDOG_MS}ms")
         promise.reject("CONNECTION_FAILED", "connect timed out (no App Remote callback)")
       }
     }
@@ -153,7 +152,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
     // the handshake hangs (observed: popup shown → user agrees → 20s watchdog, no callback).
     val activity = reactContext.currentActivity
     val ctx = activity ?: reactContext
-    if (BuildConfig.DEBUG) Log.d(NAME, "attemptConnect #$attempt ctx=${if (activity != null) "activity" else "APP(no activity!)"} installed=${SpotifyAppRemote.isSpotifyInstalled(reactContext)}")
+    Log.d(NAME, "attemptConnect #$attempt ctx=${if (activity != null) "activity" else "APP(no activity!)"} installed=${SpotifyAppRemote.isSpotifyInstalled(reactContext)}")
     // showAuthView(false): the grant is established explicitly by authorize() beforehand, so the
     // handshake authenticates against a real grant instead of relying on the inline consent view
     // (whose result never returned on-device). If no grant exists, onFailure fires NOT_LOGGED_IN
@@ -164,7 +163,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
       .build()
     SpotifyAppRemote.connect(ctx, params, object : Connector.ConnectionListener {
       override fun onConnected(remote: SpotifyAppRemote) {
-        if (BuildConfig.DEBUG) Log.d(NAME, "onConnected")
+        Log.d(NAME, "onConnected")
         appRemote = remote
         // D-1: the event callback is the ONLY signal for a native auto-advance (track end →
         // next). Without it RN's queue/now-playing desynced from the actual player (the
@@ -184,8 +183,9 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
             // web read cover art from off the Playback SDK's player state.
             map.putString("imageUri", state.track?.imageUri?.raw)
             // Diagnostic (defect A): proves this callback keeps firing (not a fire-once
-            // zombie subscription). Never the song or the place in it (MB-775). Filter logcat for tag SpotifyRemote.
-            if (BuildConfig.DEBUG) Log.d(NAME, "playerState paused=${state.isPaused}")
+            // zombie subscription) and reveals the real end-of-track position values that
+            // the RN end-detection keys on. Filter logcat for tag SpotifyRemote.
+            Log.d(NAME, "playerState uri=${state.track?.uri} paused=${state.isPaused} pos=${state.playbackPosition} dur=${state.track?.duration}")
             emit("playerStateChanged", map)
           }
           .setErrorCallback {
@@ -198,13 +198,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
         }
       }
       override fun onFailure(error: Throwable) {
-        if (BuildConfig.DEBUG) Log.w(NAME, "onFailure attempt=$attempt ${error.javaClass.simpleName}")
-        // The SDK reports this after onConnected, and only from ServiceConnection.onServiceDisconnected: the process that
-        // hosts Spotify's service is gone (closed, killed, crashed). A lost subscription (remoteDisconnected) is not that.
-        if (error is SpotifyConnectionTerminatedException) {
-          appRemote = null
-          emit("spotifyClosed")
-        }
+        Log.w(NAME, "onFailure attempt=$attempt ${error.javaClass.simpleName}: ${error.message}")
         val code = when (error) {
           is CouldNotFindSpotifyApp -> "SPOTIFY_NOT_INSTALLED"
           // Both mean the on-device grant is missing/insufficient → the JS adapter must run the
@@ -310,51 +304,8 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
         val map = Arguments.createMap()
         map.putBoolean("isPaused", state.isPaused)
         map.putString("trackUri", state.track?.uri)
-        map.putDouble("positionMs", state.playbackPosition.toDouble())
-        map.putDouble("durationMs", (state.track?.duration ?: 0L).toDouble())
         promise.resolve(map)
       }
-      .setErrorCallback { promise.reject("CONNECTION_FAILED", it.message, it) }
-  }
-
-  /** Spotify's shuffle and repeat now (com.spotify.protocol.types.Repeat: 0 off, 1 one song, 2 all). */
-  override fun getPlayOrder(promise: Promise) {
-    val remote = appRemote?.takeIf { it.isConnected }
-      ?: return promise.reject("CONNECTION_FAILED", "not connected")
-    remote.playerApi.playerState
-      .setResultCallback { state ->
-        val options = state.playbackOptions
-        if (options == null) {
-          promise.reject("NOT_KNOWN", "no playback options")
-        } else {
-          val map = Arguments.createMap()
-          map.putBoolean("shuffle", options.isShuffling)
-          map.putInt("repeat", options.repeatMode)
-          promise.resolve(map)
-        }
-      }
-      .setErrorCallback { promise.reject("CONNECTION_FAILED", it.message, it) }
-  }
-
-  /** Whether this Spotify account can play a chosen song in full (Premium), as Spotify itself says. */
-  override fun getCapabilities(promise: Promise) {
-    val remote = appRemote?.takeIf { it.isConnected }
-      ?: return promise.reject("CONNECTION_FAILED", "not connected")
-    remote.userApi.capabilities
-      .setResultCallback { c ->
-        val map = Arguments.createMap()
-        map.putBoolean("canPlayOnDemand", c.canPlayOnDemand)
-        promise.resolve(map)
-      }
-      .setErrorCallback { promise.reject("CONNECTION_FAILED", it.message, it) }
-  }
-
-  /** Moves Spotify's playback from another device to this phone. */
-  override fun switchToLocalDevice(promise: Promise) {
-    val remote = appRemote?.takeIf { it.isConnected }
-      ?: return promise.reject("CONNECTION_FAILED", "not connected")
-    remote.connectApi.connectSwitchToLocalDevice()
-      .setResultCallback { promise.resolve(null) }
       .setErrorCallback { promise.reject("CONNECTION_FAILED", it.message, it) }
   }
 
@@ -377,7 +328,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
     val settled = AtomicBoolean(false)
     val watchdog = Runnable {
       if (settled.compareAndSet(false, true)) {
-        if (BuildConfig.DEBUG) Log.w(NAME, "getTrackImage watchdog fired — no imagesApi callback within ${IMAGE_WATCHDOG_MS}ms")
+        Log.w(NAME, "getTrackImage watchdog fired — no imagesApi callback within ${IMAGE_WATCHDOG_MS}ms")
         promise.reject("IMAGE_FETCH_FAILED", "getTrackImage timed out")
       }
     }
@@ -401,7 +352,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
               promise.resolve("file://${cacheFile.absolutePath}")
             }
           } catch (e: Exception) {
-            if (BuildConfig.DEBUG) Log.w(NAME, "getTrackImage write failed: ${e.javaClass.simpleName}")
+            Log.w(NAME, "getTrackImage write failed: ${e.message}")
             if (settled.compareAndSet(false, true)) {
               mainHandler.removeCallbacks(watchdog)
               promise.reject("IMAGE_WRITE_FAILED", e.message, e)
@@ -410,7 +361,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
         }
       }
       .setErrorCallback {
-        if (BuildConfig.DEBUG) Log.w(NAME, "getTrackImage fetch failed: ${it.javaClass.simpleName}")
+        Log.w(NAME, "getTrackImage fetch failed: ${it.message}")
         if (settled.compareAndSet(false, true)) {
           mainHandler.removeCallbacks(watchdog)
           promise.reject("IMAGE_FETCH_FAILED", it.message, it)

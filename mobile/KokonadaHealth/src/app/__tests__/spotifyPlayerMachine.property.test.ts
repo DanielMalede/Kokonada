@@ -2,7 +2,6 @@
 // in for Spotify: it plays what playUri asks (sometimes another URI of the set, MB-499; sometimes late; sometimes not at
 // all), pauses on pause, autoplays outside tracks, and answers, refuses or never answers commands, in any order. After
 // every step the invariants below must hold; a failing order prints its seed and its events.
-// MB-661: half of the sets are played as a playlist, which goes on by itself, may be an old copy, or may not start.
 import { initialState, live, step, type Effect, type MachineEvent, type MachineState } from '../spotifyPlayerMachine';
 import type { PlayerState } from '../ports/player';
 
@@ -36,8 +35,7 @@ function runOrder(seed: number, length: number): void {
   };
 
   let s: MachineState = initialState();
-  const world = { current: null as string | null, paused: true, list: null as string[] | null, at: 0 };
-  let clock = 0;
+  const world = { current: null as string | null, paused: true };
   let pending: Pending[] = [];
   const timers = new Set<number>();
   let lastEmit: PlayerState | null = null;
@@ -57,7 +55,6 @@ function runOrder(seed: number, length: number): void {
     fx.forEach((f: Effect) => {
       if (wasDisposed && f.kind !== 'settle') fail(`an effect after dispose: ${f.kind}`);
       if (stopped && (f.kind === 'playUri' || f.kind === 'resume' || f.kind === 'link')) fail(`a ${f.kind} after a stop`);
-      if (stopped && f.kind === 'playAt') fail('a playAt after a stop');
       switch (f.kind) {
         case 'link':
           pending.push({ k: 'event', e: { type: 'linked', startId: f.startId, ref: f.ref, ok: r() < 0.9 } });
@@ -66,24 +63,12 @@ function runOrder(seed: number, length: number): void {
           const roll = r();
           const set = currentSet;
           const relinked = r() < 0.2 ? pick(set) : f.uri;
-          world.list = null;
           if (roll < 0.6) { world.current = relinked; world.paused = false; }
           else if (roll < 0.8) pending.push({ k: 'late', uri: relinked });
           const answer = r();
           if (answer < 0.8) pending.push({ k: 'event', e: { type: 'answer', startId: f.startId, ok: true } });
           else if (answer < 0.92) pending.push({ k: 'event', e: { type: 'answer', startId: f.startId, ok: false } });
           // else: the command never answers
-          break;
-        }
-        case 'playAt': {
-          if (f.index < 0 || f.index >= s.uris.length) fail(`a place outside the set: ${f.index}`);
-          const roll = r();
-          if (roll < 0.7) {
-            world.list = roll < 0.1 ? ['s:old1', 's:old2', 's:old3', 's:old4', 's:old5'] : s.uris.slice(); // an old copy, sometimes
-            world.at = f.index; world.current = world.list[f.index] ?? null; world.paused = false;
-          }
-          const answer = r();
-          if (answer < 0.9) pending.push({ k: 'event', e: { type: 'answer', startId: f.startId, ok: answer < 0.8 } });
           break;
         }
         case 'pause':
@@ -105,9 +90,6 @@ function runOrder(seed: number, length: number): void {
           break;
         case 'read':
           pending.push({ k: 'read', startId: f.startId });
-          break;
-        case 'why':
-          pending.push({ k: 'event', e: { type: 'why', id: f.id, held: r() < 0.3 } });
           break;
         case 'emit':
           lastEmit = f.state;
@@ -152,18 +134,12 @@ function runOrder(seed: number, length: number): void {
       plays.add(ref);
       stopped = false;
       failedSet = null;
-      apply({ type: 'play', uris: currentSet, ref, context: r() < 0.5 ? 'ctx' : null });
+      apply({ type: 'play', uris: currentSet, ref });
     } else if (roll < 0.45) apply({ type: 'next', ref });
     else if (roll < 0.55) apply({ type: 'previous', ref });
     else if (roll < 0.68) apply({ type: 'pause', ref });
     else if (roll < 0.8) apply({ type: 'resume', ref });
-    else if (roll < 0.83) {
-      const here = s.start ? s.start.i : s.index;
-      const kept = s.uris.slice(0, here + 1);
-      apply({ type: 'tail', from: Math.floor(r() * 5), uris: pick(SETS), ref });
-      if (here >= 0 && JSON.stringify(s.uris.slice(0, here + 1)) !== JSON.stringify(kept)) fail('a tail replaced a song already reached');
-      if (s.uris.length) currentSet = s.uris;
-    } else if (roll < 0.95) { stopped = true; apply({ type: 'stop', ref }); }
+    else if (roll < 0.95) { stopped = true; apply({ type: 'stop', ref }); }
     else apply({ type: 'dispose' });
   };
   const deliver = () => {
@@ -175,8 +151,7 @@ function runOrder(seed: number, length: number): void {
     else { world.current = p.uri; world.paused = false; }
   };
   const report = () => {
-    clock += Math.floor(r() * 40_000);
-    apply({ type: 'report', at: clock, st: { trackUri: world.current, isPaused: world.paused, positionMs: r() < 0.2 ? 180_000 : 0, durationMs: 180_000 } });
+    apply({ type: 'report', st: { trackUri: world.current, isPaused: world.paused, positionMs: 0, durationMs: 1 } });
   };
 
   for (let n = 0; n < length; n++) {
@@ -184,8 +159,7 @@ function runOrder(seed: number, length: number): void {
     if (roll < 0.3) user();
     else if (roll < 0.65) deliver();
     else if (roll < 0.9) report();
-    else if (world.list && world.at < world.list.length - 1 && r() < 0.7) { world.at += 1; world.current = world.list[world.at]; world.paused = false; }
-    else { world.list = null; world.current = pick(OUTSIDE); world.paused = false; }
+    else { world.current = pick(OUTSIDE); world.paused = false; }
   }
   // Drain: everything Spotify will ever answer is answered, every wait runs out. Every play() then has its answer.
   for (let guard = 0; pending.length && guard < 500; guard++) deliver();

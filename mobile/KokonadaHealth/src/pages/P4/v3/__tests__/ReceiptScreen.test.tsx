@@ -54,38 +54,12 @@ describe('receipt', () => {
     expect(texts(r.root)).toContain(he('rcpt.noActivity'));
   });
 
-  it('a lost heart-rate source in the trail: its line with its time, "the set went on as built" (L1255); and the strap that settled (L1254) has its own line', async () => {
+  it('a lost heart-rate source in the trail: its line with its time, "the set went on as built" (L1255); the wire has no "settled" row, so that line is not drawn', async () => {
     const h = await harness({ granted: true });
     const r = await open(h, moment({ trail: [{ src: 'hr', kind: 'source_lost', d: null, bodyState: null, at: '2026-12-17T10:35:00.000Z', atTrack: 4 }] }));
     expect(texts(r.root)).toContain(he('trail.source_lost'));
     expect(texts(r.root)).not.toContain(he('rcpt.noTrail'));
     expect(he('trail.source_lost')).toContain('הסט המשיך כמו שנבנה');
-  });
-
-  it('a strap that settled: its row with the time and the sentence of L1254', async () => {
-    const h = await harness({ granted: true });
-    const r = await open(h, moment({ trail: [{ src: 'hr', kind: 'strap_settled', d: null, bodyState: null, at: '2026-12-17T10:14:00.000Z', atTrack: 2 }] }));
-    expect(texts(r.root)).toContain(he('trail.strap_settled'));
-    expect(he('trail.strap_settled')).toContain('הרצועה התייצבה');
-    expect(texts(r.root)).not.toContain(he('rcpt.noTrail'));
-  });
-
-  it('the source of the heart-rate rows is named in section 1 (L545) and only when the moment carries one', async () => {
-    const h = await harness({ granted: true });
-    const hr = { src: 'hr' as const, kind: 'offer_accepted' as const, d: -1 as const, bodyState: 'quiet' as const, at: '2026-12-17T10:05:00.000Z', atTrack: 2 };
-    const r = await open(h, moment({ trail: [hr], hrSource: 'ble_strap', hrUsed: true }));
-    expect(texts(r.root)).toContain(he('rcpt.source', { src: he('bodyScr.source.ble_strap') }));
-    const h2 = await harness({ granted: true });
-    const r2 = await open(h2, moment({ momentId: 'my', trail: [hr], hrSource: null }));
-    expect(texts(r2.root)).not.toContain(he('rcpt.source', { src: he('bodyScr.source.ble_strap') }));
-    expect(texts(r2.root)).not.toContain(he('rcpt.source', { src: he('bodyScr.source.health_connect') }));
-    const hs = await harness({ granted: true });
-    const rs = await open(hs, moment({ momentId: 'mw', hrSource: 'health_connect', hrUsed: true }));
-    expect(texts(rs.root)).toContain(he('rcpt.source', { src: he('bodyScr.source.health_connect') }));
-    expect(texts(rs.root)).not.toContain(he('rcpt.noBody'));
-    const h3 = await harness({ granted: true });
-    const r3 = await open(h3, moment({ momentId: 'mz', trail: [hr] }));
-    expect(texts(r3.root)).not.toContain(he('rcpt.source', { src: he('bodyScr.source.health_connect') }));
   });
 
   it('a heart-rate row in the trail: heart rate does not change the set, it can only bring an offer (DEC-208)', async () => {
@@ -115,20 +89,6 @@ describe('receipt', () => {
     expect(all).toContain(he('rcpt.dir.auto'));
     expect(all).toContain(he('rcpt.head.auto'));
     expect(all).toContain(he('rcpt.noLearn'));
-  });
-
-  it('while the strap settles, the set that plays says there are no offers yet (L1244); an older moment does not', async () => {
-    const h = await harness({ granted: true });
-    await h.toPlaying();
-    const r = await open(h, moment(), 'playing');
-    await act(async () => { h.store.setState({ bleWarm: true }); });
-    expect(texts(r.root)).not.toContain(he('rcpt.head.bleWarm'));
-    expect(r.root.findAll((n: any) => n.props.testID === 'rcpt-warm' && typeof n.type === 'string')).toHaveLength(0);
-    await act(async () => { h.store.setState((s) => ({ set: { ...s.set, momentId: 'mx' } })); });
-    expect(texts(r.root)).toContain(he('rcpt.head.bleWarm'));
-    // L545 says it a second time in section 1, where the heart rate is told about.
-    expect(r.root.findAll((n: any) => n.props.testID === 'rcpt-warm' && typeof n.type === 'string')).toHaveLength(1);
-    expect(texts(r.root)).not.toContain(he('rcpt.head.auto'));
   });
 
   it('section 3: the AI disclosure in full — what it gets and what never leaves the phone — and the medical-device line', async () => {

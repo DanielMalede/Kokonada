@@ -18,7 +18,6 @@ import { rgbaString } from '../../../design/pg/color/colour';
 import type { StrKey } from '../../../i18n/v3/t';
 import { QuietButton, WidePill } from '../../../design/pg/components/Buttons';
 import { HUGE_TEXT, LARGE_TEXT } from '../../../design/pg/components/metrics';
-import { useOnce } from '../../../app/ui/useOnce';
 import { BackBar, EnterBlock, EntryFrame, GroupCard, GroupRow, HalfTurn, LINK_CENTER, RowTile, ScreenColumn, type IconName } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
@@ -94,10 +93,8 @@ function HealthConnectRow() {
     av: s.device.hcAvailability, grant: s.device.hcGrant, denied: s.device.hcDenied, denials: s.device.hcDenials, lost: s.device.hcLost,
   })));
   const title = 'Health Connect';
-  // One Health Connect request per frame (UI-991): a double tap asked Android twice, and the second answer could count as a refusal.
-  const once = useOnce();
   if (av === 'unsupported') return <Row icon="heart" first title={title} sub={tr('connect.hc.unsupported')} />;
-  const link = (label: StrKey) => <GlassButton testID="connect-hc" label={tr(label)} onPress={() => { void once.run(() => a.hcLink()); }} />;
+  const link = (label: StrKey) => <GlassButton testID="connect-hc" label={tr(label)} onPress={() => { void a.hcLink(); }} />;
   if (av === 'notInstalled') return <Row icon="heart" first title={title} sub={tr('connect.hc.notInstalled')}>{link('connect.hc.install')}</Row>;
   if (av === 'needsUpdate') return <Row icon="heart" first title={title} sub={tr('connect.hc.needsUpdate')}>{link('connect.hc.update')}</Row>;
   const off = <GlassButton testID="connect-hc-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'hcdisc' })} />;
@@ -132,16 +129,13 @@ function StrapRow() {
   );
 }
 
-/** The wash of a `button.row` covers the whole row (L119): the button takes the row's own padding back and pads itself with it. */
-const WHY_FILLS_ROW = { flex: 1, alignSelf: 'stretch', marginVertical: -space.s12, marginHorizontal: -M.rowPadX, paddingVertical: space.s12, paddingHorizontal: M.rowPadX } as const;
-
 /** The "why do we ask" row (button.row): the words at the start, a chevron that turns over when it is open. */
 function WhyRow({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const tr = useT();
   const { c } = useUi();
   return (
     <GroupRow>
-      <Pressable48 testID="connect-why" onPress={onToggle} accessibilityLabel={tr('connect.why')} accessibilityState={{ expanded: open }} scaleOnPress={false} colourOnPress style={WHY_FILLS_ROW}
+      <Pressable48 testID="connect-why" onPress={onToggle} accessibilityLabel={tr('connect.why')} accessibilityState={{ expanded: open }} scaleOnPress={false} style={{ flex: 1 }}
         visualStyle={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch' }}>
         <Txt v="label" tone={2}>{tr('connect.why')}</Txt>
         <HalfTurn testID="connect-why-chevron" open={open}>
@@ -156,8 +150,6 @@ export function ConnectScreen() {
   const tr = useT();
   const a = useActions();
   const sp = useApp((s) => s.device.spotify);
-  // The prototype's connect screen has no back bar (title at 58, :505): on the first run nothing is behind it; from settings it has one.
-  const firstRun = useApp((s) => s.firstRun);
   const [why, setWhy] = useState(false);
   const connected = sp === 'connected';
   return (
@@ -170,7 +162,7 @@ export function ConnectScreen() {
         </View>
       )}>
       <ScreenColumn>
-        {firstRun ? null : <BackBar label={tr('common.back')} onPress={() => a.back()} />}
+        <BackBar label={tr('common.back')} onPress={() => a.back()} />
         <Txt v="voiceM">{tr('connect.title')}</Txt>
         <Txt v="label" tone={2} style={{ marginTop: -M.leadPull }}>{tr('connect.sub')}</Txt>
         <Label>{tr('connect.music')}</Label>

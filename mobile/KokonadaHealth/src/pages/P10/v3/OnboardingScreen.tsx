@@ -5,7 +5,7 @@
 // the others 6, 6 high, 8 apart, the width eases over the state-change time); the primary 262 wide (64 each side), 50 high,
 // bottom 110; the notice at bottom 34. The frame scrolls, and its footer is a bounded scroll of its own, so at a large font
 // the notice is never clipped (designer must-fix 11).
-import React, { useContext } from 'react';
+import React from 'react';
 import { LayoutAnimation, View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
@@ -15,7 +15,6 @@ import { usePG } from '../../../design/pg/theme/PGProvider';
 import type { StrKey } from '../../../i18n/v3/t';
 import { EntryFrame, PROTO, useProtoY } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
-import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 
 const LINES: StrKey[] = ['onb.0', 'onb.1', 'onb.2'];
 const DOT = M.dot;
@@ -23,30 +22,26 @@ const DOT = M.dot;
 const CTA_INSET = 64 - PROTO.padX;
 const NOTICE_INSET = 40 - PROTO.padX;
 const LINE_INSET = 44 - PROTO.padX;
-/** "דילוג" at the prototype's 44 from the top, and 8 under a taller status bar or cutout (UI-980). */
-const SKIP_TOP = 44;
-const UNDER_STATUS_BAR = 8;
 
 export function OnboardingScreen() {
   const tr = useT();
   const step = useApp((s) => s.onbStep);
   const a = useActions();
   const { c } = useUi();
-  const { reducedMotion } = usePG();
+  const { motion, reducedMotion } = usePG();
   const y = useProtoY();
-  const statusBar = useContext(SystemInsetsContext)?.top ?? 0;
   // The title's line box is 35.84 tall (32 at 1.12); the dots sit 594 from the top: 594 - (470 + 36) below it.
   const dotsGap = y(594, { shift: false }) - y(470 + 36, { shift: false });
 
   const next = () => {
-    if (!reducedMotion) LayoutAnimation.configureNext({ duration: M.dotMs, update: { type: 'easeInEaseOut' } });
+    if (!reducedMotion) LayoutAnimation.configureNext({ duration: motion.stateChangeMs, update: { type: 'easeInEaseOut' } });
     a.onbNext();
   };
 
   return (
     <EntryFrame testID="onboarding"
       overlay={(
-        <Pressable48 testID="onb-skip" onPress={() => a.onbFinish()} accessibilityLabel={tr('onb.skip')} style={{ position: 'absolute', top: Math.max(SKIP_TOP, statusBar + UNDER_STATUS_BAR), left: 22 }}>
+        <Pressable48 testID="onb-skip" onPress={() => a.onbFinish()} accessibilityLabel={tr('onb.skip')} style={{ position: 'absolute', top: 44, left: 22 }}>
           <Txt v="label" tone={2}>{tr('onb.skip')}</Txt>
         </Pressable48>
       )}

@@ -7,12 +7,10 @@ const { isVocab } = require('../contracts/wire');
 // GET /api/pulse/state — H-26 (DEC-207, R-07, DEC-211, R-16).
 //
 // Before any tap, body data only names the pebble's body word, labelled an estimate. So this endpoint
-// carries exactly three blocks:
+// carries exactly two blocks:
 //   body      — the closed body word (S-15's five words, or null), `estimate: true`, its live source and
 //               sample time. Never a heart-rate number, never a taxonomy state, domain, band or confidence.
 //   restingHr — the resting tile: display only, the one place Garmin Connect appears (DEC-211).
-//   baseline  — the person's own resting baseline and where the live rate stands against it, as a word; null until
-//               there are enough days of readings (MB-601). The live rate itself is never here.
 // The old blocks (stateVector, vitals, sleep, affect, morning) left with R-07 and R-16: they carried an
 // inferred state, sleep and Garmin readings that the rulings no longer allow on any wire. Every answer
 // still carries the old keys, EMPTY, so the shipped parser reads it (RA-1, RA-21, below).
@@ -36,11 +34,6 @@ function toRestingDTO(r) {
   return { bpm: r.bpm, source: r.source, at: typeof r.at === 'string' ? r.at : null };
 }
 
-function toBaselineDTO(b) {
-  if (!b || typeof b !== 'object' || !Number.isFinite(b.bpm) || !Number.isInteger(b.days)) return null;
-  return { bpm: b.bpm, days: b.days, compare: isVocab('baselineCompare', b.compare) ? b.compare : null };
-}
-
 // RA-1: the shipped client's parser (pulseApi.ts parsePulseState) calls an answer without stateVector, vitals and
 // sleep.lastNight malformed. Every answer therefore also carries those keys, EMPTY (R-07, R-16: nothing inferred,
 // nothing read, no Garmin link claimed), until the new parser has shipped and one release has passed; BE-451 then
@@ -59,7 +52,7 @@ const emptyLegacyBlocks = () => ({
 
 // `_profile` is kept for call-site stability; nothing of it reaches the wire any more.
 function toPulseStateDTO(_profile, { body = null, restingHr = null } = {}) {
-  return { body: toBodyDTO(body), restingHr: toRestingDTO(restingHr), baseline: toBaselineDTO(body?.baseline) };
+  return { body: toBodyDTO(body), restingHr: toRestingDTO(restingHr) };
 }
 
 exports.getPulseState = async (req, res, next) => {

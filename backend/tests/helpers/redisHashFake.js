@@ -13,7 +13,7 @@ function createRedisFake({ yieldBetweenCalls = false } = {}) {
   const client = {
     store,
     outage,
-    async set(k, v, ...opts) { await tick(); if (outage.set) throw new Error('ECONNRESET'); if (opts.includes('NX') && store.has(k)) return null; store.set(k, v); return 'OK'; },
+    async set(k, v) { await tick(); if (outage.set) throw new Error('ECONNRESET'); store.set(k, v); return 'OK'; },
     async get(k) { await tick(); if (outage.get) throw new Error('ECONNRESET'); return store.has(k) ? store.get(k) : null; },
     async publish() { return 0; },
     async hgetall(k) { await tick(); if (outage.get) throw new Error('ECONNRESET'); const h = store.get(k); return h instanceof Map ? Object.fromEntries(h) : {}; },

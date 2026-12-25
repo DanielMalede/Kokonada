@@ -45,16 +45,11 @@ export function Pressable48(props: Pressable48Props) {
   const [focused, setFocused] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
 
-  /** It shrank under this press: it comes back even if it stopped scaling meanwhile (a button that turned busy). */
-  const shrunk = useRef(false);
   const wash = useRef(new Animated.Value(0)).current;
 
   const animate = (pressed: boolean) => {
     if (colourOnPress) run(wash, pressed ? 1 : 0, motion.rowPressMs, motion.press.easing);
-    if ((pressed ? scaleOnPress : shrunk.current) && motion.press.durationMs > 0) {
-      shrunk.current = pressed;
-      run(scale, pressed ? motion.press.scale : 1, motion.press.durationMs, motion.press.easing);
-    }
+    if (scaleOnPress && motion.press.durationMs > 0) run(scale, pressed ? motion.press.scale : 1, motion.press.durationMs, motion.press.easing);
   };
 
   // A caller may ask for a taller view (the 50dp primary), never for one under 48.

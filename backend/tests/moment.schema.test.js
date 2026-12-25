@@ -112,17 +112,6 @@ describe('MomentRow (D-03)', () => {
     await expect(MomentRow.create({ ...base, src: 'user', kind: 'steer', d: 3 })).rejects.toThrow();
   });
 
-  test('source is a closed device kind, on hr_live only, and hr_live needs one (MB-603)', async () => {
-    const base = { userId: uid(), momentId: uid(), at: new Date(), atTrack: 0 };
-    await expect(MomentRow.create({ ...base, src: 'hr', kind: 'hr_live', source: 'ble_strap' })).resolves.toBeTruthy();
-    await expect(MomentRow.create({ ...base, src: 'hr', kind: 'strap_settled' })).resolves.toBeTruthy();
-    await expect(MomentRow.create({ ...base, src: 'hr', kind: 'hr_live' })).rejects.toThrow();
-    await expect(MomentRow.create({ ...base, src: 'hr', kind: 'hr_live', source: 'garmin_connect' })).rejects.toThrow();
-    await expect(MomentRow.create({ ...base, src: 'hr', kind: 'strap_settled', source: 'ble_strap' })).rejects.toThrow();
-    await expect(MomentRow.create({ ...base, src: 'user', kind: 'hr_live', source: 'ble_strap' })).rejects.toThrow();
-    await expect(MomentRow.create({ ...base, src: 'user', kind: 'steer', d: 1, source: 'ble_strap' })).rejects.toThrow();
-  });
-
   test('only HR rows carry an expiry, HR_ROW_RETENTION_DAYS after the row', async () => {
     const at = new Date(Date.now() - 3600e3); // RA-3: from the clock, never a calendar day
     const base = { userId: uid(), momentId: uid(), at, atTrack: 1 };

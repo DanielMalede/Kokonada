@@ -28,6 +28,7 @@ jest.mock('../app/services/spotify', () => ({
   getTopTrackFeatures:    jest.fn(),
   paginateLikedSongs:     jest.fn(),
   paginatePlaylistTracks: jest.fn(),
+  batchAudioFeatures:     jest.fn(),
   getRecommendations:     jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({

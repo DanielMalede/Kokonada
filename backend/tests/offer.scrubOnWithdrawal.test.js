@@ -28,8 +28,6 @@ const HR_FIELDS_CLEARED = {
   closed: {},
   matches: {},
   startOffered: false,
-  hrSources: [],
-  strap: null,
 };
 
 const liveSet = (userId, setId, over = {}) => ({
@@ -53,8 +51,6 @@ const liveSet = (userId, setId, over = {}) => ({
   closed: { o1: 'answered' },
   matches: { k1: { ok: true, applied: true, dir: 'softer', bodyState: 'quiet', appliesFrom: 'next' } },
   startOffered: true,
-  hrSources: ['ble_strap'],
-  strap: 'settled',
   ...over,
 });
 const SAMPLE = { source: 'ble_strap', sampleAt: '2026-12-22T10:00:00.000Z', settled: true, bodyState: 'brisk' };

@@ -32,27 +32,4 @@ async function isRevoked(jti) {
   }
 }
 
-// SEC-BP-11: one atomic use of `id`: true for the first caller only. Unlike the list above it never fails open: a Redis that
-// is there and cannot take the mark answers false. An app that runs with no Redis at all (config/redis.js) has only this
-// process to ask, so the marks are kept here, which is exact while there is one instance.
-const spentHere = new Map();
-
-async function spendOnce(id, ttlSeconds) {
-  if (!id) return false;
-  const ttl = Math.max(1, Math.ceil(ttlSeconds));
-  const redis = getRedis();
-  if (redis) {
-    try {
-      return (await redis.set(`${PREFIX}${id}`, '1', 'EX', ttl, 'NX')) === 'OK';
-    } catch {
-      return false;
-    }
-  }
-  const now = Date.now();
-  for (const [key, until] of spentHere) if (until <= now) spentHere.delete(key);
-  if (spentHere.has(id)) return false;
-  spentHere.set(id, now + ttl * 1000);
-  return true;
-}
-
-module.exports = { revoke, isRevoked, spendOnce };
+module.exports = { revoke, isRevoked };

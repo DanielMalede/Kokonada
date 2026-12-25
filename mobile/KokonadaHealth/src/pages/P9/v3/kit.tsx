@@ -4,18 +4,16 @@
 // builds from these, so a list looks the same on every page of it. The shared parts (BackBar, SheetHead, SectionHead,
 // ToggleRow, Segmented, Glyph, the switch track) come from app/ui/primitives; this file only draws what they do not.
 import React, { useContext } from 'react';
-import { FlatList, View, type ListRenderItem, type StyleProp, type ViewStyle } from 'react-native';
+import { ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
 import { GlassPanel, useGlassScroll } from '../../../design/pg/glass/GlassPanel';
-import { GlassScrollView } from '../../../design/pg/glass/GlassScrollView';
 import { PGText } from '../../../design/pg/components/PGText';
 import { PGGlyph } from '../../../design/pg/components/PGGlyph';
 import { EnterView } from '../../../design/pg/motion/Enter';
-import { SecondaryButton, WidePill } from '../../../design/pg/components/Buttons';
-import { HUGE_TEXT, LARGE_TEXT } from '../../../design/pg/components/metrics';
+import { SecondaryButton } from '../../../design/pg/components/Buttons';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { layout, radius, rgba, space, spacing, stroke, type } from '../../../app/theme/pebble';
-import { PLAIN_BOTTOM, PLAIN_END_FADE, PLAIN_SIDE, SCROLL_TOP_CLEAR, SCROLL_TOP_FADE, SMALL_CTA_TEXT, CHIP_CAPTION_SIZE, DOT_RADIUS, DOT_SIZE, SWITCH_DIM, TILE_TEXT_LEADING, TILE_TEXT_SIZE } from './metrics';
+import { CHIP_CAPTION_SIZE, DOT_RADIUS, DOT_SIZE, SWITCH_DIM, TILE_TEXT_LEADING, TILE_TEXT_SIZE } from './metrics';
 import { Row as PGRow } from '../../../design/pg/components/Rows';
 import { SwitchTrack, toggleValueText } from '../../../design/pg/components/Toggle';
 import { useUi } from '../../../app/ui/primitives';
@@ -54,7 +52,7 @@ export function Chevron() {
 /**
  * A row of a group (`.row`): its text block at the start, `trailing` (a chevron, a switch, a pill) at the end. With
  * `onPress` the whole row is one pressable that takes the press colour; without it, it is a plain row. `lead` is drawn
- * before the text (a logo tile). The accessibility label is the title and its sub line, so a screen reader says what the eye reads (the shared row does the same).
+ * before the text (a logo tile). The accessibility label is the title, so a screen reader names the row by it.
  */
 export function Row({ title, sub, onPress, lead, trailing, chevron, testID, role = 'button', state, children, stack, minHeight }: {
   title: string; sub?: string; onPress?: () => void; lead?: React.ReactNode; trailing?: React.ReactNode; chevron?: boolean;
@@ -62,24 +60,19 @@ export function Row({ title, sub, onPress, lead, trailing, chevron, testID, role
   /** Content under the title block (a segmented control), the row then stacks. */
   children?: React.ReactNode; stack?: boolean; minHeight?: number;
 }) {
-  // From 130% text a row with a tile and something at its end stands in two lines: the words, then the pill as wide as the row and 48 high;
-  // at 200% the tile goes over the words too (prototype .fsL / .fs2 .row:has(.gtile), :209; the same rule as the connect rows, MG-493).
-  const scale = usePG().fontScale;
-  const big = scale >= LARGE_TEXT && !!lead && !!trailing && !chevron;
-  const huge = big && scale >= HUGE_TEXT;
   const body = (
     <>
-      <View testID={`${testID ?? 'row'}.head`} style={{ flex: big ? undefined : 1, flexDirection: huge ? 'column' : 'row', alignItems: huge ? 'flex-start' : 'center', gap: space.s12 - space.s2 }}>
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.s12 - space.s2 }}>
         {lead}
         <View style={{ flex: 1 }}>
           <PGText step="label" weight={ROW_TITLE.weight} style={[START, { fontSize: ROW_TITLE.size, lineHeight: ROW_TITLE.size * 1.45 }]}>{title}</PGText>
           {sub ? <PGText step="caption" tone={2} style={[START, { fontSize: ROW_SUB.size, lineHeight: ROW_SUB.size * ROW_SUB.line }]}>{sub}</PGText> : null}
         </View>
       </View>
-      {chevron ? <Chevron /> : big ? <WidePill.Provider value>{trailing}</WidePill.Provider> : trailing}
+      {chevron ? <Chevron /> : trailing}
     </>
   );
-  const base: ViewStyle = { minHeight: minHeight ?? spacing.row.minHeight, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, flexDirection: big ? 'column' : 'row', alignItems: big ? 'stretch' : 'center', justifyContent: 'space-between', gap: spacing.row.gap };
+  const base: ViewStyle = { minHeight: minHeight ?? spacing.row.minHeight, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.row.gap };
   if (stack) {
     const stacked: ViewStyle = { ...base, flexDirection: 'column', alignItems: 'stretch', gap: space.s8 };
     return <View testID={testID ?? 'row'} style={stacked}><PGText step="label" weight={ROW_TITLE.weight} style={[START, { fontSize: ROW_TITLE.size, lineHeight: ROW_TITLE.size * 1.45 }]}>{title}</PGText>{children}</View>;
@@ -87,7 +80,7 @@ export function Row({ title, sub, onPress, lead, trailing, chevron, testID, role
   if (!onPress) return <View testID={testID ?? 'row'} style={base}>{body}</View>;
   // The whole row is one 48dp-or-more press that washes while it is held (prototype .row:active, 100 ms; shared Pressable48).
   return (
-    <Pressable48 testID={testID ?? 'row'} accessibilityRole={role} accessibilityLabel={sub ? `${title}, ${sub}` : title} accessibilityState={state}
+    <Pressable48 testID={testID ?? 'row'} accessibilityRole={role} accessibilityLabel={title} accessibilityState={state}
       disabled={state?.disabled} onPress={onPress} scaleOnPress={false} colourOnPress style={{ alignSelf: 'stretch', minHeight: base.minHeight }} visualStyle={base}>
       {body}
     </Pressable48>
@@ -126,67 +119,35 @@ export function Tile({ top, bottom, solid, children }: { top?: string; bottom?: 
  * following the scroll. `covered`: a dialog of the page is open over it, so a screen reader does not read what is behind it.
  * `footer` (a page's one primary button) is pinned under the scroll, above where a tab bar would be.
  */
-export function PageScroll({ children, testID, covered = false, top, footer, gap = layout.gap, plain = false, pinned = false }: {
+export function PageScroll({ children, testID, covered = false, top, footer, gap = layout.gap }: {
   children: React.ReactNode; testID?: string; covered?: boolean; top?: number; footer?: React.ReactNode; gap?: number;
-  /** A plain message screen (prototype PLAIN): only the last 24dp of the text fade, above the buttons; nothing at the top. */
-  plain?: boolean;
-  /** A screen whose one button is pinned at the bottom with the message screens' margins (the app lock, prototype L1041): 30 from the sides, 48 from the bottom. */
-  pinned?: boolean;
 }) {
+  const glassScroll = useGlassScroll();
   // Under the connection's bar a screen starts lower (.isoff .scr, prototype :44), as the shared ScreenFrame does.
   const banner = useContext(BannerContext);
   const start = top ?? (banner ? UNDER_BANNER_DP : layout.screenTop);
-  // The masks of .scr.scroll (:103-107) as ScreenFrame draws them: the list starts 34 down and fades 50 once scrolled; nothing fades at the bottom
-  // (these pages have neither a tab bar nor a mini player under them, :104-107). The message screens fade only their last 24.
-  const message = plain || pinned;
-  const clear = message ? 0 : Math.min(SCROLL_TOP_CLEAR, start);
-  const side = message ? PLAIN_SIDE : layout.screenX;
   return (
     <EnterView testID={testID} covered={covered}>
-      <GlassScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flex: 1, marginTop: clear }}
-        fadeTop={message ? 0 : SCROLL_TOP_FADE} fadeBottom={plain ? PLAIN_END_FADE : 0}
-        contentContainerStyle={{ paddingTop: start - clear, paddingHorizontal: side, paddingBottom: footer ? layout.gap : space.s40, gap }}>
+      <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flex: 1 }} fadingEdgeLength={{ start: EDGE_FADE.topDp, end: footer ? 0 : EDGE_FADE.bottomDp }}
+        contentContainerStyle={{ paddingTop: start, paddingHorizontal: layout.screenX, paddingBottom: footer ? layout.gap : space.s40, gap }}>
         {children}
-      </GlassScrollView>
-      {footer ? <View testID="screen-footer" style={{ paddingHorizontal: side, paddingTop: layout.gap, paddingBottom: message ? PLAIN_BOTTOM : space.s24 }}>{footer}</View> : null}
-    </EnterView>
-  );
-}
-
-/**
- * The same page as PageScroll for a long list that must open fast (the open-source licences): a virtualised FlatList with the
- * page's start, edges, fade and gap; `header` is drawn first (the back bar, the title, what comes before the rows), `footer` last.
- */
-export function PageList<T>({ data, renderItem, keyExtractor, header, footer, testID, gap = layout.gap }: {
-  data: readonly T[]; renderItem: ListRenderItem<T>; keyExtractor: (item: T, index: number) => string;
-  header?: React.ReactElement; footer?: React.ReactElement; testID?: string; gap?: number;
-}) {
-  const glassScroll = useGlassScroll();
-  const banner = useContext(BannerContext);
-  const start = banner ? UNDER_BANNER_DP : layout.screenTop;
-  return (
-    <EnterView testID={testID}>
-      <FlatList
-        {...glassScroll} data={data} renderItem={renderItem} keyExtractor={keyExtractor}
-        ListHeaderComponent={header} ListFooterComponent={footer}
-        initialNumToRender={8} maxToRenderPerBatch={8} updateCellsBatchingPeriod={32} windowSize={5} removeClippedSubviews
-        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flex: 1, marginTop: SCROLL_TOP_CLEAR }}
-        fadingEdgeLength={{ start: SCROLL_TOP_FADE, end: 0 }}
-        contentContainerStyle={{ paddingTop: start - SCROLL_TOP_CLEAR, paddingHorizontal: layout.screenX, paddingBottom: space.s40, gap }}
-      />
+      </ScrollView>
+      {footer ? <View testID="screen-footer" style={{ paddingHorizontal: layout.screenX, paddingTop: layout.gap, paddingBottom: space.s24 }}>{footer}</View> : null}
     </EnterView>
   );
 }
 
 /** .isoff .scr (:44): the page starts under the connection's bar. */
 const UNDER_BANNER_DP = 112;
+/** The masks of .scr.scroll (prototype 103-107), as the shared ScreenFrame draws them: clear at the top edge, whole again at 84; whole until 170 above the bottom. */
+const EDGE_FADE = { topDp: 84, bottomDp: 170 };
+
 /** The full-width glass button (`.cta.gs`): 50 high, a pill, 16/500; the secondary of its page. */
-export function GlassCta({ label, onPress, disabled, testID, icon, small = false }: { label: string; onPress: () => void; disabled?: boolean; testID?: string; icon?: React.ReactNode; /** The button inside a card: 48 high, 14 (prototype L604, L608, L1028). */ small?: boolean }) {
-  const size = small ? SMALL_CTA_TEXT : type.body;
+export function GlassCta({ label, onPress, disabled, testID, icon }: { label: string; onPress: () => void; disabled?: boolean; testID?: string; icon?: React.ReactNode }) {
   return (
     <Pressable48 testID={testID ?? 'glass-cta'} accessibilityLabel={label} onPress={onPress} disabled={disabled} style={{ alignSelf: 'stretch' }} glassRadius={radius.pill}
-      visualStyle={[{ minHeight: small ? layout.touchTargetMin : layout.ctaMinHeight, flexDirection: 'row', gap: space.s12 - space.s2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s24, opacity: disabled ? 0.45 : 1 }]}>
-      <PGText step="label" weight={ROW_TITLE.weight} style={{ fontSize: size, lineHeight: size * 1.45, textAlign: 'center' }}>{label}</PGText>
+      visualStyle={[{ minHeight: layout.ctaMinHeight, flexDirection: 'row', gap: space.s12 - space.s2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s24, opacity: disabled ? 0.45 : 1 }]}>
+      <PGText step="label" weight={ROW_TITLE.weight} style={{ fontSize: type.body, lineHeight: type.body * 1.45, textAlign: 'center' }}>{label}</PGText>
       {icon}
     </Pressable48>
   );
@@ -220,11 +181,10 @@ export function CardTitle({ children, testID }: { children: string; testID?: str
 }
 
 /** A text link (`.link`: 14 at text.2, underlined, a 48dp press area), at the start of its column. */
-export function LinkButton({ label, onPress, testID, centered = false }: { label: string; onPress: () => void; testID?: string; /** In a centred column (the deletion wait): the link stands in the middle. */ centered?: boolean }) {
-  const where = centered ? 'center' : 'flex-start';
+export function LinkButton({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) {
   return (
-    <View style={{ alignItems: where }}>
-      <Pressable48 testID={testID ?? 'link'} accessibilityLabel={label} onPress={onPress} scaleOnPress={false} style={{ alignItems: where }} visualStyle={{ minHeight: layout.touchTargetMin, justifyContent: 'center' }}>
+    <View style={{ alignItems: 'flex-start' }}>
+      <Pressable48 testID={testID ?? 'link'} accessibilityLabel={label} onPress={onPress} style={{ alignItems: 'flex-start' }} visualStyle={{ minHeight: layout.touchTargetMin, justifyContent: 'center' }}>
         <PGText step="label" tone={2} style={[START, { textDecorationLine: 'underline' }]}>{label}</PGText>
       </Pressable48>
     </View>
@@ -243,14 +203,14 @@ export function OutlineCta({ label, onPress, testID, disabled }: { label: string
 }
 
 /** A two-column line of a card (`display:grid;grid-template-columns:1fr auto`): a label and its value at the end. */
-export function PairRow({ label, value, sub, testID, valueWidth }: { label: string; value?: string; sub?: string; testID?: string; /** A column of its own for the values, so they all start at one edge (the prototype's grid). */ valueWidth?: `${number}%` }) {
+export function PairRow({ label, value, sub, testID }: { label: string; value?: string; sub?: string; testID?: string }) {
   return (
     <View testID={testID} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.s12, alignItems: 'flex-start' }}>
       <View style={{ flex: 1 }}>
         <PGText step="label" style={START}>{label}</PGText>
         {sub ? <PGText step="caption" tone={2} style={START}>{sub}</PGText> : null}
       </View>
-      {value ? <View style={valueWidth ? { width: valueWidth } : { flexShrink: 1, maxWidth: '55%' }}><PGText step="label" tone={2} style={START}>{value}</PGText></View> : null}
+      {value ? <View style={{ flexShrink: 1, maxWidth: '55%' }}><PGText step="label" tone={2} style={START}>{value}</PGText></View> : null}
     </View>
   );
 }
@@ -278,14 +238,5 @@ export function DimToggleRow({ title, sub, value, dim, onChange, testID = 'toggl
   return (
     <PGRow wrapEnd title={title} sub={sub} testID={testID} onPress={onChange} trailing={dim ? <View testID={`${testID}.dim`} style={{ opacity: SWITCH_DIM }}>{track}</View> : track}
       accessibilityLabel={sub ? `${title}, ${sub}` : title} accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityValue={{ text: toggleValueText(value) }} />
-  );
-}
-
-/** A glass note inside a card (`.gs.note`, min-height 0, 12/1.5): the new-phone warning of the vault (prototype L609). */
-export function Note({ children, testID }: { children: string; testID?: string }) {
-  return (
-    <GlassPanel usage="tiles" radius={radius.note} testID={testID} style={{ paddingVertical: space.s8, paddingHorizontal: space.s12 + space.s2 }}>
-      <Para size={12} line={1.5} live>{children}</Para>
-    </GlassPanel>
   );
 }

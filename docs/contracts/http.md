@@ -83,48 +83,29 @@ Header `If-Match: <planVersion>`. Body = the GET shape without `planVersion`. 20
 ```json
 { "setId": "…", "status": "pending" | "playing" | "ended", "plan": { "…": "PlanSnapshot as S-02" },
   "trackIndex": 3, "shifts": [ { "src": "user", "kind": "steer", "d": -1, "atTrack": 2, "at": "…" } ],
-  "offers": { "shownCount": 1, "pendingOfferId": null },
-  "tail": { "rev": 2, "fromIndex": 4, "tracks": [ "…as S-20" ] } }
+  "offers": { "shownCount": 1, "pendingOfferId": null } }
 ```
-`tail` (additive, BE-417): the songs after the server's `trackIndex` when they are no longer the built ones, applied by the
-phone with the rules of S-20. `null` when nothing changed (`rev` 0) and for a set that is not `playing`; absent from an older
-server. `shifts` lists `src:'hr'` rows only while the grant is current. `trackIndex` is `null` when the set is `ended` (the live
-state is gone) and `0` for a `pending` set; only a `playing` set carries the real index. Used on reconnect and phone
-switch (socket rule 1).
+`shifts` lists `src:'hr'` rows only while the grant is current. Used on reconnect and phone switch (socket rule 1).
 
 ### H-04 · `POST /api/moments` — NEW · access · DEC-209
 A note moment saved without music ("לשמור בלי מוזיקה"; also sent from the outbox when it was saved offline).
-Body `{ "clientId": "uuid", "clientAt": "…", "taps": [ { "x": 0, "y": 0 } ], "contextKey": null, "tz": "Asia/Jerusalem" }`.
-`tz` is optional: the zone the phone was in at `clientAt` (D-01). A value that is not a known IANA zone is kept as null.
+Body `{ "clientId": "uuid", "clientAt": "…", "taps": [ { "x": 0, "y": 0 } ], "contextKey": null }`.
 201 → `{ "momentId": "…" }`; 200 with the same body on a repeat `clientId`. No journal words in the body, ever.
 409 `CONSENT_WITHDRAW_PENDING` if this phone's outbox has an unsent withdrawal (the phone checks first; spec r20).
 
 ### H-05 · `GET /api/moments?before=<iso>&limit=<1..50>` — NEW · access · DEC-209, DEC-213
 200 → `{ "items": [ MomentSummary ], "next": "<iso>|null" }`, where
-`MomentSummary = { momentId, kind, createdAt, endedAt, taps, contextKey, plan: { setLenMin, dir, styles } | null, answers: { fit, reasons, howNow }, tz, hrSource, hrUsed }`.
-- `tz`: the moment's IANA zone or null (a moment made before the field, or by an older phone). The phone computes the
-  home-clock note; the server sends no note.
-- `hrSource`: `ble_strap` | `health_connect` | null, from the newest `hr_live` row (D-03): the device the set's heart rate
-  came from. Null with no heart rate, after 30 days, after a withdrawal, and for every moment while there is no
-  current grant.
-- `hrUsed`: `hrSource !== null`; derived, stored nowhere.
-
+`MomentSummary = { momentId, kind, createdAt, endedAt, taps, contextKey, plan: { setLenMin, dir, styles } | null, answers: { fit, reasons, howNow } }`.
 Replaces `GET /api/sessions` for v3 clients; `GET /api/sessions` stays for the legacy app (OPEN-21).
 
 ### H-06 · `GET /api/moments/:momentId` — NEW · access · DEC-209, DEC-213
-200 → `MomentSummary` plus `{ plan: PlanSnapshot, trail: [MomentRow view], tracks: [ { id } ] | null, tracksExpired: boolean }`.
-A track here is `{ id }` **only**: no `title`, no `artist`, no `art`. A moment stores track ids only (owner ruling 2026-12-22,
-BE-571; BE-717: the cover URL of `playlist_ready` is never written to a moment); titles and covers come from H-12.
-`trail` holds `src:'hr'` rows only while they exist (30 days, erased at withdrawal) and the health grant is current; `hr_live` is never in it.
-"Current" here and for H-05's `hrSource` and `hrUsed` means the grant the set was built under (`plan.consentGrantId`), read
-before and again after the reads: under a newer grant, after a withdrawal, or for a set built without a grant, the trail
-has no `src:'hr'` row, `hrSource` is null and `hrUsed` false (SEC-BP-8, the rule H-03 follows).
+200 → `MomentSummary` plus `{ plan: PlanSnapshot, trail: [MomentRow view], tracks: [ { id, title, artist } ] | null, tracksExpired: boolean }`.
+A track here carries **no `art`**: a moment stores track ids only (BE-717; the cover URL of `playlist_ready` is never written to a moment).
+`trail` holds `src:'hr'` rows only while they exist (30 days, erased at withdrawal).
 
 ### H-07 · `PUT /api/moments/:momentId/answers` — NEW · access · DEC-213
 Body `{ "fit": "yes" | "partial" | "no", "reasons": ["too_soft"], "howNow": { "x": 0.2, "y": 0.1 } | null, "mode": "asked" | "volunteered" }`
-+ `Idempotency-Key`. `mode` is required (anything else is 400 `BAD_REQUEST`). 200 → `{ "momentId": "…", "answers": { "fit", "reasons", "howNow", "mode" } }`:
-the answers it carries include `mode` (`asked` | `volunteered`), on a repeat too (re-read from the moment). `MomentSummary.answers`
-(H-05, H-06) is `{ fit, reasons, howNow }` without `mode`. 409 `NO_LEARN_SET` when the set had
++ `Idempotency-Key`. 200 → `{ "momentId": "…", "answers": { … } }`. 409 `NO_LEARN_SET` when the set had
 `noLearn` and the body is `asked` (no question in a no-learn set). Learning rows written: `fit` and
 `too_soft`/`too_lively` facets (`asked` per `mode`); **never** `not_style`, `howNow` (DEC-213). The display copy
 (`Moment.answers`) and the learning rows are two records with two clocks (architect F2).
@@ -133,27 +114,10 @@ the answers it carries include `mode` (`asked` | `volunteered`), on a repeat too
 `forget` defaults to `true` ("גם לשכוח ממנו?" is ticked by default). 204 on success **and** when the moment is
 not found (a deletion that finds nothing is complete, spec r7). Deletes the Moment, its MomentRows and
 MomentTracks; with `forget=true` also its LearningRows. Stops the set if it is the playing one (S-08 to the phone).
-**Today the route takes an `access` token only** (`routes/set/moments.js`); the `erase` token this row names is owed
-(BE-466), and until it lands a phone whose access token is gone cannot finish the deletion. Outbox kind `moment_delete`.
-
-### H-61 · `DELETE /api/moments/by-client/:clientId?forget=true|false` — NEW (additive) · access · BE-828, DEC-213, DEC-214
-H-08 for a note the phone knows only by the `clientId` it saved it under (H-04), because the answer that carried the
-`momentId` was lost. `clientId` is a UUID v4 and `forget` is as in H-08 (default `true`). It looks the note up **for the
-signed-in account only** and runs the same steps as H-08: stops the set if it is playing, deletes the LearningRows
-(`forget=true`), the Moment with its MomentRows and MomentTracks, and its idempotency records. 204, no body, for a
-well-formed id **whether or not** the account has such a note: an unknown id, a repeat, and an id another account holds are
-one answer (same status, no body, same headers), so the door never says whether another account has an id, and it
-deletes nothing of another account's. 400 `{ "code": "BAD_REQUEST" }` for a `clientId` that is not a UUID v4 or a `forget`
-that is not `true` or `false` (nothing is read or deleted). 401 with no token; 403 `WRONG_TOKEN_TYPE` for an erase token,
-as H-08 (the same route-level access-only rule, BE-466).
-**No tombstone:** a delete that reaches the server before its create finds nothing and returns 204, and the create that
-follows still creates the note. The phone sends this delete only after the create (H-04) has been answered, or retried
-until it is. The path has two segments, so it never meets `/:momentId`.
+`erase` token only while its device is active (OPEN-06). Outbox kind `moment_delete`.
 
 ### H-09 · `GET /api/learned` — NEW · access · DEC-213
-200 → `{ "facets": [ { "facetKey": "ctx.walking.tempo", "copyKey": "learned.ctx.walking.tempo.steadier", "fromMoments": 4, "fromAnswers": 0, "fromHeart": false } ], "resetAt": null }`.
-`fromHeart` (BE-583) is `true` when a live `hr` learning row (30 days) informs that facet, so the app can say part of it was
-learned from the heart rate; it is `false` otherwise.
+200 → `{ "facets": [ { "facetKey": "ctx.walking.tempo", "copyKey": "learned.ctx.walking.tempo.steadier", "fromMoments": 4, "fromAnswers": 0 } ], "resetAt": null }`.
 A facet shows only from `LEARN_MIN_N` contributing moments (P-18). `copyKey` resolves in the app's catalog; the
 server sends no sentence. Rows describe music only (spec r13).
 
@@ -191,23 +155,13 @@ the network) · 429 `RATE_LIMITED` with `Retry-After` and `retryAfterSec` (20 lo
 
 ### H-20 · `POST /api/sets/:setId/offers/:offerId/shown` — NEW · offer (sid = setId) or access · DEC-210
 Body `{ "surface": "notif" | "lock" }`. 200 → `{ "counted": true, "isLast": false, "duplicate": false }` ·
-410 `OFFER_EXPIRED` · 404 `OFFER_UNKNOWN` · 404 `SET_NOT_FOUND` (an unknown set, or another user's) · 409 `SET_NOT_PLAYING` ·
-404 `FEATURE_OFF` (`HR_OFFERS_ENABLED` off) · 400 `BAD_REQUEST`. The native layer's only reporter for its two surfaces (S-10 rule).
+410 `OFFER_EXPIRED` · 404 `OFFER_UNKNOWN`. The native layer's only reporter for its two surfaces (S-10 rule).
 
 ### H-21 · `POST /api/sets/:setId/offers/:offerId/answer` — NEW · offer (sid = setId) or access · DEC-210
 Body `{ "accept": true, "surface": "notif" | "lock" | "card", "idemKey": "uuid" }`.
 200 → `{ "accept": true, "appliesFrom": "next" | "after_next" | null, "duplicate": false }` · 410 `OFFER_EXPIRED`
-(answered after its boundary: the notification shows "the set continues as built") · 409 `CONSENT_WITHDRAWN` ·
-404 `OFFER_UNKNOWN` · 404 `SET_NOT_FOUND` · 409 `SET_NOT_PLAYING` · 404 `FEATURE_OFF` (flag off) · 400 `BAD_REQUEST`.
-Same semantics as S-11, its optional `applied: false` included (the notification then names no track, BE-805); emits S-13 to the user's sockets. Works with the socket dead (architect F5).
-
-### H-27 · `POST /api/sets/:setId/body-match` — NEW · offer (sid = setId) or access · BE-414 · addendum to DEC-210
-Body `{ "surface": "notif" | "lock" | "card", "idemKey": "uuid", "msToTrackEnd": 41000 }` (`msToTrackEnd` optional).
-200 → `{ "applied": true, "dir": "softer" | "livelier" | null, "bodyState": "…", "appliesFrom": "next" | "after_next" | null, "duplicate": false }`:
-the S-19 ack without `ok`; same semantics, and it sends `body_matched` to the user's sockets. Works with the socket dead.
-Refusals: 400 `BAD_REQUEST` · 404 `FEATURE_OFF` · 404 `SET_NOT_FOUND` · 409 `SET_NOT_PLAYING` · 409 `CONSENT_WITHDRAWN` ·
-409 `NOT_PLAYING` · 409 `NO_LIVE_SOURCE` · 403 `WRONG_TOKEN_TYPE` (an `offer` token for another set) · 500 `SERVER_ERROR`.
-The `offer` token opens it for its own `sid` only (SEC-380-8).
+(answered after its boundary: the notification shows "the set continues as built") · 409 `CONSENT_WITHDRAWN`.
+Same semantics as S-11; emits S-13 to the user's sockets. Works with the socket dead (architect F5).
 
 ### H-22 · `GET /api/features` — NEW · access · DEC-210
 200 → `{ "hrOffers": false }` — the server flag `HR_OFFERS_ENABLED` (P-30). The app hides offer copy and never
@@ -216,20 +170,9 @@ starts the offer path when false.
 ### H-23 · `POST /api/consent` — CHANGED · access · DEC-212, DEC-214
 Request unchanged. 201 → adds `"grantId": "…"`. `dataCategories` per DEC-212 (D-08); a new consent version is
 owner (c) (T4, T11).
-- `clientVersion` is required and must equal `CURRENT_CONSENT_VERSION`, and `dataCategories` must name exactly that
-  version's categories (`CONSENT_DATA_CATEGORIES`: `heart_rate`, `resting_heart_rate`), in any order, each once. The
-  app sends both. Anything else (an absent or other version, a wider, narrower or repeated list) → 409
-  `{ "error": "stale_client", "currentVersion": n }`, the answer an outdated app already handles, and no row is
-  written (SEC-BP-2).
-- The same list bounds ingest: `POST /api/integrations/health/batch`, legacy and `schemaVersion: 2`, stores only
-  samples of those types; any other upsert (`hrv`, the sleep stages) is dropped unstored, the batch still answers
-  200 and a `delete` still runs (SEC-BP-3). The request shape is unchanged.
 
 ### H-24 · `GET /api/consent/status` — CHANGED · access · DEC-214
-Adds `"grantId": "…" | null` (the current grant) and carries `"staleVersion": boolean`: `true` when the user is granted at
-a consent version older than the server's `CURRENT_CONSENT_VERSION` (the wording changed). A stale grant is **not** a
-current grant: the health gates refuse it and `grantId` is `null`, until the user agrees again to the new wording
-(the app draws `consent.updated`). A version bump erases nothing by itself.
+Adds `"grantId": "…" | null` (the current grant).
 
 ### H-25 · `POST /api/consent/withdraw` — CHANGED · access or erase · DEC-214, DEC-213
 Body `{ "grantId": "…", "clientAt": "…", "deviceId": "…" }` + `Idempotency-Key`.
@@ -240,17 +183,10 @@ Body `{ "grantId": "…", "clientAt": "…", "deviceId": "…" }` + `Idempotency
 - `erasure:'pending'` when a step failed and the sweep owes it; the app never reports success for a failed
   erasure (spec r15). Pending moments upload only after this answer (spec r20).
 - 200 with `status:'withdrawn'` on a repeat (`withdrawsGrantId` unique). A body without `grantId` (legacy app) =
-  withdraw the latest grant, as today, with an access token only. An erase token must name the grant: without
-  `grantId` → 400 `{ "code": "GRANT_ID_REQUIRED" }` and nothing is written (SEC-BP-12).
+  withdraw the latest grant, as today.
 
 ### H-26 · `GET /api/pulse/state` — CHANGED · access · DEC-207
-The body block becomes `{ "body": { "bodyState": "quiet" | … | null, "estimate": true, "source": "ble_strap" | "health_connect" | null, "sampleAt": "…" | null }, "restingHr": { "bpm": 58, "source": "garmin_connect" | "health_connect", "at": "…" } | null, "baseline": { "bpm": 58, "days": 12, "compare": "near" | "slightly_above" | "above" | "below" | null } | null }`.
-`baseline` is the person's own: the median of the daily resting heart rates from Health Connect in the last 30 days
-(never Garmin Connect, DEC-211), sent only with a current grant and readings on at least 5 different days; else null,
-never a general value in its place. `compare` sets the live heart rate against it; null with no fresh sample. The live
-heart rate itself is never sent.
-`restingHr` (display only) is read only under a current grant and sent only if the same grant still stands after the
-read; with no grant, a stale one or a withdrawn one it is null (SEC-BP-1).
+The body block becomes `{ "body": { "bodyState": "quiet" | … | null, "estimate": true, "source": "ble_strap" | "health_connect" | null, "sampleAt": "…" | null }, "restingHr": { "bpm": 58, "source": "garmin_connect" | "health_connect", "at": "…" } | null }`.
 `domain`, `band`, the taxonomy state and its confidence leave the response (`pulseController.js:95-130`). Garmin
 Connect appears only as `restingHr.source` (display only, DEC-211).
 
@@ -272,18 +208,7 @@ signup is marked positively (`signupPendingAt` on the User and the Identity); an
 legacy and verified, and a first Google sign-in on its address answers 409 `EMAIL_HAS_PASSWORD_ACCOUNT` (SEC-382-1).
 
 `Installation = { "installationId": "uuid", "publicKey": "base64"?, "model": "…", "nonce": "…", "sig": "base64" }` —
-`publicKey` is required on first use, and a known phone may send the same one again (the app always does). `sig` is ECDSA P-256 over
-SHA-256 of these four lines, joined by `\n`, in UTF-8 (SEC-BP-11; a signature over the nonce alone is refused):
-```
-kokonada:installation:v2
-<purpose>      sign_in (H-31, H-33, H-37, H-51), erase_token (H-45) or sign_out_others (H-42)
-<account>      google:<sub of the id token>, password:<the address, trimmed, lower case> or user:<account id> (H-42, H-45)
-<nonce>        the text H-34 answered
-```
-An installation that does not verify is 400 `BAD_REQUEST` at every sign-in. It is optional while apps older than v3 are in use
-(SEC-BP-5): the server cannot tell such an app from a v3 one that leaves it out. A session without it is bound to no phone: `eraseToken`
-is null, a step-up is asked as on a new phone, the account's active phone stays, and where there is one the account is told by
-the mail `sign_in_without_phone` (delivered once a mail provider exists, OPEN-17). `Session = { "token": access, "refreshToken", "eraseToken", "user": PublicUser }`.
+`publicKey` is required on first use, and a known phone may send the same one again (the app always does); `sig` signs the server nonce from H-34. `Session = { "token": access, "refreshToken", "eraseToken", "user": PublicUser }`.
 
 ### H-32 · `POST /api/auth/code/resend` — NEW · none
 Body `{ "email", "purpose": "signup" | "reset" }`. 202 always. 30 s cooldown and 5 per hour per (email, purpose)
@@ -296,8 +221,7 @@ per IP, never a hard per-email lock (security F11). A login from a new installat
 and bumps `authEpoch` (every other phone and the website sign out; S-17 `other_phone`).
 
 ### H-34 · `POST /api/auth/nonce` — NEW · none
-200 → `{ "nonce": "…", "expiresAt": "…" }` (text, at most 256 characters; single use, 2 min) for the installation signature (H-31).
-The use is marked in one step, after the signature held; where Redis is there and cannot take the mark, the signature is refused.
+200 → `{ "nonce": "base64", "expiresAt": "…" }` (single use, 2 min) for the installation signature.
 
 ### H-35 · `POST /api/auth/password/reset/request` — NEW · none
 Body `{ "email" }`. 202 always; same screens, limits and timer for an unknown email.
@@ -307,8 +231,7 @@ Body `{ "email", "code" }`. 200 → `{ "resetToken": … }` (`typ:'reset'`, P-24
 
 ### H-37 · `POST /api/auth/password/reset/confirm` — NEW · reset
 Body `{ "newPassword", "installation": Installation }`. 200 → `Session`. Bumps `authEpoch`, revokes every refresh
-family including the current one, cancels every open code, sends "the password was changed". An installation that does not
-verify is 400 `BAD_REQUEST` before anything changes, and the reset token can be used again (SEC-BP-10).
+family including the current one, cancels every open code, sends "the password was changed".
 
 ### H-38 · `POST /api/auth/password/change` — NEW · access (+ stepup `password` on a new phone)
 Body `{ "currentPassword", "newPassword" }`. 200 → `Session` for this phone; every other phone and the website
@@ -326,12 +249,8 @@ the **old** address with a single-use undo link valid 7 days (spec r20).
 Body `{ "undoToken" }`. 200 → `{ "restored": true }`. Restores the old email, bumps `authEpoch`, revokes every
 session, and sends a reset code to the restored address (OPEN-20). 410 `UNDO_EXPIRED`.
 
-### H-42 · `POST /api/auth/sessions/revoke-others` — NEW · access + this phone's signature
-Body `{ "reason": "user" | "not_me", "installation": Installation }`, of the phone the access token names, signed for
-`sign_out_others` and `user:<account id>` over a fresh nonce (H-31, BE-792): the answer holds a new refresh token, so an access
-token alone is refused. 400 `BAD_REQUEST` when the signature is missing or does not hold; 409 `CONFLICT` when the session is
-bound to no phone or its phone is not the active one (a new sign-in binds it). Nothing changes on a refusal. 200 → `Session` (re-issued for this phone with the new epoch; `eraseToken` is null,
-because the signature is for another purpose, and the one this phone holds stays the current one, SEC-BP-4). Every other
+### H-42 · `POST /api/auth/sessions/revoke-others` — NEW · access
+Body `{ "reason": "user" | "not_me" }`. 200 → `Session` (re-issued for this phone with the new epoch). Every other
 phone and the website sign out (S-17). `not_me` on an email account also starts a reset (code to the email,
 security F4).
 
@@ -342,10 +261,8 @@ only within 24 h of a new installation (spec r12); the first factor is checked b
 ### H-44 · `POST /api/auth/step-up/verify` — NEW · access
 Body `{ "action", "code" }`. 200 → `{ "stepUpToken": … }` (`typ:'stepup'`, one action, 5 min).
 
-### H-45 · `POST /api/auth/erase-token` — NEW · access + this phone's signature
-Body `{ "installation": Installation }`, of the phone the access token names, signed for `erase_token` and `user:<account id>`
-over a fresh nonce (H-31, SEC-BP-4). 400 `BAD_REQUEST` when it is missing or does not hold; the current erase token then stays.
-409 `CONFLICT`: the session is bound to no phone, or to one that was signed out. 200 → `{ "eraseToken": …, "expiresAt": "…" }`. Rotates `Device.eraseJti`. The phone keeps it in Keystore-backed
+### H-45 · `POST /api/auth/erase-token` — NEW · access
+200 → `{ "eraseToken": …, "expiresAt": "…" }`. Rotates `Device.eraseJti`. The phone keeps it in Keystore-backed
 storage with the outbox (ADR-0022); it survives a remote sign-out.
 
 ### H-46 · offer token — NEW · minted inside S-03, no route

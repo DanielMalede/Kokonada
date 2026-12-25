@@ -2,20 +2,10 @@
 // Reanimated does where a frame budget depends on it:
 //   - a shared value keeps its value across renders, and every assignment wakes the derived values that read it, equal value
 //     or not (Reanimated does not compare), so a new object each frame wakes them each frame;
-//   - a derived value runs once while its component renders, on the JS thread, then once more on the UI thread when it is mounted
-//     (useDerivedValueCommon.ts: initialUpdaterRun, then startMapper), and there again each time a shared value it read is assigned;
-//   - code on the UI thread sees the runtime kind Worklets sets there (global.__RUNTIME_KIND, 2; the JS thread is 1);
+//   - a derived value runs once when it is made and again each time a shared value it read is assigned;
 //   - a frame callback runs only while active, and its first frame after (re)activation has no previous time.
 // `__frame(dtMs)` plays one display frame.
 const React = require('react');
-
-const UI = 2;
-/** Runs `fn` as the UI thread would. */
-function onUI(fn) {
-  const kind = global.__RUNTIME_KIND;
-  global.__RUNTIME_KIND = UI;
-  try { return fn(); } finally { global.__RUNTIME_KIND = kind; }
-}
 
 let reading = null;
 const registry = new Map();
@@ -43,7 +33,7 @@ function useDerivedValue(fn) {
   const ref = React.useRef(null);
   if (ref.current === null) {
     const derived = makeShared(undefined);
-    const self = { derived, fn, watching: new Set(), wake: () => onUI(run) };
+    const self = { derived, fn, watching: new Set(), wake: () => run() };
     const run = () => {
       const seen = new Set();
       const outer = reading;
@@ -59,7 +49,6 @@ function useDerivedValue(fn) {
     run();
   }
   ref.current.fn = fn;
-  React.useEffect(() => { ref.current.wake(); }, []);
   return ref.current.derived;
 }
 
@@ -103,7 +92,7 @@ module.exports = {
       if (!entry.active) continue;
       const timeSincePreviousFrame = entry.fresh ? null : dtMs;
       entry.fresh = false;
-      onUI(() => entry.fn({ timestamp: 0, timeSincePreviousFrame, timeSinceFirstFrame: 0 }));
+      entry.fn({ timestamp: 0, timeSincePreviousFrame, timeSinceFirstFrame: 0 });
     }
   },
   __reset() { registry.clear(); },

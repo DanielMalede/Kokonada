@@ -75,7 +75,7 @@ export function createIgnition(d: IgnitionDeps): PebbleIgnition {
     healthKey = key;
     if (first && key !== null && isRestored()) { d.health.start(true); return; }
     // One account's feed and credential never carry another's readings: both go before the new one's gate is read.
-    void d.health.stop().catch(() => undefined).then(() => { if (key !== null && healthKey === key) d.health.start(false); });
+    void Promise.resolve().then(() => { if (key !== null && healthKey === key) d.health.start(false); });
   };
 
   const readSession = async () => {
@@ -106,7 +106,7 @@ export function createIgnition(d: IgnitionDeps): PebbleIgnition {
       started = true;
       d.source.subscribe(followHealth);
       d.onActive(() => { void identify(); });
-      deadline = setTimeout(open, DEADLINE_MS);
+
       void readSession().catch(() => undefined).then(open);
     },
   };

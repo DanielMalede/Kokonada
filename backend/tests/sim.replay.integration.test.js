@@ -97,7 +97,7 @@ const {
 const BiometricLog   = require('../app/models/BiometricLog');
 const MedicalProfile = require('../app/models/MedicalProfile');
 const ConsentRecord  = require('../app/models/ConsentRecord');
-const { _debounceMap, _settleLiveWrites } = require('../app/sockets/biometricHandler');
+const { _debounceMap } = require('../app/sockets/biometricHandler');
 const { isPhysiologicalHR } = require('../app/services/wearable/hrRange');
 const { CURRENT_CONSENT_VERSION, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
 const { MAX_AGE_MS, FUTURE_TOLERANCE_MS } = require('../app/agents/runtime/ingestion/anomalyFilter');
@@ -153,9 +153,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  // A reading's live write (exists → insert → consent re-check) is fire-and-forget: a write still in flight when the
-  // connection closes finds it gone, buffers for 10 s and logs "live persistence failed" after the suite ended (r13 to r20).
-  await _settleLiveWrites();
   await mongoose.disconnect();
   await mem.stop();
 });
@@ -173,9 +170,8 @@ beforeEach(async () => {
   pinWallClock(FIXTURE_WALL_CLOCK);
 });
 
-afterEach(async () => {
+afterEach(() => {
   jest.useRealTimers();
-  await _settleLiveWrites(); // the test's own readings' writes finish before the next test (or the disconnect) can cut them
   // Belt and braces on top of every test's own closeReplaySocket: no armed debounce timer
   // may outlive a test (W4-D06 — a leaked 60 s timer fires inside a LATER suite).
   const { _resetDebounceState } = require('../app/sockets/biometricHandler');

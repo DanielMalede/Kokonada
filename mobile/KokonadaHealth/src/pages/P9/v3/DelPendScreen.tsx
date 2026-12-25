@@ -12,10 +12,6 @@ import { PebbleSpace } from '../../../app/ui/Pebble';
 import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
 import { Card, GlassCta, LinkButton, PageScroll, Para } from './kit';
-import { useOnce } from './useOnce';
-
-/** The page is one centred column (prototype L627: `.ab.c`); only the warning tile reads from the start (`text-align:start`). */
-const CENTRED = { textAlign: 'center' } as const;
 
 export function DelPendScreen() {
   const tr = useT();
@@ -23,10 +19,7 @@ export function DelPendScreen() {
   const { del, unsent, lang } = useApp(useShallow((s) => ({ del: s.deletion, unsent: s.pendingMoments.length, lang: s.lang })));
   const since = del.since ? new Date(del.since).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-GB') : '';
   const queued = del.phase === 'queued';
-  const lostLine = unsent === 0 ? '' : unsent === 1 ? tr('delpend.moments1') : tr('delpend.momentsN', { n: unsent });
   const unknown = del.check === 'unknown';
-  // "Delete now" and "cancel" share one guard (UI-985): a second press, or the other one, while a request is out does nothing.
-  const once = useOnce();
   const check = del.receipt ? (
     queued
       ? <GlassCta label={tr('delpend.check')} disabled={del.check === 'checking'} onPress={() => { void a.checkDeletion(); }} />
@@ -35,25 +28,21 @@ export function DelPendScreen() {
   return (
     <PageScroll testID="delpend" top={0} footer={(
       <View style={{ gap: space.s12 - space.s2 }}>
-        {queued ? <PrimaryButton label={tr('delpend.now')} busy={once.busy} onPress={() => { void once.run(() => a.retryDeletion().catch(() => 'failed' as const)); }} /> : null}
+        {queued ? <PrimaryButton label={tr('delpend.now')} onPress={() => { void a.retryDeletion(); }} /> : null}
         {check}
         <GlassCta label={tr('delpend.support')} onPress={() => a.openSheet({ kind: 'support' })} />
-        {queued ? <LinkButton centered label={tr('delpend.cancel')} onPress={() => { void once.run(() => a.cancelDeletion().catch(() => 'unavailable' as const)); }} /> : null}
+        {queued ? <LinkButton label={tr('delpend.cancel')} onPress={() => { void a.cancelDeletion(); }} /> : null}
       </View>
     )}>
       <PebbleSpace />
       <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr(del.phase === 'busy' ? 'delpend.busy' : 'delpend.title')}</PGText>
-      <Para size={16} line={1.55} style={CENTRED}>{tr(queued ? 'delpend.waiting' : 'delpend.step1')}</Para>
-      {unknown ? <Para size={16} line={1.55} live testID="delpend-unknown" style={CENTRED}>{tr('delpend.unknown')}</Para> : null}
-      {del.check === 'checking' ? <Para size={16} line={1.55} live style={CENTRED}>{tr('delpend.checking')}</Para> : null}
-      {queued && del.tries > 0 ? <Para size={16} line={1.55} style={CENTRED}>{tr('delpend.tries', { n: del.tries, since })}</Para> : null}
-      <Para size={16} line={1.55} style={CENTRED}>{tr('delpend.locked')}</Para>
-      {/* One tile (prototype L629): the moments that never went up come first, then the warning about uninstalling; shown while the request is only queued. */}
-      {queued ? (
-        <Card testID="delpend-uninstall">
-          <Para>{lostLine ? `${lostLine} ${tr('delpend.uninstall')}` : tr('delpend.uninstall')}</Para>
-        </Card>
-      ) : null}
+      <Para size={16} line={1.55} style={{ textAlign: 'center' }}>{tr(queued ? 'delpend.waiting' : 'delpend.step1')}</Para>
+      {unknown ? <Para size={16} line={1.55} live testID="delpend-unknown">{tr('delpend.unknown')}</Para> : null}
+      {del.check === 'checking' ? <Para size={16} line={1.55} live>{tr('delpend.checking')}</Para> : null}
+      {queued && del.tries > 0 ? <Para size={16} line={1.55}>{tr('delpend.tries', { n: del.tries, since })}</Para> : null}
+      <Para size={16} line={1.55}>{tr('delpend.locked')}</Para>
+      {queued ? <Card testID="delpend-uninstall"><Para>{tr('delpend.uninstall')}</Para></Card> : null}
+      {unsent > 0 ? <Para>{unsent === 1 ? tr('delpend.moments1') : tr('delpend.momentsN', { n: unsent })}</Para> : null}
     </PageScroll>
   );
 }

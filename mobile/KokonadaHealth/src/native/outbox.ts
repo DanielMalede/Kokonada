@@ -21,8 +21,7 @@ import type { Subscription } from './subscription';
 export type OutboxItem =
   | { kind: 'consent_withdraw'; id: string; accountId: string; grantId: string; clientAt: IsoTime; deviceId: string }
   | { kind: 'moment_delete'; id: string; accountId: string; momentId: string; forget: boolean; clientAt: IsoTime; deviceId: string }
-  /** `tried`: a request of it may have gone out already, so if it has to be added anew it cannot be cancelled (MB-716). */
-  | { kind: 'account_delete'; id: string; accountId: string; clientAt: IsoTime; deviceId: string; tried?: boolean };
+  | { kind: 'account_delete'; id: string; accountId: string; clientAt: IsoTime; deviceId: string };
 
 export type OutboxState = 'queued' | 'sending' | 'needs_sign_in';
 export type EnqueueResult = { queued: true } | { queued: false; reason: 'not_allowed' };
@@ -44,8 +43,6 @@ type Native = {
   list(accountId: string | null): Promise<Array<OutboxItem & { state: OutboxState }>>;
   setSignedIn(accountId: string | null): Promise<void>;
   forgetAccount(accountId: string): Promise<boolean>;
-  cancel(accountId: string, id: string): Promise<boolean>;
-  deletionConfirmed(accountId: string, id: string): Promise<boolean>;
   takeUnreadable(): Promise<string[]>;
 };
 
@@ -105,18 +102,6 @@ export async function forgetAccount(accountId: string): Promise<boolean> {
   const m = mod();
   if (!m) return false;
   return (await call(() => m.forgetAccount(accountId), false)) === true;
-}
-
-/** MB-716: takes a queued account deletion back. True only when it still waited and never left the phone; anything else is false. */
-export async function cancel(accountId: string, id: string): Promise<boolean> {
-  const m = mod();
-  return m ? (await call(() => m.cancel(accountId, id), false)) === true : false;
-}
-
-/** MB-744: whether the server confirmed this queued deletion, also while the app was closed. Kept until forgetAccount. */
-export async function deletionConfirmed(accountId: string, id: string): Promise<boolean> {
-  const m = mod();
-  return m ? (await call(() => m.deletionConfirmed(accountId, id), false)) === true : false;
 }
 
 /**

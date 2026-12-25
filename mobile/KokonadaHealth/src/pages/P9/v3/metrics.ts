@@ -21,28 +21,3 @@ export const DOT_RADIUS = DOT_SIZE / 2;
 export const CHIP_CAPTION_SIZE = 12;
 /** A switch that reads off because the phone's permission was taken away: opacity .4 (prototype `.sw[aria-disabled=true]`, L163). */
 export const SWITCH_DIM = 0.4;
-/** The plain message screens (prototype `PLAIN`, L885): their text scrolls above the buttons and its last 24dp fade, with no fade at the top. */
-export const PLAIN_END_FADE = 24;
-/** The masks of `.scr.scroll` (prototype L103): under the top edge the content is clear to 34 and whole again from 84, so the fade is 50 long. */
-export const SCROLL_TOP_CLEAR = 34;
-export const SCROLL_TOP_FADE = 50;
-/** The plain message screens and the app lock (prototype L885, L1041): their block and their pinned button stand 30 from the sides and 48 from the bottom. */
-export const PLAIN_SIDE = 30;
-export const PLAIN_BOTTOM = 48;
-/** A button inside a card (prototype `style="height:48px;font-size:14px"`, L604, L608, L1028): 48 high, its words at 14. */
-export const SMALL_CTA_TEXT = 14;
-/** The value column of the vault's "what is kept" card: every value starts at one edge (prototype L611, `grid-template-columns:1fr auto`). */
-export const KEPT_VALUE_WIDTH = '48%';
-/** The reminder's clock times, as the native plan has them (android ReminderPlan.hourOf: morning 9, midday 13, evening 20). */
-export const REMINDER_CLOCK = { morning: '09:00', midday: '13:00', evening: '20:00' } as const;
-/** The pebble is coloured once its mood mix is half or more (prototype L700: `cur.mk<0.5` keeps the screen's own text colour). */
-export const COLOURED_FROM = 0.5;
-/** The notification card of the reminder preview (prototype `.ntf` L162 and `.kico` L164): 14 over the sides, a 14 icon with a 1.5 ring, a 12 caption. */
-export const NTF_PAD_Y = 14;
-export const NTF_CAPTION_SIZE = 12;
-export const ICON_SIZE = 14;
-export const ICON_RING = 1.5;
-/** A row of a list that is still loading (the learned rows: a title and a line under it). */
-export const SKELETON_ROW = 64;
-export const SKELETON_ROWS = 3;
-export const ICON_RADIUS = ICON_SIZE / 2;

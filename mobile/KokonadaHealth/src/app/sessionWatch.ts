@@ -7,9 +7,8 @@
 // refresh, a revoke) the identity goes with it. Nothing here reads or writes a token.
 import type { AuthSession } from '../auth/authSession';
 import type { CurrentUserStore } from '../auth/currentUser';
-import { legalVersionsOf, type LegalVersions } from '../state/v3/legalVersions';
 
-export type SignedIn = { key: string; accountId: string; email: string; name?: string; legal?: LegalVersions };
+export type SignedIn = { key: string; accountId: string; email: string; name?: string };
 type SessionSide = Pick<AuthSession, 'hasSession' | 'getSessionUid' | 'sessionEpoch' | 'subscribe'>;
 
 export function signedInOf(session: SessionSide, users: CurrentUserStore): SignedIn | null {
@@ -19,8 +18,7 @@ export function signedInOf(session: SessionSide, users: CurrentUserStore): Signe
   if (!user) return uid === null ? null : { key: `${session.sessionEpoch()}:${uid}`, accountId: uid, email: '' };
   // RA-1: a record that names another account than the identity is nobody's session.
   if (uid !== null && uid !== user.id) return null;
-  const legal = legalVersionsOf(user);
-  return { key: `${session.sessionEpoch()}:${user.id}`, accountId: user.id, email: user.email, ...(user.displayName ? { name: user.displayName } : {}), ...(legal ? { legal } : {}) };
+  return { key: `${session.sessionEpoch()}:${user.id}`, accountId: user.id, email: user.email, ...(user.displayName ? { name: user.displayName } : {}) };
 }
 
 export interface SignedInSource {

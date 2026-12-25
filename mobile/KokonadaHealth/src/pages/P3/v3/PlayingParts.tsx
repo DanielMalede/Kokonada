@@ -5,25 +5,19 @@
 // picture: never recoloured, cropped, animated or covered (the logo sits outside the picture's square).
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, View, useWindowDimensions } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ExpandGlyph, GlassButton, GlassPanel, Glyph, IconButton, Segmented, Txt, useUi } from '../../../app/ui/primitives';
-import { rgba, space, radius } from '../../../app/theme/pebble';
+import { ExpandGlyph, GlassButton, IconButton, Row, Segmented, Txt, useUi } from '../../../app/ui/primitives';
+import { moodColors, rgba, space, radius } from '../../../app/theme/pebble';
+import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
-import { useAppActive } from '../../../design/pg/ink/useAppActive';
-import { LINEAR } from '../../../design/pg/motion/motion';
-import { usePG } from '../../../design/pg/theme/PGProvider';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { AvatarButton } from './PageAvatar';
 import { isLinkable, SpotifyLogo } from './SpotifyMark';
-import { useSpotifyLabel } from './spotifyLabel';
 import { formatClock, progressOf } from './trackProgress';
 import { pm } from '../../pageMetrics';
-import { accentFill } from '../../accentFill';
-import type { CoverFit } from './playingLayout';
 
 /** The empty square where a cover has not come: a faint wash of the white of the design system (never Spotify's picture). */
 export const ART_PLACEHOLDER = rgbaString(PEBBLE.constant.white, 0.12);
@@ -64,18 +58,14 @@ export function TopBar({ showLeft }: { showLeft: boolean }) {
 export const COVER_LARGE_MIN_WIDTH = 600;
 export const coverRadius = (width: number): number => (width >= COVER_LARGE_MIN_WIDTH ? 8 : 4);
 
-export function ArtCard({ track, ended, fit }: { track: Track | undefined; ended: boolean; /** The card's size on a phone's edges (playingLayout): three buttons, large text. Without it the card is whole. */ fit?: CoverFit }) {
+export function ArtCard({ track, ended }: { track: Track | undefined; ended: boolean }) {
   const art = artOf(track);
   const { width } = useWindowDimensions();
   const tr = useT();
-  if (fit?.hidden) return null;
-  const scaled = fit && fit.scale !== 1;
   return (
     <View testID="art-card" style={{
-      alignSelf: scaled ? 'center' : 'stretch', marginHorizontal: pm.n18, borderRadius: pm.n26, backgroundColor: SPOTIFY_PLATE,
-      ...(scaled ? { width: fit.cardWidth, paddingTop: fit.padTop, paddingHorizontal: fit.padH, paddingBottom: fit.padBottom } : {
-        paddingTop: ended ? pm.n44 : space.s40, paddingHorizontal: ended ? pm.n95 : space.s40, paddingBottom: ended ? pm.n26 : space.s20,
-      }),
+      alignSelf: 'stretch', marginHorizontal: pm.n18, borderRadius: pm.n26, backgroundColor: SPOTIFY_PLATE,
+      paddingTop: ended ? pm.n44 : space.s40, paddingHorizontal: ended ? pm.n95 : space.s40, paddingBottom: ended ? pm.n26 : space.s20,
       shadowColor: CARD_SHADOW, shadowOpacity: 0.35, shadowOffset: { width: 0, height: 18 }, shadowRadius: 25, elevation: 12,
     }}>
       <View style={{ position: 'absolute', top: 12, right: 22 }}><SpotifyLogo on="dark" /></View>
@@ -89,7 +79,6 @@ export function ArtCard({ track, ended, fit }: { track: Track | undefined; ended
 export function TitleRow({ track, onOpenFull, loading = false }: { track: Track | undefined; onOpenFull: () => void; /** The song is loading: the artist line says so (prototype, L536). */ loading?: boolean }) {
   const a = useActions();
   const tr = useT();
-  const openLabel = useSpotifyLabel('open');
   if (!track) return null;
   return (
     <View testID="title-row" style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: pm.n10 }}>
@@ -99,49 +88,30 @@ export function TitleRow({ track, onOpenFull, loading = false }: { track: Track 
         </Pressable>
         <Txt v="body" tone={2}>{track.artist ?? ''}{loading ? ` · ${tr('play.buffer')}` : ''}</Txt>
       </View>
-      {isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" caps label={openLabel} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null}
+      {isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null}
     </View>
   );
 }
 
-/** The clock is read once a second; between two readings the bar glides on the UI thread. */
-const CLOCK_MS = 1000;
-
-/** The progress bar (5dp, the hairline's track, the colours the screen wears now, L700) and the clock under it, both read left to right. It
- *  runs on Spotify's own position and length (`playClock`); with neither there is no clock, and the bar stands empty. The bar follows the song
- *  every frame (L882): each second it is set to the song's place and sent, at an even pace, to where the song will be a second later. With
- *  reduced motion it steps once a second; paused, or with the app away, it stands. */
+/** The progress bar (5dp, the hairline's track, the mood's accent) and the clock under it, both read left to right. It runs on Spotify's
+ *  own position and length (`playClock`); with neither there is no clock, and the bar stands empty. */
 export function ProgressBar({ dim = false }: { dim?: boolean }) {
-  const { c } = useUi();
-  const { palette, reducedMotion } = usePG();
-  const active = useAppActive();
-  const { playing, clock } = useApp(useShallow((s) => ({ playing: s.player.playing, clock: s.playClock })));
+  const { c, theme } = useUi();
+  const { playing, clock, taps } = useApp(useShallow((s) => ({ playing: s.player.playing, clock: s.playClock, taps: s.taps })));
   const [now, setNow] = useState(() => Date.now());
-  const p = progressOf(clock, playing, now);
-  const fraction = useSharedValue(p?.fraction ?? 0);
   useEffect(() => {
-    const placeAt = (ms: number) => progressOf(clock, playing, ms)?.fraction ?? 0;
-    const read = () => {
-      const at = Date.now();
-      setNow(at);
-      fraction.value = placeAt(at);
-      if (!playing || !active || reducedMotion) return;
-      const [x1, y1, x2, y2] = LINEAR;
-      fraction.value = withTiming(placeAt(at + CLOCK_MS), { duration: CLOCK_MS, easing: Easing.bezier(x1, y1, x2, y2) });
-    };
-    read();
-    if (!playing || !active) return undefined;
-    const id = setInterval(read, CLOCK_MS);
+    setNow(Date.now());
+    if (!playing) return undefined;
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the shared value is one object for the bar's life
-  }, [playing, clock, active, reducedMotion]);
-  // A tenth of a percent is about one pixel of the bar: Reanimated passes over an equal style, so the screen is laid out again only when a pixel changes.
-  const filled = useAnimatedStyle(() => ({ width: `${(fraction.value * 100).toFixed(1)}%` as `${number}%` }));
+  }, [playing, clock]);
+  const p = progressOf(clock, playing, now);
+  const accent = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'].a;
   return (
     <View testID="progress-wrap" style={dim ? { opacity: 0.5 } : undefined}>
       <View testID="progress" accessibilityRole="progressbar" accessibilityValue={p ? { min: 0, max: Math.floor(p.durationMs / 1000), now: Math.floor(p.elapsedMs / 1000) } : undefined}
         style={{ direction: 'ltr', height: 5, borderRadius: radius.pill, backgroundColor: rgba(c.hairline), overflow: 'hidden', marginTop: space.s4 }}>
-        <Animated.View testID="progress-fill" style={[{ height: 5, borderRadius: radius.pill, ...accentFill(palette) }, filled]} />
+        <View testID="progress-fill" style={{ width: `${((p?.fraction ?? 0) * 100).toFixed(1)}%` as `${number}%`, height: 5, borderRadius: radius.pill, backgroundColor: accent }} />
       </View>
       <View style={{ direction: 'ltr', flexDirection: 'row', justifyContent: 'space-between', marginTop: pm.n6, minHeight: 18 }}>
         {p ? <Txt v="caption" tone={2} testID="clock-elapsed">{formatClock(p.elapsedMs)}</Txt> : null}
@@ -179,22 +149,9 @@ export function SteerPill({ waiting }: { waiting: -1 | 1 | null }) {
   );
 }
 
-/** "למה המוזיקה הזו" / "מה היה בסט" (L540): a glass row of its own, one line: the reading of the set at the start in the second ink at 14, and the door to the
- *  receipt at the end in 500 at 14 with its arrow. 18 dp corners, 8 / 16 of padding, 48 high at least. A long sentence wraps inside the row; nothing is cut. */
+/** "למה המוזיקה הזו" / "מה היה בסט": a glass row of its own with the one-line reading of the set and the door to the receipt. */
 export function WhyRow({ sentence, label, onPress }: { sentence: string; label: string; onPress: () => void }) {
-  const { c } = useUi();
-  return (
-    <GlassPanel usage="tiles" radius={pm.n18}>
-      <Pressable48 testID="why-row" accessibilityLabel={label} onPress={onPress} style={{ alignSelf: 'stretch' }}
-        visualStyle={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s8, paddingHorizontal: space.s16, paddingVertical: space.s8, minHeight: 48 }}>
-        <PGText step="label" tone={2} testID="why-sentence" style={{ flex: 1, textAlign: 'left' }}>{sentence}</PGText>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
-          <PGText step="label" weight={500} testID="why-label">{label}</PGText>
-          <View testID="why-row.chevron"><Glyph name="chevron" sizeDp={14} color={rgba(c.text1)} /></View>
-        </View>
-      </Pressable48>
-    </GlassPanel>
-  );
+  return <Row card testID="why-row" title={label} sub={sentence} accessibilityLabel={label} onPress={onPress} />;
 }
 
 /** "הבא בתור ⌃": a quiet bar the width of the screen (390 x 48 in the prototype, L537), its words centred, 48dp high; its arrow turns over while the queue is open. */

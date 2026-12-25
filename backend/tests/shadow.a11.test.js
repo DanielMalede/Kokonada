@@ -62,10 +62,10 @@ describe('A11 shadow — sessions DTO is a hard whitelist (no leak, fixed shape)
   });
 });
 
-// H-26 (DEC-207, R-07, R-16) replaced the owner-vitals whitelist: the pulse DTO is now { body, restingHr, baseline }
-// and nothing else (`baseline`, the person's own usual pulse and one closed word, is H-26's later decision). The attack below is the same — hostile inputs must not widen the shape or echo a magnitude —
-// against the new blocks (this describe used to pin stateVector, vitals, sleep, affect and morning).
-describe('A11 shadow — pulse DTO is a hard whitelist (H-26: body word, resting tile and own baseline only)', () => {
+// H-26 (DEC-207, R-07, R-16) replaced the owner-vitals whitelist: the pulse DTO is now { body, restingHr } and
+// nothing else. The attack below is the same — hostile inputs must not widen the shape or echo a magnitude —
+// against the new two blocks (this describe used to pin stateVector, vitals, sleep, affect and morning).
+describe('A11 shadow — pulse DTO is a hard whitelist (H-26: body word and resting tile only)', () => {
   const FIXED = '2026-08-21T00:00:00.000Z';
   const hostileBody = () => ({
     v: 3, bodyState: 'brisk', estimate: false, source: 'ble_strap', sampleAt: FIXED,
@@ -73,13 +73,9 @@ describe('A11 shadow — pulse DTO is a hard whitelist (H-26: body word, resting
   });
   const hostileResting = () => ({ bpm: 52, source: 'garmin_connect', at: FIXED, hrv: 41, sleepStages: { deep: SECRET }, userId: SECRET });
 
-  // The baseline block rides in on the body reader's answer (offerEngine bodyNow) and leaves as its own block.
-  const hostileBaseline = () => ({ bpm: 66, days: 9, compare: 'above', liveBpm: 137, restingBpm: 58, hrv: 41, stateId: SECRET, userId: SECRET });
-
-  it('never widens beyond the three blocks, and each block beyond its own keys', () => {
-    const dto = toPulseStateDTO({ secret: SECRET, stateVector: { status: encrypt('Recovering') } }, { body: { ...hostileBody(), baseline: hostileBaseline() }, restingHr: hostileResting() });
-    expect(Object.keys(dto).sort()).toEqual(['baseline', 'body', 'restingHr']);
-    expect(dto.baseline).toEqual({ bpm: 66, days: 9, compare: 'above' });
+  it('never widens beyond the two blocks, and each block beyond its own keys', () => {
+    const dto = toPulseStateDTO({ secret: SECRET, stateVector: { status: encrypt('Recovering') } }, { body: hostileBody(), restingHr: hostileResting() });
+    expect(Object.keys(dto).sort()).toEqual(['body', 'restingHr']);
     expect(Object.keys(dto.body).sort()).toEqual(['bodyState', 'estimate', 'sampleAt', 'source']);
     expect(Object.keys(dto.restingHr).sort()).toEqual(['at', 'bpm', 'source']);
     const blob = JSON.stringify(dto);
@@ -95,17 +91,7 @@ describe('A11 shadow — pulse DTO is a hard whitelist (H-26: body word, resting
   });
 
   it('nothing at all is a full null-safe shape, never a crash', () => {
-    expect(toPulseStateDTO(null)).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null, baseline: null });
-  });
-
-  it('a baseline outside its closed words says none, and a malformed one is no block', () => {
-    const baselineOf = (baseline) => toPulseStateDTO(null, { body: { ...hostileBody(), baseline } }).baseline;
-    for (const compare of [SECRET, 'stressed', 5, { word: 'above' }, undefined]) {
-      expect(baselineOf({ bpm: 66, days: 9, compare })).toEqual({ bpm: 66, days: 9, compare: null });
-    }
-    for (const bad of [SECRET, [], {}, { days: 9 }, { bpm: '66', days: 9 }, { bpm: NaN, days: 9 }, { bpm: 66 }, { bpm: 66, days: 1.5 }, { bpm: 66, days: SECRET }]) {
-      expect(baselineOf(bad)).toBeNull();
-    }
+    expect(toPulseStateDTO(null)).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null });
   });
 
   it('a forged word or source degrades to null, never throws', () => {

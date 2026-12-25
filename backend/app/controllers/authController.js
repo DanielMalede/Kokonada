@@ -111,7 +111,7 @@ async function handleSso(provider, profile, { installation } = {}, res) {
   );
 
   // H-51: the installation (when sent) makes this phone the account's one active phone.
-  const bound = await emailAccounts.bindInstallation(user, installation, `${provider}:${profile.ssoId}`);
+  const bound = await emailAccounts.bindInstallation(user, installation);
   if (!bound) return res.status(400).json({ code: 'BAD_REQUEST' });
 
   // R-30: every caller gets the short-lived typed access token and a rotating refresh family; the legacy 7-day
@@ -274,24 +274,19 @@ exports.exportMail = (req, res, next) => {
 
 const bad = (res, status, code, extra = {}) => res.status(status).json({ code, ...extra });
 
-// H-42 POST /api/auth/sessions/revoke-others (access + this phone's signature, BE-792). Every other phone and the website
-// sign out (S-17); this phone gets a fresh session at the new epoch, which outlives the access token it asked with, so the
-// token alone is refused (400) before anything changes. A session of no phone, or of one that is not the active one, is 409.
-// 'not_me' on an email account also starts a reset (security F4).
+// H-42 POST /api/auth/sessions/revoke-others (access). Every other phone and the website sign out (S-17); this
+// phone gets a fresh session at the new epoch. 'not_me' on an email account also starts a reset (security F4).
 exports.revokeOthers = async (req, res, next) => {
   try {
     const reason = req.body?.reason;
     if (reason !== 'user' && reason !== 'not_me') return bad(res, 400, 'BAD_REQUEST');
     const userId = req.user._id;
-    const did = stepUp.didOf(req);
-    if (!did) return bad(res, 409, 'CONFLICT');
-    if (!(await devices.sessionPhoneSigned(req.user, did, req.body.installation, 'sign_out_others'))) return bad(res, 400, 'BAD_REQUEST');
-    if (!(await devices.isActive(userId, did))) return bad(res, 409, 'CONFLICT');
+    const did = req.auth.claims?.did ?? null;
     const ep = await bumpEpoch(userId, 'signed_out_everywhere', { keepDid: did, keepJti: req.auth.jti });
     if (ep === null) return bad(res, 401, 'UNAUTHENTICATED');
     await devices.revokeOthers(userId, did);
     if (reason === 'not_me') await accountChanges.startNotMeReset(req.user);
-    return res.status(200).json(await sessions.issueFor(req.user, { did, ep, erase: false }));
+    return res.status(200).json(await sessions.issueFor(req.user, { did, ep }));
   } catch (err) { next(err); }
 };
 
@@ -314,14 +309,10 @@ exports.stepUpVerify = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-// H-45 POST /api/auth/erase-token (access + this phone's signature, SEC-BP-4): a fresh erase token for this phone; the
-// previous one stops working. A session bound to no phone has none to ask for (409).
+// H-45 POST /api/auth/erase-token (access): a fresh erase token for this phone; the previous one stops working.
 exports.eraseToken = async (req, res, next) => {
   try {
-    const did = stepUp.didOf(req);
-    if (!did) return bad(res, 409, 'CONFLICT');
-    const { minted, refused } = await devices.renewEraseToken(req.user, did, req.body?.installation);
-    if (refused) return bad(res, 400, 'BAD_REQUEST');
+    const minted = await devices.mintEraseToken(req.user._id, stepUp.didOf(req));
     if (!minted) return bad(res, 409, 'CONFLICT');
     return res.status(200).json(minted);
   } catch (err) { next(err); }

@@ -48,7 +48,6 @@ describe('playing — up next', () => {
     await press(r.root, he('play.upNext'));
     expect(byTestId(r.root, 'upnext-row')).toHaveLength(20);
     expect(byTestId(r.root, 'upnext-open-spotify')).toHaveLength(1);
-    h.device.sp.installed = false;
     await act(() => byTestId(r.root, 'upnext-open-spotify')[0].props.onPress());
     expect(h.device.sp.opened).toEqual(['app']);
   });

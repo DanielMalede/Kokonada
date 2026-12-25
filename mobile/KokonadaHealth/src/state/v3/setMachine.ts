@@ -15,8 +15,6 @@ export type TrailKind =
   | 'steer' | 'offer_accepted' | 'offer_declined' | 'offer_unanswered'
   | 'start_offer_accepted' | 'start_offer_declined' | 'offer_cap';
 export type TrailRow = { kind: TrailKind; src: 'user' | 'hr'; d: -1 | 1 | null; atTrack: number };
-/** An accepted offer and what it drew, so a later "not applied" (S-13) can take exactly that back (BE-805). */
-export type AcceptedOffer = { offerId: string; row: TrailRow; shift: Shift | null };
 export type PendingOffer = { offerId: string; kind: OfferKind; dir: OfferDir; isLast: boolean; shown: boolean };
 export type EndState = {
   fitAsk: boolean;
@@ -40,15 +38,12 @@ export type SetState = {
   setId: string | null;
   plan: Readonly<PlanSnapshot> | null;
   momentId: string | null;
-  /** When the set began (ISO), as the server was told; kept after the end. */
-  startedAt: string | null;
   trackIndex: number;
   steer: { waiting: -1 | 1 | null; now: -1 | 0 | 1 };
   shifts: Shift[];
   trail: TrailRow[];
   offer: PendingOffer | null;
   offersShown: number;
-  accepted: AcceptedOffer[];
   blockedDirs: OfferDir[];
   end: EndState | null;
   endedBy: SetEndReasonServer | null;
@@ -59,23 +54,20 @@ export type SetEvent =
   | { type: 'build_progress'; reqId: number; code: string }
   | { type: 'build_failed'; reqId: number; failure: BuildFailure }
   | { type: 'ready'; reqId: number; setId: string; plan: PlanSnapshot }
-  | { type: 'playing_ack'; setId: string; momentId: string; startedAt?: string }
+  | { type: 'playing_ack'; setId: string; momentId: string }
   /** RA-1: the set was ready but the player could not start it (Spotify did not play). */
   | { type: 'play_failed'; setId: string; failure?: BuildFailure }
   | { type: 'boundary'; toIndex: number }
   | { type: 'steer_applied'; dir: -1 | 1; appliesFrom: AppliesFrom }
   | { type: 'offer_candidate'; offer: Omit<PendingOffer, 'shown'> }
   | { type: 'offer_shown'; offerId: string; isLast: boolean }
-  /** `applied: false` (S-11, S-13, H-21): accepted, and the set did not take the change. */
-  | { type: 'offer_answered'; offerId: string; accept: boolean; applied?: boolean }
+  | { type: 'offer_answered'; offerId: string; accept: boolean }
   | { type: 'offer_withdrawn'; offerId: string; reason: OfferWithdrawnReason }
   /** RA-19: the phone's own clearing of an offer the server refused (OFFER_EXPIRED); not one of S-12's reasons. */
   | { type: 'offer_cleared'; offerId: string }
   | { type: 'consent_withdrawn' }
   | { type: 'ended'; fitAsk: boolean }
   | { type: 'ended_by_server'; reason: SetEndReasonServer }
-  /** RA-A1: the end's own answer came late (its first send was lost): the question it carries is asked now. */
-  | { type: 'fit_due'; setId: string }
   | { type: 'fit_volunteer' }
   | { type: 'fit'; fit: Fit; volunteered: boolean }
   | { type: 'reason_toggle'; reason: Reason }
@@ -88,14 +80,12 @@ export type SetEvent =
 
 /** The per-set fields RESETSET zeroes (prototype L1362). */
 const perSet = () => ({
-  startedAt: null as string | null,
   trackIndex: 0,
   steer: { waiting: null, now: 0 } as SetState['steer'],
   shifts: [] as Shift[],
   trail: [] as TrailRow[],
   offer: null,
   offersShown: 0,
-  accepted: [] as AcceptedOffer[],
   blockedDirs: [] as OfferDir[],
   end: null,
   endedBy: null,
@@ -111,10 +101,6 @@ const blocksOf = (dir: OfferDir): OfferDir[] => (dir === 'slower_rise' ? ['slowe
 export function offerBlocked(s: SetState, dir: OfferDir): boolean {
   return s.blockedDirs.includes(dir);
 }
-
-/** Whether this offer, open or accepted, is the start's "rise more slowly" (it moves no line). */
-export const isStartOffer = (s: SetState, offerId: string): boolean =>
-  s.offer?.offerId === offerId ? s.offer.dir === 'slower_rise' : s.accepted.some((a) => a.offerId === offerId && a.shift === null);
 
 const capRow = (s: SetState, rows: TrailRow[]): TrailRow[] =>
   s.offersShown >= 2 && !rows.some((r) => r.kind === 'offer_cap')
@@ -138,7 +124,7 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
     case 'play_failed':
       return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'failed', failure: e.failure ?? 'no_provider' } : s;
     case 'playing_ack':
-      return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'playing', momentId: e.momentId, startedAt: e.startedAt ?? null } : s;
+      return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'playing', momentId: e.momentId } : s;
     case 'boundary': {
       if (s.phase !== 'playing') return s;
       let next: SetState = { ...s, trackIndex: e.toIndex, steer: { waiting: null, now: s.steer.waiting ?? 0 } };
@@ -179,25 +165,18 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
       if (s.offer.shown) return s;
       return { ...s, offer: { ...s.offer, shown: true, isLast: e.isLast }, offersShown: s.offersShown + 1 };
     case 'offer_answered': {
-      const notApplied = e.accept && e.applied === false;
-      if (!s.offer || s.offer.offerId !== e.offerId) {
-        const was = notApplied ? s.accepted.find((a) => a.offerId === e.offerId) : undefined;
-        if (!was) return s;
-        return { ...s, accepted: s.accepted.filter((a) => a !== was), trail: s.trail.filter((r) => r !== was.row), shifts: s.shifts.filter((x) => x !== was.shift) };
-      }
+      if (!s.offer || s.offer.offerId !== e.offerId) return s;
       const o = s.offer;
       const offersShown = o.shown ? s.offersShown : s.offersShown + 1; // an answer implies it was shown (S-11)
       const base = { ...s, offer: null, offersShown };
-      if (notApplied) return { ...base, trail: capRow(base, s.trail) };
       const start = o.dir === 'slower_rise';
       const kind: TrailKind = e.accept ? (start ? 'start_offer_accepted' : 'offer_accepted') : (start ? 'start_offer_declined' : 'offer_declined');
       const d: -1 | 1 | null = start ? null : o.dir === 'softer' ? -1 : 1;
-      const row: TrailRow = { kind, src: 'hr', d, atTrack: s.trackIndex };
-      const rows = s.trail.concat(row);
+      const rows = s.trail.concat({ kind, src: 'hr', d, atTrack: s.trackIndex });
       const trail = capRow(base, rows);
       if (e.accept) {
-        const shift: Shift | null = d === null ? null : { d, src: 'hr', atTrack: s.trackIndex };
-        return { ...base, shifts: shift ? s.shifts.concat(shift) : s.shifts, trail, accepted: s.accepted.concat({ offerId: o.offerId, row, shift }) };
+        const shifts = d === null ? s.shifts : s.shifts.concat({ d, src: 'hr', atTrack: s.trackIndex });
+        return { ...base, shifts, trail };
       }
       return { ...base, trail, blockedDirs: addBlock(s.blockedDirs, o.dir) };
     }
@@ -206,7 +185,7 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
       if (!s.offer || s.offer.offerId !== e.offerId) return s;
       return { ...s, offer: null };
     case 'consent_withdrawn':
-      return { ...s, offer: null, accepted: [], shifts: s.shifts.filter((x) => x.src === 'user'), trail: s.trail.filter((r) => r.src === 'user') };
+      return { ...s, offer: null, shifts: s.shifts.filter((x) => x.src === 'user'), trail: s.trail.filter((r) => r.src === 'user') };
     case 'ended': {
       if (s.phase !== 'playing' && s.phase !== 'ready') return s;
       const noLearn = !!s.plan?.noLearn;
@@ -221,8 +200,6 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
         ...s, phase: 'ended', offer: null, endedBy: e.reason,
         end: { fitAsk: false, noLearn: !!s.plan?.noLearn, fit: null, volunteered: false, reasons: [], reasonsDone: false, afterTaps: null, saved: null },
       };
-    case 'fit_due':
-      return s.phase === 'ended' && s.setId === e.setId && s.end && !s.end.noLearn && !s.end.fit && !s.endedBy ? { ...s, end: { ...s.end, fitAsk: true } } : s;
     case 'fit_volunteer':
       return s.end && !s.end.noLearn ? { ...s, end: { ...s.end, fitAsk: true, volunteered: true } } : s;
     case 'fit':

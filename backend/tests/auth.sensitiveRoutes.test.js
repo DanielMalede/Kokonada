@@ -19,7 +19,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const mockStore = new Map();
 const mockRedis = {
-  async set(k, v, ...opts) { if (opts.includes('NX') && mockStore.has(k)) return null; mockStore.set(k, v); return 'OK'; },
+  async set(k, v) { mockStore.set(k, v); return 'OK'; },
   async get(k) { return mockStore.has(k) ? mockStore.get(k) : null; },
   async publish() { return 0; },
 };
@@ -37,7 +37,6 @@ const AuthCode = require('../app/models/AuthCode');
 const DeletionReceipt = require('../app/models/DeletionReceipt');
 const mail = require('../app/services/mail');
 const devices = require('../app/services/auth/devices');
-const { signedInstallation } = require('./helpers/installationProof');
 const { signTyped } = require('../app/services/auth/typedTokens');
 const P = require('../app/services/auth/params');
 const { createAuthRouter } = require('../app/routes/auth');
@@ -79,21 +78,14 @@ async function phone({ known }) {
   const inst = {
     installationId: crypto.randomUUID(),
     publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
-    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(`kokonada:installation:v2\nsign_in\ngoogle:${user.ssoId}\n${nonce}`), privateKey).toString('base64'),
+    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(nonce), privateKey).toString('base64'),
   };
   const fresh = await User.findById(user._id);
-  const { did, ep } = await devices.activate(fresh, await devices.verifyInstallation(fresh, inst, { purpose: 'sign_in', account: `google:${user.ssoId}` }));
+  const { did, ep } = await devices.activate(fresh, await devices.verifyInstallation(fresh, inst));
   await Device.updateOne({ userId: user._id, installationId: did }, { $set: { knownAt: known ? new Date(Date.now() - 1000) : new Date(Date.now() + 86400000) } });
   const sessions = require('../app/services/auth/sessions');
   const s = await sessions.issueFor(await User.findById(user._id), { did, ep });
-  return { did, privateKey, token: s.token, eraseToken: s.eraseToken };
-}
-
-// H-42 as the phone asks it: its own signature for this purpose and account (BE-792).
-async function signOutOthers(p) {
-  const { nonce } = await devices.issueNonce();
-  const installation = signedInstallation({ installationId: p.did, privateKey: p.privateKey }, { nonce, purpose: 'sign_out_others', account: `user:${user._id}`, withKey: false });
-  return request(app).post('/api/auth/sessions/revoke-others').set(bearer(p.token)).send({ reason: 'user', installation });
+  return { did, token: s.token, eraseToken: s.eraseToken };
 }
 
 async function stepUpToken(token, action) {
@@ -165,9 +157,7 @@ describe('H-47 · DELETE /api/auth/account', () => {
 
   it('a stale erase token (rotated by H-45) is refused outright', async () => {
     const p = await phone({ known: true });
-    const { nonce } = await devices.issueNonce();
-    const installation = signedInstallation({ installationId: p.did, privateKey: p.privateKey }, { nonce, purpose: 'erase_token', account: `user:${user._id}`, withKey: false });
-    const rotated = await request(app).post('/api/auth/erase-token').set(bearer(p.token)).send({ installation });
+    const rotated = await request(app).post('/api/auth/erase-token').set(bearer(p.token)).send({});
     expect(rotated.status).toBe(200);
     expect(jwt.decode(rotated.body.eraseToken)).toMatchObject({ typ: 'erase', did: p.did });
     expect(Date.parse(rotated.body.expiresAt) - Date.now()).toBeGreaterThan((P.ERASE_TOKEN_TTL_DAYS - 1) * 86400000);
@@ -300,7 +290,7 @@ describe('SEC-382-10 · a revoked device\'s erase token is refused', () => {
     const old = await phone({ known: true });
     expect((await request(h25).post('/api/consent/withdraw').set(bearer(old.eraseToken)).send({})).status).toBe(202);
     const here = await phone({ known: true });
-    const res = await signOutOthers(here);
+    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'user' });
     expect(res.status).toBe(200);
     expect((await Device.findOne({ userId: user._id, installationId: old.did }).lean()).revokedAt).toBeTruthy();
     const after = await request(h25).post('/api/consent/withdraw').set(bearer(old.eraseToken)).send({});
@@ -311,7 +301,7 @@ describe('SEC-382-10 · a revoked device\'s erase token is refused', () => {
   it('and H-47 with that token answers 401, erasing nothing', async () => {
     const old = await phone({ known: true });
     const here = await phone({ known: true });
-    await signOutOthers(here);
+    await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'user' });
     const res = await request(app).delete('/api/auth/account').set(bearer(old.eraseToken)).send({ clientAt: new Date().toISOString() });
     expect(res.status).toBe(401);
     expect(mockErase).not.toHaveBeenCalled();
@@ -335,10 +325,10 @@ describe('SEC-382-10 · a revoked device\'s erase token is refused', () => {
   it('the phone that stayed keeps its own erase token', async () => {
     await phone({ known: true });
     const here = await phone({ known: true });
-    const res = await signOutOthers(here);
-    // SEC-BP-4: this request is signed for another purpose, so it mints none; the one the phone holds is still the current one.
-    expect(res.body.eraseToken).toBeNull();
-    expect((await request(h25).post('/api/consent/withdraw').set(bearer(here.eraseToken)).send({})).status).toBe(202);
+    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'user' });
+    expect(res.body.eraseToken).toEqual(expect.any(String)); // RA-14: the answer carries the token itself, never the fallback
+    const eraseToken = res.body.eraseToken;
+    expect((await request(h25).post('/api/consent/withdraw').set(bearer(eraseToken)).send({})).status).toBe(202);
   });
 });
 
@@ -353,9 +343,9 @@ describe('S3 · re-activation rotates the erase token', () => {
 
   async function activateOnly(keys) {
     const { nonce } = await devices.issueNonce();
-    const inst = { installationId: keys.installationId, publicKey: keys.publicKey, model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(`kokonada:installation:v2\nsign_in\ngoogle:${user.ssoId}\n${nonce}`), keys.privateKey).toString('base64') };
+    const inst = { installationId: keys.installationId, publicKey: keys.publicKey, model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(nonce), keys.privateKey).toString('base64') };
     const fresh = await User.findById(user._id);
-    return devices.activate(fresh, await devices.verifyInstallation(fresh, inst, { purpose: 'sign_in', account: `google:${user.ssoId}` }));
+    return devices.activate(fresh, await devices.verifyInstallation(fresh, inst));
   }
   async function signIn(keys) {
     const { did, ep } = await activateOnly(keys);
@@ -367,7 +357,7 @@ describe('S3 · re-activation rotates the erase token', () => {
     const keys = { installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), privateKey };
     const first = await signIn(keys);
     const here = await phone({ known: true });
-    expect((await signOutOthers(here)).status).toBe(200);
+    expect((await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'user' })).status).toBe(200);
     // Activation alone, before any new session mints a token: the old one must already be dead.
     await activateOnly(keys);
     expect((await request(h25).post('/api/consent/withdraw').set(bearer(first.eraseToken)).send({})).status).toBe(401);

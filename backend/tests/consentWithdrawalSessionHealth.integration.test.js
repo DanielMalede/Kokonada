@@ -52,7 +52,6 @@ const {
 } = require('../app/services/privacy/sessionHealthErasure');
 const { signToken } = require('../app/utils/jwt');
 const { withdrawConsent, withdrawalLogId } = require('../app/services/privacy/consent');
-const { CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consentState');
 const consentController = require('../app/controllers/consentController');
 const consentRouter = require('../app/routes/consent');
 const sessionsRouter = require('../app/routes/sessions');
@@ -93,7 +92,7 @@ async function listener(tag, _id) {
 // A consent row at an exact time (the history the erasure reads), written straight to the collection.
 async function consentAt(user, status, at) {
   await ConsentRecord.collection.insertOne({
-    _id: new mongoose.Types.ObjectId(), userId: user._id, purpose: PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status,
+    _id: new mongoose.Types.ObjectId(), userId: user._id, purpose: PURPOSE, consentVersion: 1, status,
     ...(status === 'granted' ? { grantedAt: at } : { withdrawnAt: at }), createdAt: at, updatedAt: at,
   });
 }

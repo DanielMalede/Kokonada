@@ -9,19 +9,16 @@ import { Segmented } from '../../../design/pg/components/Selection';
 import { space } from '../../../app/theme/pebble';
 import type { StrKey } from '../../../i18n/v3/t';
 import { ToggleRow } from '../../../app/ui/primitives';
-import { DimToggleRow, Row } from './kit';
+import { Row } from './kit';
 import type { FieldPrefs, LockAfter, LockPrefs } from './stateBridge';
 
 const AFTER: { id: LockAfter; label: StrKey }[] = [{ id: 'now', label: 'lockrow.now' }, { id: '1', label: 'lockrow.1' }, { id: '5', label: 'lockrow.5' }];
 
-/**
- * The lock's switch. With no screen lock on the phone only the switch dims (prototype `SWR(S.appLock, S.noLock||S.lockGone)`, L1023); the words stay as bright
- * as any row's and the press still answers, with the toast that says what to do first (L1069).
- */
+/** The lock's switch (dimmed and explained when the phone has no screen lock). */
 export function AppLockToggle({ lock }: { lock: LockPrefs }) {
   const tr = useT();
   const sub: StrKey = lock.blocked === 'gone' ? 'lockrow.gone' : lock.blocked === 'noScreenLock' ? 'lockrow.noScreenLock' : lock.on ? 'lockrow.on' : 'lockrow.off';
-  return <DimToggleRow testID="lock-row" title={tr('lockrow.title')} sub={tr(sub)} value={lock.on} dim={!!lock.blocked} onChange={() => lock.toggle()} />;
+  return <ToggleRow testID="lock-row" title={tr('lockrow.title')} sub={tr(sub)} value={lock.on} disabled={!!lock.blocked} onChange={() => lock.toggle()} />;
 }
 
 /** "When to lock", shown while the lock is on: the three delays in one glass segmented control, and the note. A row of its own, so the group draws a hairline above it. */

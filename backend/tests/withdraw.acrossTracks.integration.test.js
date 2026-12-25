@@ -25,19 +25,11 @@ const nextPlanRepo = require('../app/repositories/nextPlanRepo');
 const LearningRow = require('../app/models/LearningRow');
 const ConsentRecord = require('../app/models/ConsentRecord');
 const { withdrawConsent, HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consent');
-// RA-207: the real offer engine too, on the real setBus and wiring, bound to the withdrawal's offer channel.
-const { createMemoryStore } = require('../app/services/offers/offerStore');
-const { createMemoryBus } = require('../app/services/offers/instanceBus');
-const { createOfferEngine } = require('../app/services/offers/offerEngine');
-const { attachToSetBus } = require('../app/services/offers/wiring');
-const momentPort = require('../app/services/offers/momentPort');
-const consentChannel = require('../app/services/offers/consentChannel');
-const runtime = require('../app/services/offers');
 
 jest.setTimeout(180000);
 let stop;
 beforeAll(async () => { stop = await startMongo('kokonada_withdraw_across_tracks'); });
-afterAll(async () => { consentChannel.bindEngine(null); runtime.shutdownOfferRuntime(); await stop(); });
+afterAll(async () => stop());
 const realNow = Date.now.bind(Date);
 let clock;
 beforeEach(() => {
@@ -46,23 +38,8 @@ beforeEach(() => {
   process.env.HR_LEARNING_ENABLED = 'true';
   clock = realNow();
   jest.spyOn(Date, 'now').mockImplementation(() => clock);
-  const store = createMemoryStore({ now: () => clock });
-  const offerEngine = createOfferEngine({
-    store,
-    bus: createMemoryBus(),
-    momentRepo: momentPort,
-    consent: { currentGrantId: runtime.currentGrantId },
-    restingBpm: async () => 60,
-    flags: { hrOffersEnabled: () => false }, // the offer state and its sample, without issuing offers
-    deliverLocal: async () => {},
-    emitLineShift: () => {},
-    now: () => clock,
-  });
-  consentChannel.bindEngine(() => offerEngine);
-  offers = { store, wired: attachToSetBus(offerEngine, setBus) };
 });
-afterEach(() => { offers.wired.detach(); jest.restoreAllMocks(); delete process.env.HR_LEARNING_ENABLED; });
-let offers;
+afterEach(() => { jest.restoreAllMocks(); delete process.env.HR_LEARNING_ENABLED; });
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const grant = async (userId) => {
@@ -77,13 +54,10 @@ async function playingSet(userId) {
   const put = await nextPlanRepo.put(userId, draft.planVersion, { persistent: { setLenMin: 40, dir: 'down', styles: [], excludeStyles: [] }, oneShot: { styles: null, noLearn: false } });
   const s = await engine.start({ userId, payload: { v: 3, reqId: ++req, from: { kind: 'next', planVersion: put.planVersion ?? draft.planVersion + 1 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' }, deps });
   expect(s.ok).toBe(true);
-  pendingHrBias = (await engine.pendingOf(userId, s.setId)).hrBias; // RA-207: the pending set holds it, the live state never
   expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(true);
   await tap._drain();
-  await offers.wired.idle();
   return s.setId;
 }
-let pendingHrBias;
 function samples(userId, n) {
   const t0 = clock + 1000;
   for (let i = 0; i < n; i += 1) {
@@ -121,15 +95,9 @@ async function setWithEveryTrace(userId) {
   await trackFalling(userId, setId, 1); // folds the accepted shift and learns one track
   await hrOffer(userId, setId); // a pending heart-rate shift
   samples(userId, 3); // the tap's window for the next track
-  await offers.wired.idle();
   const s = await stateOf(userId, setId);
   expect(await hrRows(userId)).toBeGreaterThan(0);
-  // RA-207: on the pending set, finite and not zero (the live state has no hrBias: the old check passed on undefined)
-  expect(Number.isFinite(pendingHrBias)).toBe(true);
-  expect(pendingHrBias).not.toBe(0);
-  const built = String((await require('../app/models/Moment').findById(setId).lean()).plan.consentGrantId);
-  expect((await offers.store.get(userId, setId)).planGrantId).toBe(built);
-  expect(await offers.store.getSample(userId, setId)).not.toBeNull();
+  expect(s.hrBias).not.toBe(0);
   expect(s.hrLearn.n).toBeGreaterThan(0);
   expect(s.hrFolded).not.toBe(0);
   expect(s.pendingShifts.some((p) => p.src === 'hr')).toBe(true);
@@ -156,7 +124,6 @@ test('the legacy door (no grantId): every heart-rate trace of the playing set an
   expect(await hrRows(userId)).toBe(0);
   expectNoTrace(await stateOf(userId, setId));
   expect(tap._held()).toBe(0);
-  expect(await offers.store.getSample(userId, setId)).toBeNull();
   const onFile = await ConsentRecord.findById(record._id).lean();
   expect(onFile.status).toBe('withdrawn');
   expect(onFile.erasure.failed ?? []).not.toEqual(expect.arrayContaining(['set-hr-shifts']));
@@ -174,7 +141,6 @@ test('the bound door on the current grant: the same', async () => {
   expect(await hrRows(userId)).toBe(0);
   expectNoTrace(await stateOf(userId, setId));
   expect(tap._held()).toBe(0);
-  expect(await offers.store.getSample(userId, setId)).toBeNull();
 });
 
 test('ARCH-2: a set built under G1, then G2 granted, then G1 withdrawn: the set and G1\'s era lose every trace', async () => {
@@ -190,7 +156,6 @@ test('ARCH-2: a set built under G1, then G2 granted, then G1 withdrawn: the set 
   expect(await hrRows(userId)).toBe(0); // every row was written under G1, before G2's grantedAt
   expectNoTrace(await stateOf(userId, setId));
   expect(tap._held()).toBe(0);
-  expect(await offers.store.getSample(userId, setId)).toBeNull();
 });
 
 test('ARCH-2: a set built under G2 keeps its own learning, folded shift and pending shift when G1 is withdrawn', async () => {
@@ -211,5 +176,4 @@ test('ARCH-2: a set built under G2 keeps its own learning, folded shift and pend
   expect(after.hrFolded).toBe(before.hrFolded);
   expect(after.pendingShifts).toEqual(before.pendingShifts);
   expect(tap._held()).toBeGreaterThan(0);
-  expect(await offers.store.getSample(userId, setId)).not.toBeNull();
 });

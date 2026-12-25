@@ -8,7 +8,7 @@
 import { parseSpotifyConnectReturn } from '../experience/profile/spotifyConnectReturn';
 import { hcReadKey, notifyHealthReadGateChanged } from '../health/healthReadGate';
 import {
-  defaultPrefs, SPOTIFY_HOME, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type ReminderTime, type SpotifyConnectResult,
+  defaultPrefs, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type ReminderTime, type SpotifyConnectResult,
 } from '../state/v3/deviceServices';
 
 type Res<T> = { ok: true; data: T } | { ok: false; error: string; code?: string };
@@ -28,8 +28,7 @@ export type DeviceDeps = {
     supported(): boolean;
     associate(): Promise<{ name: string } | { cancelled: true }>;
     current(): Promise<{ name: string } | null>;
-    /** True only when every pairing ended (RA-B17). */
-    forget(): Promise<boolean>;
+    forget(): Promise<void>;
     /** The Bluetooth permissions are granted (checked, never asked for here). Absent: not known. */
     nearby?(): Promise<boolean>;
   };
@@ -59,11 +58,6 @@ export type DeviceDeps = {
   onActive?(cb: () => void): () => void;
   /** SEC-378-17: the account these services belong to (its Health Connect read switch is the one a disconnect turns off). */
   account?(): string | null;
-  /**
-   * SP-8: the account GET /me named (getCurrentUserId). An old v1 session pair carries no uid, so `account` answers
-   * null for it; the switch is then written under this identity, which is the one the health-read gate reads.
-   */
-  me?(): string | null;
 };
 
 const PREFS_KEY = 'pebble.prefs.v1';
@@ -116,7 +110,7 @@ function readPrefs(raw: string | undefined): Prefs {
 export function createDeviceServices(deps: DeviceDeps): DeviceServices {
   /** SEC-378-17: this account's Health Connect read switch (healthReadGate), written here and announced at once. */
   const hcReads = (on: boolean) => {
-    const uid = deps.account?.() || deps.me?.() || null;
+    const uid = deps.account?.();
     if (!uid) return;
     deps.kv.set(hcReadKey(uid), on ? '1' : '0');
     notifyHealthReadGateChanged();
@@ -192,13 +186,6 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
           try { await deps.links.open(STORE_PAGE); } catch { /* nothing can open it */ }
           return;
         }
-        if (uri === SPOTIFY_HOME) {
-          // UI-1036: the door at the end of a list. Missing Spotify is the Play listing; installed, or a check that cannot tell, a link (a web
-          // address opens in Spotify's app when it is there and in the browser when it is not, so a guess costs nothing).
-          const missing = deps.spotifyInstalled ? (await deps.spotifyInstalled().then((v) => !v, () => false)) : false;
-          try { await deps.links.open(missing ? STORE_PAGE : SPOTIFY_HOME); } catch { /* nothing can open it */ }
-          return;
-        }
         const m = SPOTIFY_ITEM.exec(uri);
         if (!m) return; // not a Spotify item: nothing is opened (SEC-378-4)
         try {
@@ -219,10 +206,6 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
       },
       granted: async () => {
         if (!deps.healthConnect) return 'none';
-        // RA-A14: reads this account turned off are not a connection, whatever Android still grants: a revoke that failed
-        // leaves the grant, and one that succeeded is applied only after an app restart (SEC-378-17).
-        const uid = deps.account?.() || deps.me?.() || null;
-        if (uid && (deps.kv.get(hcReadKey(uid)) ?? '1') !== '1') return 'none';
         try { return grantOf(await deps.healthConnect.granted()); } catch { return 'none'; }
       },
       request: async () => {

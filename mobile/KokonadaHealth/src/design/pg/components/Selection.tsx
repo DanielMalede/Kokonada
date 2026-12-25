@@ -61,7 +61,7 @@ export function Chip({ label, selected, onPress, testID = 'chip', multi = false,
     <Pressable48 testID={testID} onPress={onPress} disabled={disabled} accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ selected }} style={style} visualStyle={[styles.chip, ringOf(look), disabled ? styles.off : null]}>
       <ChosenFill testID={`${testID}.fill`} on={selected} color={chosenFill(t, 'chip')} radius={PILL} borderWidth={look.borderWidth} />
       <View style={styles.chipRow}>
-        {mark ? <PGText testID={`${testID}.check`} step="label" weight={look.fontWeight} importantForAccessibility="no" accessibilityElementsHidden style={exclude && !selected ? styles.faint : null}>{mark}</PGText> : null}
+        {mark ? <PGText testID={`${testID}.check`} step="label" weight={exclude ? undefined : look.fontWeight} importantForAccessibility="no" accessibilityElementsHidden style={exclude && !selected ? styles.faint : null}>{mark}</PGText> : null}
         <PGText step="label" weight={look.fontWeight} style={styles.centred}>{label}</PGText>
       </View>
     </Pressable48>
@@ -116,7 +116,7 @@ export function Segmented({ items, value, onChange, kind = 'choice', disabled, a
             >
               <ChosenFill testID={`${testID}.${item.id}.fill`} on={selected} color={chosenFill(t, 'segment')} radius={corner} borderWidth={look.borderWidth} />
               <PGText step="label" tone={selected || steer ? 1 : 2} weight={look.fontWeight ?? (steer ? WEIGHT_MEDIUM : undefined)} style={[styles.centred, steer ? styles.steerText : null]}>{item.label}</PGText>
-              {item.sub ? <PGText step="caption" tone={steer ? 1 : 2} style={[styles.centred, steer ? styles.steerSub : null]}>{item.sub}</PGText> : null}
+              {item.sub ? <PGText step="caption" tone={2} style={styles.centred}>{item.sub}</PGText> : null}
             </Pressable48>
           </View>
         );
@@ -163,10 +163,6 @@ function StepDot({ on, offFill, ring, full, testID }: { on: boolean; offFill: st
 const STEP_SMALL_DP = 12;
 const STEP_BIG_DP = 24;
 const STEER_SP = 15;
-/** .steer button (:130): both of its lines stand on 1.1. */
-const STEER_LINE = 1.1;
-const STEER_SUB_SP = 12;
-const STEER_SUB_OPACITY = 0.8;
 /** .t200 .seg3 (:204): the track turns into a column of its own corner. */
 const COLUMN_TRACK_RADIUS_DP = 20;
 
@@ -182,9 +178,7 @@ const styles = StyleSheet.create({
   steerTrack: { minHeight: PEBBLE.components.segmented.steerHeightDp, gap: SEGMENT_PAD, alignItems: 'center' },
   segment: { minHeight: PEBBLE.components.segmented.heightDp - 2 * SEGMENT_PAD, paddingVertical: VISUAL_PAD_Y, alignItems: 'center', justifyContent: 'center' },
   steer: { minHeight: PEBBLE.components.segmented.steerHeightDp - 2 * SEGMENT_PAD - 2 * BORDER_DP, paddingVertical: SEGMENT_PAD, alignItems: 'center', justifyContent: 'center' },
-  steerText: { fontSize: STEER_SP, lineHeight: STEER_SP * STEER_LINE },
-  /** .steer button small (:132): 12 at .8 of the button's own text. */
-  steerSub: { lineHeight: STEER_SUB_SP * STEER_LINE, opacity: STEER_SUB_OPACITY },
+  steerText: { fontSize: STEER_SP, lineHeight: STEER_SP * 1.2 },
   centred: { textAlign: 'center', flexShrink: 1 },
   off: { opacity: OFF_OPACITY },
   faint: { opacity: 0.5 },

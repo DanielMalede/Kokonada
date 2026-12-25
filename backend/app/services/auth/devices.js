@@ -9,7 +9,7 @@ const Device = require('../../models/Device');
 const User = require('../../models/User');
 const { signTyped } = require('./typedTokens');
 const { keyedPseudonym } = require('../../utils/encryption');
-const { spendOnce } = require('../../utils/tokenDenylist');
+const { revoke, isRevoked } = require('../../utils/tokenDenylist');
 const P = require('./params');
 
 const DAY_MS = P.DAY * 1000;
@@ -19,8 +19,9 @@ const MAX_KEY_B64 = 1024;
 const MAX_SIG_B64 = 1024;
 
 // ── H-34: the installation nonce ────────────────────────────────────────────────────────────────────────────
-// Stateless and MAC'd under a server subkey: `<body>.<mac>`, body = base64url({ n, e }). Single use: marked in one step
-// (tokenDenylist.spendOnce), and refused when the mark cannot be made (SEC-BP-11).
+// Stateless and MAC'd under a server subkey: `<body>.<mac>`, body = base64url({ n, e }). Single use through the
+// denylist (Redis; like every jti here it fails open when Redis is down, which leaves a 2-minute replay window
+// for a request someone already captured, and the signature still needs the phone's key).
 
 const nonceMac = (body) => keyedPseudonym('kokonada:auth:nonce:v1', body);
 
@@ -30,8 +31,8 @@ async function issueNonce(now = new Date()) {
   return { nonce: `${body}.${nonceMac(body)}`, expiresAt: expiresAt.toISOString() };
 }
 
-// → { id, left } (seconds) when the nonce is ours and unexpired, else null. It spends nothing.
-function readNonce(nonce, now = new Date()) {
+// → the nonce's id when it is ours, unexpired and unspent (and spends it), else null.
+async function spendNonce(nonce, now = new Date()) {
   if (typeof nonce !== 'string' || nonce.length > 256) return null;
   const [body, mac, extra] = nonce.split('.');
   if (!body || !mac || extra !== undefined) return null;
@@ -42,22 +43,19 @@ function readNonce(nonce, now = new Date()) {
   try { parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { return null; }
   const left = Number(parsed?.e) - now.getTime() / 1000;
   if (typeof parsed?.n !== 'string' || !Number.isFinite(left) || left <= 0) return null;
-  return { id: `nonce:${parsed.n}`, left };
+  const id = `nonce:${parsed.n}`;
+  if (await isRevoked(id)) return null;
+  await revoke(id, Math.ceil(left) + 1);
+  return id;
 }
 
 // ── Installation ─────────────────────────────────────────────────────────────────────────────────────────────
 
-// What the phone signs (http.md H-31; Installation.kt builds the same text): the nonce, what it is for and for which
-// account, so a signature made for one sign-in is no use for another account or for an erase token. None of the parts can
-// hold a line break: the purposes are these, a nonce is base64url, and an address or a provider's id has none.
-const PURPOSES = Object.freeze(['sign_in', 'erase_token', 'sign_out_others']);
-const signedText = ({ purpose, account }, nonce) => `kokonada:installation:v2\n${purpose}\n${account}\n${nonce}`;
-
-function verifySignature(publicKeyB64, text, sigB64) {
+function verifySignature(publicKeyB64, nonce, sigB64) {
   try {
     const key = crypto.createPublicKey({ key: Buffer.from(publicKeyB64, 'base64'), format: 'der', type: 'spki' });
     if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') return false;
-    return crypto.verify('sha256', Buffer.from(text, 'utf8'), key, Buffer.from(sigB64, 'base64'));
+    return crypto.verify('sha256', Buffer.from(nonce, 'utf8'), key, Buffer.from(sigB64, 'base64'));
   } catch {
     return false;
   }
@@ -67,10 +65,7 @@ function verifySignature(publicKeyB64, text, sigB64) {
 // the key it registered (a different key is refused); an unseen one must bring its public key (security F20:
 // a key the server has not seen is never treated as known). → { ok: true, installationId, publicKey, model,
 // known: boolean } or { ok: false }.
-// `bind`: { purpose, account }, what the signature must have been made for (signedText): `google:<sub>`, `apple:<sub>` or
-// `password:<address>` at a sign-in, `user:<account id>` for a request of a session.
-async function verifyInstallation(user, inst, bind, now = new Date()) {
-  if (!PURPOSES.includes(bind?.purpose) || typeof bind.account !== 'string' || !bind.account) throw new TypeError('a signature is checked for a purpose and an account');
+async function verifyInstallation(user, inst, now = new Date()) {
   const no = { ok: false };
   if (!inst || typeof inst !== 'object') return no;
   const { installationId, publicKey, model = '', nonce, sig } = inst;
@@ -82,10 +77,8 @@ async function verifyInstallation(user, inst, bind, now = new Date()) {
   if (existing && publicKey !== undefined && publicKey !== existing.publicKey) return no;
   const key = existing ? existing.publicKey : publicKey;
   if (!key) return no;
-  const fresh = readNonce(nonce, now);
-  if (!fresh || !verifySignature(key, signedText(bind, nonce), sig)) return no;
-  // Last, so only a request that holds the phone's own signature can use its nonce up.
-  if (!(await spendOnce(fresh.id, Math.ceil(fresh.left) + 1))) return no;
+  if (!(await spendNonce(nonce, now))) return no;
+  if (!verifySignature(key, nonce, sig)) return no;
   return { ok: true, installationId, publicKey: key, model, known: Boolean(existing) };
 }
 
@@ -93,31 +86,17 @@ async function verifyInstallation(user, inst, bind, now = new Date()) {
 // one revokes every other device and moves the epoch (S-17 other_phone); its sockets reconnect quietly. It is
 // known after NEW_PHONE_KNOWN_AFTER_H as the active phone, except the first phone of an account made within that
 // window. → { did, ep }.
-// RA-307: `activeDeviceId` is written last. A switch that stops half way leaves the account without this phone as its
-// active one, or with another phone not revoked, and the next sign-in then does the whole switch again. Two phones of
-// one account take turns; that holds within one process, and between two the next sign-in repairs what they left.
-const switching = new Map();
-
 async function activate(user, verified, now = new Date()) {
   if (!verified?.ok) throw new TypeError('activate needs a verified installation');
-  const key = String(user._id);
-  const turn = (switching.get(key) ?? Promise.resolve()).catch(() => {}).then(() => switchPhone(user, verified, now));
-  switching.set(key, turn);
-  try { return await turn; } finally { if (switching.get(key) === turn) switching.delete(key); }
-}
-
-async function switchPhone(user, verified, now) {
   const did = verified.installationId;
   const fresh = await User.findById(user._id).select('authEpoch activeDeviceId createdAt').lean();
   if (!fresh) throw new Error('no such account');
   const row = await Device.findOne({ userId: user._id, installationId: did }).lean();
-  const otherLive = await Device.exists({ userId: user._id, installationId: { $ne: did }, revokedAt: null });
-  if (fresh.activeDeviceId === did && row && !row.revokedAt && !otherLive) {
+  if (fresh.activeDeviceId === did && row && !row.revokedAt) {
     if (verified.model && verified.model !== row.model) await Device.updateOne({ _id: row._id }, { $set: { model: verified.model } });
     return { did, ep: Number.isInteger(fresh.authEpoch) ? fresh.authEpoch : 0 };
   }
-  // This phone's own unrevoked row is a first sign-in that stopped half way, not a phone before it.
-  const anyBefore = await Device.exists({ userId: user._id, $or: [{ installationId: { $ne: did } }, { revokedAt: { $ne: null } }] });
+  const anyBefore = await Device.exists({ userId: user._id });
   const newAccount = fresh.createdAt && now.getTime() - new Date(fresh.createdAt).getTime() < KNOWN_AFTER_MS;
   const knownAt = !anyBefore && newAccount ? now : new Date(now.getTime() + KNOWN_AFTER_MS);
   await Device.updateOne(
@@ -130,9 +109,9 @@ async function switchPhone(user, verified, now) {
     },
     { upsert: true },
   );
+  await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: did } });
   await revokeOthers(user._id, did, now, 'replaced');
   const ep = await require('./epoch').bumpEpoch(user._id, 'other_phone', { keepDid: did });
-  await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: did } });
   return { did, ep };
 }
 
@@ -165,8 +144,7 @@ async function eraseTokenCurrent(claims) {
 }
 
 // H-45: a fresh erase token for this device; the previous one stops working (Device.eraseJti rotates).
-// → { eraseToken, expiresAt } or null when the device is unknown or revoked. The caller has just proved the phone: a sign-in
-// whose installation verified, a password or code change of the session, or renewEraseToken.
+// → { eraseToken, expiresAt } or null when the device is unknown or revoked.
 async function mintEraseToken(userId, did, now = new Date()) {
   if (!did) return null;
   const ttlSec = P.ERASE_TOKEN_TTL_DAYS * P.DAY;
@@ -178,21 +156,6 @@ async function mintEraseToken(userId, did, now = new Date()) {
   );
   if (updated.matchedCount !== 1) return null;
   return { eraseToken, expiresAt: new Date(now.getTime() + ttlSec * 1000).toISOString() };
-}
-
-// A request that gives more than a short-lived access token holds (SEC-BP-4, BE-792): the registered key of the phone the
-// token names (`did`) must have signed a fresh nonce for this purpose and this account.
-async function sessionPhoneSigned(user, did, installation, purpose, now = new Date()) {
-  if (!did || installation?.installationId !== did) return false;
-  const verified = await verifyInstallation(user, installation, { purpose, account: `user:${user._id}` }, now);
-  return verified.ok && verified.known;
-}
-
-// H-45: the session's phone asks for a fresh erase token. → { minted }, or { refused: true } when the signature does not
-// hold; the current token then stays.
-async function renewEraseToken(user, did, installation, now = new Date()) {
-  if (!(await sessionPhoneSigned(user, did, installation, 'erase_token', now))) return { refused: true };
-  return { minted: await mintEraseToken(user._id, did, now) };
 }
 
 // Revokes every device of the account but `keepDid` ("sign out every other phone", a reset, "not me"): their
@@ -211,6 +174,5 @@ async function revokeOthers(userId, keepDid = null, now = new Date(), why = 'sig
 }
 
 module.exports = {
-  issueNonce, verifyInstallation, activate, isKnown, isActive, eraseTokenCurrent, mintEraseToken, renewEraseToken, sessionPhoneSigned,
-  revokeOthers,
+  issueNonce, spendNonce, verifyInstallation, activate, isKnown, isActive, eraseTokenCurrent, mintEraseToken, revokeOthers,
 };

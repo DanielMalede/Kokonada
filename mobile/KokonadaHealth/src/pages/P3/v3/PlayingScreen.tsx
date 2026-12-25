@@ -4,7 +4,7 @@
 // "התאים?" only when the server drew it and the set learns; "עוד N דק׳ …" is the one primary (prototype ENDC). The AI notice,
 // plus the body sentence only while body data is live (DEC-216).
 import React, { useEffect } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, GlassPanel, Note, Notice, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
@@ -17,9 +17,6 @@ import { EnterView } from '../../../design/pg/motion/Enter';
 import { ArtCard, SteerPill, TitleRow, TopBar, Transport, UpNextLink, WhyRow, ProgressBar } from './PlayingParts';
 import { isStopped, PlayIssueNote, usePlayIssue } from './playNotes';
 import { pm } from '../../pageMetrics';
-import { playingLayout } from './playingLayout';
-import { useSurfaceFrame } from '../../../design/pg/surface/ScreenSurface';
-import { usePG } from '../../../design/pg/theme/PGProvider';
 
 const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
 /** The cards of the end of the set and the offer: tile glass, as the prototype's `.gs.note` (16dp) and `.gs.tile` (20dp). */
@@ -136,10 +133,9 @@ function EndCard() {
   );
 }
 
-/** The one line of the why row (prototype RROW, L1243): what the person asked just now, a strap that still settles, else the direction. */
-export function rowKey(p: { steerNow: -1 | 0 | 1; dir: PlanDir | null; taps: number; bleWarm?: boolean }): StrKey {
+/** The one line of the why row (prototype RROW, L1243): what the person asked just now, else the set's direction. */
+export function rowKey(p: { steerNow: -1 | 0 | 1; dir: PlanDir | null; taps: number }): StrKey {
   if (p.steerNow !== 0) return p.steerNow < 0 ? 'steer.now.softer' : 'steer.now.livelier';
-  if (p.bleWarm) return 'row.bleWarm';
   switch (p.dir) {
     case 'stay': return 'row.stay';
     case 'down': return 'row.down';
@@ -151,30 +147,25 @@ export function rowKey(p: { steerNow: -1 | 0 | 1; dir: PlanDir | null; taps: num
 export function PlayingScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, steer, tracks, index, playing, online, serverDown, momentId, offerOpen, plan, taps, ended, endTrackIndex, asking, bodyState, bleWarm } = useApp(useShallow((s) => ({
+  const { phase, steer, tracks, index, playing, online, serverDown, momentId, offerOpen, plan, taps, ended, endTrackIndex, asking, bodyState } = useApp(useShallow((s) => ({
     momentId: s.set.momentId, phase: s.set.phase, steer: s.set.steer, tracks: s.tracks, index: s.player.index, playing: s.player.playing,
     online: s.online, serverDown: s.serverDown, offerOpen: !!s.set.offer, plan: s.set.plan, taps: s.taps.length, ended: s.set.phase === 'ended',
-    endTrackIndex: s.set.trackIndex, bodyState: s.bodyState, bleWarm: s.bleWarm,
+    endTrackIndex: s.set.trackIndex, bodyState: s.bodyState,
     // The prototype hides the why row at the end while the "what didn't fit" card is open (L541).
     asking: !!s.set.end && s.set.end.fit !== null && !s.set.end.reasonsDone,
   })));
   const { issue, ext } = usePlayIssue();
   const track = ended ? tracks[Math.max(0, Math.min(tracks.length - 1, endTrackIndex))] : index >= 0 ? tracks[index] : undefined;
-  const sentence = tr(rowKey({ steerNow: steer.now, dir: plan?.dir ?? null, taps, bleWarm }));
+  const sentence = tr(rowKey({ steerNow: steer.now, dir: plan?.dir ?? null, taps }));
   const stopped = isStopped(issue);
   const noteIssue = issue !== null && issue !== 'buffer';
-  // The phone's edges (prototype :192, :1427-:1433): three buttons scale the card, large text shrinks it to the room that is left.
-  const win = useWindowDimensions();
-  const frame = useSurfaceFrame();
-  const { insets, fontScale } = usePG();
-  const lay = playingLayout({ width: frame?.width ?? win.width, height: frame?.height ?? win.height, navBottom: insets.bottom, fontScale, ended, offer: offerOpen, note: noteIssue || !online });
   const whyLabel = tr(ended ? 'play.whatWas' : 'play.why');
 
   return (
     <ScreenFrame testID="playing">
       <TopBar showLeft={!ended && (issue === null || issue === 'buffer')} />
       <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
-      <ArtCard track={track} ended={ended} fit={lay.cover} />
+      <ArtCard track={track} ended={ended} />
       <TitleRow track={track} onOpenFull={() => a.openSheet({ kind: 'trackfull' })} loading={!ended && issue === 'buffer'} />
       {!ended ? (
         <>

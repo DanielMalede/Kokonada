@@ -41,14 +41,12 @@ export class FakeServer {
     persistent: { setLenMin: 40, dir: 'auto', styles: [], excludeStyles: [] },
     oneShot: { styles: null, noLearn: false },
   };
-  sets = new Map<string, { status: 'pending' | 'playing' | 'ended'; from: 'next' | 'repeat'; plan: PlanSnapshot; reqId: number; momentId: string | null; cum: number; trackIndex: number; shown: string[]; answered: Map<string, boolean>; pendingOffer: string | null; /** The pending offer's change of the line (null: none), and the accepted offers whose change the line refused (S-11). */ pendingD: -1 | 1 | null; unapplied: Set<string>; taps: Tap[] }>();
+  sets = new Map<string, { status: 'pending' | 'playing' | 'ended'; from: 'next' | 'repeat'; plan: PlanSnapshot; reqId: number; momentId: string | null; cum: number; trackIndex: number; shown: string[]; answered: Map<string, boolean>; pendingOffer: string | null; taps: Tap[] }>();
   moments: Array<MomentDetail & { learnRows: number }> = [];
   learned: Learned = { facets: [], resetAt: null };
   /** `stale`: the latest grant is of an older wording, so it is not a current one (consentState.js statusOf). */
   consent: { grantId: string | null; stale?: boolean } = { grantId: null };
   online = true;
-  /** The set was planned without the grant that stands now: the flag is on and set_playing still answers no token (setEngine.js mintOfferToken). */
-  noOfferToken = false;
   /** H-25 answers erasure:'pending' (a step failed; the sweep owes it). */
   erasurePending = false;
   /** The server no longer knows the grant a withdrawal names: 404 GRANT_NOT_FOUND (consentController.js withdraw). */
@@ -74,28 +72,17 @@ export class FakeServer {
   failPlanPut = false;
   /** The build's result never reaches the phone (the socket dropped mid-build after the ack). */
   dropResult = false;
-  /** How many sets were built (each one costs provider requests). */
-  builds = 0;
-  /** BE-807: the playlist_ready of each built set, sent again to a repeated set_start while the set is pending. */
-  private readyHeld = new Map<string, unknown>();
   failLearnedReset = false;
   /** H-10 refuses with a 500. */
   failForget = false;
   /** set_end refuses with this code, as setEngine.end can: SET_NOT_PLAYING once the set stopped and its replay
    * window is over, RATE_LIMITED, SERVER_ERROR (RA-31). */
   endRefuse: string | null = null;
-  /** offer_shown refuses with this code (offerEngine.js shown: FEATURE_OFF, OFFER_UNKNOWN; the limiter: RATE_LIMITED). */
-  shownRefuse: string | null = null;
   /** An event's answers wait for this (a slow line): the server acts on the packet only once it is released. */
   holdAck = new Map<string, Promise<void>>();
   opts: FakeOptions;
-  /** S-02: the session playlist the server attached to the next builds; null: the attach failed. */
-  contextUri: string | null = null;
   log: Array<{ event: string; payload: any }> = [];
-  private noteIds = new Map<string, string>();
   private startAcks = new Map<number, ClientAcksV3['set_start']>();
-  /** setEngine.steer's replayOr: the first ack of a reqId is answered again; a refusal is not kept. */
-  private steerAcks = new Map<string, ClientAcksV3['steer_set']>();
   private listeners = new Map<string, Set<Listener>>();
   private seq = 0;
 
@@ -153,11 +140,7 @@ export class FakeServer {
 
   private setStart(p: ClientToServerV3['set_start']): ClientAcksV3['set_start'] {
     const prior = this.startAcks.get(p.reqId);
-    if (prior) {
-      const held = prior.ok && this.sets.get(prior.setId)?.status === 'pending' ? this.readyHeld.get(prior.setId) : null;
-      if (held) queueMicrotask(() => { if (!this.dropResult) this.push('playlist_ready', held); });
-      return prior.ok ? { ...prior, duplicate: true } : prior;
-    }
+    if (prior) return prior.ok ? { ...prior, duplicate: true } : prior;
     if ([...this.sets.values()].some((s) => s.status === 'playing')) return { ok: false, code: 'SET_ALREADY_PLAYING' };
     let plan: PlanSnapshot;
     let taps: Tap[];
@@ -174,30 +157,28 @@ export class FakeServer {
       taps = given;
     } else {
       const from = this.moments.find((m) => m.momentId === (p.from as { momentId: string }).momentId);
-      if (!from || !from.plan) return { ok: false, code: 'NOT_FOUND' }; // setEngine.js start()
+      if (!from || !from.plan) return { ok: false, code: 'SET_NOT_FOUND' };
       plan = { ...from.plan, fitAskDrawn: !!this.opts.fitAskDrawn };
       taps = p.taps ?? from.taps;
     }
     const setId = this.id('set');
     const ack = { ok: true as const, setId };
     this.startAcks.set(p.reqId, ack);
-    this.sets.set(setId, { status: 'pending', from: p.from.kind, plan, reqId: p.reqId, momentId: null, cum: 0, trackIndex: 0, shown: [], answered: new Map(), pendingOffer: null, pendingD: null, unapplied: new Set(), taps });
+    this.sets.set(setId, { status: 'pending', from: p.from.kind, plan, reqId: p.reqId, momentId: null, cum: 0, trackIndex: 0, shown: [], answered: new Map(), pendingOffer: null, taps });
     // Progress and the result arrive on the v2 events, keyed by reqId.
     queueMicrotask(() => {
-      if (!this.dropResult) this.push('playlist_building', { reqId: p.reqId, code: 'ASSEMBLING' });
-      if (this.opts.failBuild && !this.dropResult) {
+      if (this.dropResult) return;
+      this.push('playlist_building', { reqId: p.reqId, code: 'ASSEMBLING' });
+      if (this.opts.failBuild) {
         this.sets.delete(setId);
         this.startAcks.delete(p.reqId);
         this.push('playlist_error', { reqId: p.reqId, reason: this.opts.failBuild });
         return;
       }
-      const ready = {
-        reqId: p.reqId, setId, plan, trigger: 'set_start', mode: null, fallback: false, buffered: false, contextUri: this.contextUri, aims: null,
+      this.push('playlist_ready', {
+        reqId: p.reqId, setId, plan, trigger: 'set_start', mode: null, fallback: false, buffered: false, contextUri: null, aims: null,
         tracks: [1, 2, 3, 4, 5].map((i) => ({ id: `t${i}`, uri: `spotify:track:t${i}`, recordingKey: null, title: `Song ${i}`, artist: `Artist ${i}`, receipt: null, ...(this.opts.covers ? FAKE_ART[i] : {}) })),
-      };
-      this.builds += 1;
-      this.readyHeld.set(setId, ready);
-      if (!this.dropResult) this.push('playlist_ready', ready);
+      });
     });
     return ack;
   }
@@ -221,7 +202,7 @@ export class FakeServer {
       momentId, kind: 'set', createdAt: p.startedAt, endedAt: null, taps: s.taps, contextKey: null,
       plan: s.plan, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0,
     });
-    return { ok: true, momentId, planVersion: this.nextPlan.planVersion, consumed, offerToken: this.opts.hrOffers && !this.noOfferToken ? 'tok' : null, offerTokenExp: null };
+    return { ok: true, momentId, planVersion: this.nextPlan.planVersion, consumed, offerToken: this.opts.hrOffers ? 'tok' : null, offerTokenExp: null };
   }
 
   private setBoundary(p: ClientToServerV3['set_boundary']): ClientAcksV3['set_boundary'] {
@@ -239,8 +220,6 @@ export class FakeServer {
   }
 
   private steerSet(p: ClientToServerV3['steer_set']): ClientAcksV3['steer_set'] {
-    const prior = this.steerAcks.get(`${p.setId}:${p.reqId}`);
-    if (prior) return { ...prior, duplicate: true } as ClientAcksV3['steer_set'];
     const s = this.sets.get(p.setId);
     if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
     if (s.status !== 'playing') return { ok: false, code: 'SET_NOT_PLAYING' };
@@ -254,9 +233,7 @@ export class FakeServer {
       s.pendingOffer = null;
       if (s.shown.includes(offerId)) this.push('offer_withdrawn', { v: 3, setId: p.setId, offerId, reason: 'steer' });
     }
-    const ack: ClientAcksV3['steer_set'] = { ok: true, appliesFrom: p.msToTrackEnd < 15_000 ? 'after_next' : 'next', shift: d as -1 | 1 };
-    this.steerAcks.set(`${p.setId}:${p.reqId}`, ack);
-    return ack;
+    return { ok: true, appliesFrom: p.msToTrackEnd < 15_000 ? 'after_next' : 'next', shift: d as -1 | 1 };
   }
 
   private setEnd(p: ClientToServerV3['set_end']): ClientAcksV3['set_end'] {
@@ -269,7 +246,7 @@ export class FakeServer {
     s.pendingOffer = null;
     const m = this.moments.find((x) => x.momentId === s.momentId)!;
     if (!dup) {
-      m.endedAt = p.at ?? new Date(0).toISOString();
+      m.endedAt = new Date(0).toISOString();
       if (!s.plan.noLearn) m.learnRows += 1;
     }
     return { ok: true, momentId: s.momentId, fitAsk: s.plan.fitAskDrawn && !s.plan.noLearn, ...(dup ? { duplicate: true } : {}) };
@@ -281,13 +258,11 @@ export class FakeServer {
     if (s.status !== 'playing' || s.pendingOffer || s.shown.length >= 2) return null;
     const offerId = this.id('o');
     s.pendingOffer = offerId;
-    s.pendingD = dir === 'slower_rise' ? null : dir === 'softer' ? -1 : 1;
     this.push('offer_candidate', { v: 3, setId, offerId, kind, dir, isLast: s.shown.length === 1 });
     return offerId;
   }
 
   private offerShown(p: ClientToServerV3['offer_shown']): ClientAcksV3['offer_shown'] {
-    if (this.shownRefuse) return { ok: false, code: this.shownRefuse } as ClientAcksV3['offer_shown'];
     const s = this.sets.get(p.setId);
     if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
     if (s.shown.includes(p.offerId)) return { ok: true, counted: true, isLast: s.shown.length >= 2, duplicate: true };
@@ -301,19 +276,12 @@ export class FakeServer {
     if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
     if (!this.consent.grantId) return { ok: false, code: 'CONSENT_WITHDRAWN' };
     const prior = s.answered.get(p.offerId);
-    const refused = () => (s.unapplied.has(p.offerId) ? { applied: false as const } : {});
-    if (prior !== undefined) return { ok: true, accept: prior, appliesFrom: prior ? 'next' : null, duplicate: true, ...refused() };
+    if (prior !== undefined) return { ok: true, accept: prior, appliesFrom: prior ? 'next' : null, duplicate: true };
     if (s.pendingOffer !== p.offerId) return { ok: false, code: 'OFFER_EXPIRED' };
     if (!s.shown.includes(p.offerId)) s.shown.push(p.offerId); // an answer implies it was shown
     s.answered.set(p.offerId, p.accept);
     s.pendingOffer = null;
-    // S-11: an accepted change past the line's limit (P-08) is kept as the answer and told as not applied.
-    if (p.accept && s.pendingD !== null) {
-      const cum = s.cum + s.pendingD * STEER_STEP;
-      if (Math.abs(cum) > STEER_MAX_CUM + 1e-9) s.unapplied.add(p.offerId);
-      else s.cum = cum;
-    }
-    return { ok: true, accept: p.accept, appliesFrom: p.accept ? 'next' : null, duplicate: false, ...refused() };
+    return { ok: true, accept: p.accept, appliesFrom: p.accept ? 'next' : null, duplicate: false };
   }
 
   // ── the HTTP side the client sees ──
@@ -353,16 +321,10 @@ export class FakeServer {
     if (method === 'GET' && path === '/api/pulse/state') return this.failPulse ? fail(500, 'INTERNAL') : ok(this.pulse);
     if (method === 'GET' && path === '/api/features') return ok({ hrOffers: !!this.opts.hrOffers });
     if (method === 'GET' && path.startsWith('/api/moments?')) {
-      // H-05 (momentRepo.list): newest first, before `before`, at most `limit`; `next` is the last one's time when the page is full.
-      const q = new URLSearchParams(path.slice(path.indexOf('?') + 1));
-      const before = q.get('before');
-      const limit = Number(q.get('limit') ?? 20);
-      const page = this.moments.filter((m) => !before || Date.parse(m.createdAt) < Date.parse(before))
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, limit);
-      const items: MomentSummary[] = page.map(({ trail: _t, tracks: _k, tracksExpired: _e, learnRows: _l, plan, ...m }) => ({
+      const items: MomentSummary[] = this.moments.map(({ trail: _t, tracks: _k, tracksExpired: _e, learnRows: _l, plan, ...m }) => ({
         ...m, plan: plan ? { setLenMin: plan.setLenMin, dir: plan.dir, styles: plan.styles } : null,
       }));
-      return ok({ items, next: page.length === limit ? page[page.length - 1].createdAt : null });
+      return ok({ items, next: null });
     }
     const mt = path.match(/^\/api\/moments\/([^/?]+)\/tracks\?offset=(\d+)&limit=(\d+)$/);
     if (method === 'GET' && mt) {
@@ -399,12 +361,8 @@ export class FakeServer {
       }
     }
     if (method === 'POST' && path === '/api/moments') {
-      // momentRepo.createNote: a repeat of a client id answers with the moment it made.
-      const made = this.noteIds.get(body.clientId);
-      if (made && this.moments.some((m) => m.momentId === made)) return ok({ momentId: made });
       const momentId = this.id('m');
-      if (body.clientId) this.noteIds.set(body.clientId, momentId);
-      this.moments.unshift({ momentId, kind: 'note', createdAt: body.clientAt, endedAt: null, taps: body.taps, contextKey: body.contextKey, tz: body.tz ?? null, plan: null, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0 });
+      this.moments.unshift({ momentId, kind: 'note', createdAt: body.clientAt, endedAt: null, taps: body.taps, contextKey: body.contextKey, plan: null, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0 });
       return ok({ momentId }, 201);
     }
     if (method === 'GET' && path === '/api/learned') return ok(this.learned);

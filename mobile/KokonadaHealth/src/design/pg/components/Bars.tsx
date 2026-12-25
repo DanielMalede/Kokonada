@@ -10,7 +10,7 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { GLYPH_DP, PGGlyph, type GlyphName } from './PGGlyph';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
-import { GAP_DP, HIT_DP, NOTE_PAD_X_DP, OFF_OPACITY, PILL, SPACE } from './metrics';
+import { BORDER_DP, GAP_DP, HIT_DP, NOTE_PAD_X_DP, OFF_OPACITY, PILL, SPACE } from './metrics';
 
 const BACK_GAP_DP = 6;
 
@@ -78,19 +78,14 @@ export function StatusBarNote({ children, icon = 'cloudOff', action, testID }: {
   );
 }
 
-/**
- * A sentence the law asks for, on its own dark (by day light) plate so the ink never lowers its contrast (.aib :108): glass, so the ink
- * behind it is blurred and its light held down, with the plate's own flat fill and border in place of the glass's. It shares the one
- * blur of the screen's tiles (18, where the prototype has 14: a blur of its own would cost a pass of its own). With blur off, or
- * before the canvas knows it, the plate is the same fill over the ink as it is.
- */
+/** A sentence the law asks for, on its own dark (by day light) plate so the ink never lowers its contrast (.aib). */
 export function DisclosurePlate({ children, testID }: { children: string; testID?: string }) {
   const { t } = usePG();
   const n = t.disclosureNotice;
   return (
-    <GlassPanel usage="tiles" radius={PEBBLE.radius.disclosureNotice} testID={testID ? `${testID}.plate` : undefined} style={[styles.plate, { backgroundColor: rgbaString(n.fill), borderColor: rgbaString(n.border) }]}>
+    <View style={[styles.plate, { backgroundColor: rgbaString(n.fill), borderColor: rgbaString(n.border) }]}>
       <PGText step="caption" testID={testID} color={rgbaString(n.text)} style={styles.plateText}>{children}</PGText>
-    </GlassPanel>
+    </View>
   );
 }
 
@@ -103,13 +98,12 @@ const styles = StyleSheet.create({
   back: { flexDirection: 'row', alignItems: 'center', gap: BACK_GAP_DP, minHeight: HIT_DP },
   icon: { alignItems: 'center', justifyContent: 'center', alignSelf: 'center', borderRadius: PILL },
   off: { opacity: OFF_OPACITY },
-  title: { flex: 1, textAlign: 'left' },
+  title: { flex: 1, textAlign: 'left', lineHeight: 24 * 1.25 },
   fill: { flex: 1 },
   start: { textAlign: 'left' },
   note: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: GAP_DP, minHeight: HIT_DP, paddingVertical: SPACE.s8, paddingHorizontal: NOTE_PAD_X_DP },
   noteText: { lineHeight: 14 * 1.35, textAlign: 'left' },
   status: { flexDirection: 'row', alignItems: 'center', gap: SPACE.s8, paddingVertical: STATUS_PAD_Y_DP, paddingHorizontal: NOTE_PAD_X_DP },
-  /** No sheen, no top light and no shadow: .aib has none. */
-  plate: { experimental_backgroundImage: [], boxShadow: [], paddingVertical: SPACE.s4, paddingHorizontal: NOTE_PAD_X_DP },
+  plate: { borderRadius: PEBBLE.radius.disclosureNotice, borderWidth: BORDER_DP, paddingVertical: SPACE.s4, paddingHorizontal: NOTE_PAD_X_DP },
   plateText: { fontSize: NOTICE_SP, lineHeight: NOTICE_SP * 1.3, textAlign: 'left', textShadowRadius: 0 },
 });
