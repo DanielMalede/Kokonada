@@ -100,6 +100,14 @@ function getOfferEngine() {
   });
   const ready = before ? before.drained.then(() => carryPlayingSets(before.store, to)).catch(reportCarry) : undefined;
   wired = attachToSetBus(engine, setBus, { ready });
+  // RA-316: the phone's own calls (an answer, a body match, a "shown", over HTTP or the socket) wait for the carry too,
+  // as the setBus events do, so the first one after Redis came back does not read Redis before the playing set is there.
+  if (ready) {
+    for (const name of ['answer', 'matchBodyNow', 'shown']) {
+      const call = engine[name];
+      engine[name] = async (...args) => { await ready; return call(...args); };
+    }
+  }
   sweep = setInterval(() => {
     engine.sweepSourceLoss().catch((err) => captureException(err, { scope: 'offers.sweep' }));
   }, SOURCE_SWEEP_S * 1000);

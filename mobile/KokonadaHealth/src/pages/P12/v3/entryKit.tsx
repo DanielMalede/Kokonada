@@ -95,10 +95,11 @@ export function EntryFrame({ testID, covered = false, footer, footerBottom = 34,
   const insets = useContext(SystemInsetsContext);
   const keyboard = useKeyboardLift();
   const lift = keyboard > 0 ? 0 : navLift(insets?.bottom ?? 0);
+  const scrollBottom = footer ? space.s24 : space.s24 + lift;
   return (
       <View testID={testID} style={{ flex: 1, paddingBottom: keyboard }} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
         <EnterView testID="enter">
-          <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padX, paddingBottom: space.s24 + (footer ? 0 : lift) }}>
+          <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padX, paddingBottom: scrollBottom }}>
             {children}
           </ScrollView>
           {footer ? (

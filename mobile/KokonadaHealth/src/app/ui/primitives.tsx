@@ -19,7 +19,7 @@ import { STRINGS } from '../../i18n/v3/strings';
 import { useKeyboardLift } from '../../design/pg/components/keyboard';
 import { navLift } from '../../design/pg/components/metrics';
 import type { GlyphName } from '../../design/pg/components/PGGlyph';
-import { LayerExitProvider, RisingSheet, Scrim, useLeaving } from '../../design/pg/components/layers';
+import { LayerExitProvider, RisingSheet, Scrim, useLeaving, type Standing } from '../../design/pg/components/layers';
 import { SystemSheetBody, type SystemAction } from '../../design/pg/components/SystemSheet';
 import { BannerContext, useOverTabBar } from './surfaceScreen';
 import { EnterView } from '../../design/pg/motion/Enter';
@@ -108,14 +108,15 @@ export function QuietButton({ label, onPress, disabled, testID, accessibilityLab
  * 16/500, the action of a sheet, a dialog or a screen) or `chip` (.chip, 48 high, a choice). Without it: a button told whether it
  * is `selected` is a chip (rule R-03: the ring and the translucent fill), one that shares a row by `flex` is a cta, any other a pill.
  */
-export function GlassButton({ label, onPress, disabled, selected, testID, accessibilityLabel, style, size, icon, tone, multi, caps, second }: {
+export function GlassButton({ label, onPress, disabled, selected, testID, accessibilityLabel, style, size, icon, tone, multi, caps, second, compact }: {
+  /** A cta with the pill's 14 px words (the sign-in screen's e-mail pair). */ compact?: boolean;
   label: string; onPress: () => void; disabled?: boolean; selected?: boolean; testID?: string; accessibilityLabel?: string; style?: ViewStyle;
   size?: 'pill' | 'cta' | 'chip'; icon?: GlyphName; tone?: 1 | 2; /** Capitals at 12/600: OPEN SPOTIFY. */ caps?: boolean; /** A quieter part after a cta's label. */ second?: string; /** A chip of a group where several can be chosen: a check on the chosen ones. */ multi?: boolean;
 }) {
   const kind = size ?? (selected !== undefined ? 'chip' : style?.flex !== undefined ? 'cta' : 'pill');
   const id = testID ?? 'glass';
   if (kind === 'chip') return <Chip testID={id} label={label} onPress={onPress} disabled={disabled} selected={!!selected} multi={multi} accessibilityLabel={accessibilityLabel} style={style} />;
-  return <SecondaryButton testID={id} label={label} onPress={onPress} disabled={disabled} size={kind} icon={icon} tone={tone} caps={caps} second={second} accessibilityLabel={accessibilityLabel} style={style} />;
+  return <SecondaryButton testID={id} label={label} onPress={onPress} disabled={disabled} size={kind} icon={icon} tone={tone} caps={caps} second={second} compact={compact} accessibilityLabel={accessibilityLabel} style={style} />;
 }
 
 /** A regulated disclosure (components.disclosureNotice): its own line, never clipped nor hidden. */
@@ -172,7 +173,7 @@ export function Sheet({ onClose, children, testID, actions, title, closeLabel, b
   /** A head of the screen's own (a shield, a title, a lead): fixed like the title's, only the body scrolls. Wins over `title`. */
   head?: React.ReactNode;
 }) {
-  const where = useRef<{ y: number; scroll: number; height?: number }>({ y: 0, scroll: 0 });
+  const where = useRef<Standing>({ y: 0, scroll: 0 });
   const close = () => { if (!busy) onClose?.(); };
   const head = ownHead ?? (title ? <SheetHead title={title} onClose={closeLabel ? close : undefined} closeLabel={closeLabel} /> : null);
   useLeaving(() => ({ ...where.current, frame: { children, head, actions, tall } }));
@@ -188,7 +189,7 @@ export function Sheet({ onClose, children, testID, actions, title, closeLabel, b
 /** The drawing of one of Android's own sheets (SYS): the sheet's rise and fall over a plain ground in the system's face. A tap on
  *  the scrim does nothing without `onClose`; the prototype's Health Connect one is answered only by its buttons. */
 export function SystemSheet({ note, title, actions, children, onClose, testID }: { note: string; title: string; actions: readonly SystemAction[]; children?: React.ReactNode; onClose?: () => void; testID?: string }) {
-  const where = useRef<{ y: number; scroll: number; height?: number }>({ y: 0, scroll: 0 });
+  const where = useRef<Standing>({ y: 0, scroll: 0 });
   const body = <SystemSheetBody note={note} title={title} actions={actions}>{children}</SystemSheetBody>;
   useLeaving(() => ({ ...where.current, frame: { children: body, system: true } }));
   useBackToClose(true, () => onClose?.(), !onClose);

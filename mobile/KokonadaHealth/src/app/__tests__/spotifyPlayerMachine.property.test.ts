@@ -106,6 +106,9 @@ function runOrder(seed: number, length: number): void {
         case 'read':
           pending.push({ k: 'read', startId: f.startId });
           break;
+        case 'why':
+          pending.push({ k: 'event', e: { type: 'why', id: f.id, held: r() < 0.3 } });
+          break;
         case 'emit':
           lastEmit = f.state;
           break;

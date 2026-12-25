@@ -32,7 +32,7 @@ Lifetime: until the user deletes it, or the account is deleted. **No TTL.** (ADR
 | `_id` | ObjectId | `momentId`; for `kind:'set'` it equals the `setId` issued by `set_start` | |
 | `userId` | ObjectId | required | |
 | `kind` | String | closed: `set` \| `note` | T4 |
-| `clientId` | String | UUID v4 from the phone; idempotency key for `POST /api/moments` (H-04); unique per user | T4 |
+| `clientId` | String | UUID v4 from the phone; idempotency key for `POST /api/moments` (H-04) and the key of `DELETE /api/moments/by-client/:clientId` (H-61, BE-828), looked up for the signed-in account only; unique per user | T4 |
 | `createdAt` | Date | set: the server time of `set_playing` (S-03); note: the phone's `clientAt`, clamped to ±24 h of server time | |
 | `endedAt` | Date \| null | written by `set_end` (S-07: its `at` when the server takes it, else the server time) or a server-side end | |
 | `status` | String | closed: `playing` \| `ended` | |

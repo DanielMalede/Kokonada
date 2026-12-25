@@ -31,8 +31,10 @@ describe('P9 vault', () => {
     await act(() => h.store.setState({ grantId: 'g0' }));
     expect(texts(r.root)).toContain(he('vault.c.active'));
     expect(texts(r.root)).toContain(he('vault.c.withdraw'));
+    // The withdrawal is asked in place, in the dialog: it no longer goes through the whole consent text first (LOOK-3 finding 9).
     await press(r.root, he('vault.c.withdraw'));
-    expect(h.s().screen).toBe('consent');
+    expect(h.s().screen).not.toBe('consent');
+    expect(texts(r.root)).toContain(he('wd.title'));
   });
 
   it('a withdrawal waiting for the server shows only its pending text and the retry: no "anytime" line, no give or withdraw button (prototype L602-604)', async () => {

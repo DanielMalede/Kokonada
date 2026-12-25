@@ -31,7 +31,8 @@ describe('the AI notice', () => {
     for (const blur of [true, false]) {
       const { set, look } = plate(theme, blur);
       expect(set).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ x: 22, y: 86, width: 346, height: 44, radius: 14, usage: 'tiles' }));
-      expect(look).toMatchObject({ backgroundColor: rgbaString(n.fill), borderColor: rgbaString(n.border), borderWidth: 1, borderRadius: 14, paddingVertical: 4, paddingHorizontal: 14, experimental_backgroundImage: [], boxShadow: [] });
+      expect(look).toMatchObject({ backgroundColor: rgbaString(n.fill), borderColor: rgbaString(n.border), experimental_backgroundImage: [], boxShadow: [] });
+      expect([look.borderWidth, look.borderRadius, look.paddingVertical, look.paddingHorizontal]).toEqual([1, 14, 4, 14]); // .aib :108
     }
   });
 

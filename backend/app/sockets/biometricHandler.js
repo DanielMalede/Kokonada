@@ -134,6 +134,7 @@ const DISCOVERY_STALL_PAUSE_MS = 5 * 60_000;
 // is Spotify not answering, and shorter than that is not.
 const SPOTIFY_CALL_TIMEOUT_MS = 8_000;
 const SPOTIFY_TIMEOUT_SLACK_MS = 100; // a timer may fire a hair early; a request that ended this close to the call timeout ended by it
+const ARTIST_IDS_PER_REQUEST = 50; // the /artists request's own limit (getArtistsGenres batches 50): a plan step reads no more than one request's ids
 function log(...args) { if (DEBUG) console.log(...args); }
 
 // W4-D03 — the projection a trace line may carry in place of a heart rate. §0.2.2 and ADR-0005
@@ -404,10 +405,13 @@ function emitToUser(socket, event, payload) {
 // /audio-features is dead, but artist genres are still available, so relevance is
 // judged on genre overlap + artist novelty. Resolution failures degrade to
 // genre-less tracks (the mixer treats them as "looser", not outliers).
-async function tagSpotifyDiscovery(accessToken, tracks) {
+// `maxIds` (a plan step of "כמה גיוון" only) limits the ids read to one /artists request: every track's lead artist first, then the
+// others in order, so no track leaves the pool for the number of artists it names (RA-313). Without it every id is read, as always.
+async function tagSpotifyDiscovery(accessToken, tracks, maxIds = null) {
   const list = Array.isArray(tracks) ? tracks : [];
   const idsByTrack = list.map((t) => (t.artists || []).map((a) => a.id).filter(Boolean));
-  const allIds = [...new Set(idsByTrack.flat())];
+  const ordered = maxIds ? [...idsByTrack.map((ids) => ids[0]).filter(Boolean), ...idsByTrack.flatMap((ids) => ids.slice(1))] : idsByTrack.flat();
+  const allIds = [...new Set(ordered)].slice(0, maxIds ?? undefined);
 
   let genreMap = {};
   if (allIds.length) {
@@ -464,13 +468,18 @@ async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, excl
     const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}) });
     if (signal?.aborted) return []; // the pass was cut: what it gathered is not tagged, and nothing more is asked
     stamp(Date.now()); // the genre tagging is the pass's last request
-    const tagged = await tagSpotifyDiscovery(accessToken, raw);
+    const tagged = await tagSpotifyDiscovery(accessToken, raw, variety && variety !== 'middle' ? ARTIST_IDS_PER_REQUEST : null);
     return personalizeWhitelist(tagged, {
       genreSet:       musicProfile.genreSet,
       knownArtistIds: musicProfile.knownArtistIds,
     });
   } finally {
-    if (run) run.spotifyStartedAt = null;
+    if (run) {
+      run.spotifyStartedAt = null;
+      // RA-321: the mark means "the request in flight lasted the whole call timeout"; a pass that ENDED leaves nothing in flight, and a
+      // later budget miss caused by the AI must not read it. A pass that was cut keeps it: the budget's catch reads it after the cut.
+      if (!signal?.aborted) run.spotifyTimedOut = false;
+    }
   }
 }
 

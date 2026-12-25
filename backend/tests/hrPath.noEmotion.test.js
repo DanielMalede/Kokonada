@@ -78,6 +78,25 @@ describe('H-26 · /api/pulse/state carries the body block, never a state', () =>
     }
   });
 
+  // BE-834: `baseline` is the fields lane's ruled addition to H-26 (MB-601, T4). Whatever its producer hands over, the
+  // three blocks are whitelists: no emotion input (taps, a note, a mood word, valence or arousal) and no inferred state
+  // can ride along in body, restingHr or baseline. A regression guard: green from the start.
+  test('no emotion field rides along in any block, whatever the producer adds', () => {
+    const emotion = { taps: [{ x: 0.2, y: -0.4 }], note: 'tired', emotion: 'sad', mood: 'low', valence: -0.6, arousal: 0.3, affect: { label: 'x' }, label: 'x', stateId: 'x' };
+    const dto = toPulseStateDTO(profile, {
+      body: { bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: null, ...emotion, baseline: { bpm: 64, days: 12, compare: 'near', ...emotion } },
+      restingHr: { bpm: 58, source: 'health_connect', at: null, ...emotion },
+    });
+    expect(dto).toEqual({
+      body: { bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: null },
+      restingHr: { bpm: 58, source: 'health_connect', at: null },
+      baseline: { bpm: 64, days: 12, compare: 'near' },
+    });
+    const text = JSON.stringify(dto);
+    for (const k of Object.keys(emotion)) expect(text).not.toContain(`"${k}"`);
+    expect(text).not.toContain('tired');
+  });
+
   test('no body and no resting rate: a null word, still an estimate, and null resting and baseline blocks', () => {
     const dto = toPulseStateDTO(profile, {});
     expect(dto).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null, baseline: null });

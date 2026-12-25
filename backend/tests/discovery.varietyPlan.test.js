@@ -144,12 +144,13 @@ describe('shapePool', () => {
     expect(new Set(out.map((t) => t.artists[0].id)).size).toBe(5);
   });
 
-  test('never more than 50 distinct artists: the artist genres are read 50 ids to a request, so a 51st would be a second request', () => {
+  // RA-313: this case used to pin "at most 50 distinct artists, the first fifty tracks": it kept 17 of 60 tracks that each name three
+  // artists. The pool keeps its tracks now and the 50-id limit sits where the ids are read (tagSpotifyDiscovery, lead artists first).
+  test('keeps every track of a full list however many artists it names: the 50-id limit is the tag lookup\'s, not the pool\'s', () => {
     const many = Array.from({ length: 60 }, (_, i) => track(`m${i}`, `artist${i}`));
     const out = shapePool([many], { spread: false, cap: Infinity }, 60);
-    expect(out).toHaveLength(50);
-    expect(new Set(out.map((t) => t.artists[0].id)).size).toBe(50);
-    expect(out.map((t) => t.id)).toEqual(many.slice(0, 50).map((t) => t.id)); // the first fifty, in order
+    expect(out).toHaveLength(60);
+    expect(out.map((t) => t.id)).toEqual(many.map((t) => t.id)); // in order
     const dup = Array.from({ length: 60 }, (_, i) => track(`d${i}`, `artist${i % 10}`)); // 10 artists: nothing is dropped
     expect(shapePool([dup], { spread: false, cap: Infinity }, 60)).toHaveLength(60);
   });

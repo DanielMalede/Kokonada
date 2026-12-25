@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, GlassPanel, Glyph, PrimaryButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
+import { GlassButton, GlassPanel, Glyph, Note, PrimaryButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
 import { Dialog, Field } from '../../../app/ui/forms';
 import { Group, Row } from './kit';
 import { NOTE_PAD_X_DP } from '../../../design/pg/components/metrics';
@@ -87,19 +87,25 @@ export function ExpSheet() {
         </>
       ) : (
         <>
-          <Txt v="body" tone={2}>{tr('exp.intro')}</Txt>
+          {view.phase === 'failed' ? <Note testID="exp-fail">{tr('exp.fail')}</Note> : null}
+          <Txt v="body" tone={2}>
+            {tr('exp.intro')}{' '}
+            {unsent > 0 ? <Txt v="body" tone={2} medium>{unsent === 1 ? tr('exp.unsent1') : tr('exp.unsentN', { n: unsent })}</Txt> : null}
+            {unsent > 0 ? ' ' : ''}{tr('exp.intro.list')}
+          </Txt>
           <Group testID="exp-contents">
             {ITEMS.map(([h, b]) => <Row key={h} title={tr(h)} sub={tr(b)} />)}
           </Group>
           <Txt v="caption" tone={2}>{tr('exp.mail')}</Txt>
-          {unsent > 0 ? <Txt v="caption" tone={2}>{unsent === 1 ? tr('exp.unsent1') : tr('exp.unsentN', { n: unsent })}</Txt> : null}
-          {view.phase === 'failed' ? <Txt v="label" live testID="exp-fail">{tr('exp.fail')}</Txt> : null}
           {note === 'exp.gone' && view.phase === 'idle' ? <Txt v="label" live testID="exp-gone">{tr('exp.gone')}</Txt> : null}
-          {offline || note === 'exp.offline' ? <Txt v="label" live testID="exp-offline">{tr('exp.offline')}</Txt> : null}
+          {view.phase !== 'busy' && (offline || note === 'exp.offline') ? <Note testID="exp-offline">{tr('exp.offline')}</Note> : null}
           {view.phase === 'busy'
             // L679: while it is made the sentence stands where the button was, and says the sheet may be closed.
             ? <Txt v="label" tone={2} live line={1.5} style={styles.centred} testID="exp-busy">{tr('exp.busy')}{'\n'}{tr('exp.busyClose')}</Txt>
-            : <PrimaryButton label={tr(view.phase === 'failed' ? 'exp.retry' : 'exp.go')} disabled={offline} onPress={() => { void go(); }} />}
+            // L679: offline there is nothing to start, so "close" takes the button's place
+            : offline
+              ? <GlassButton size="cta" testID="exp-close" label={tr('common.close')} onPress={() => a.closeSheet()} />
+              : <PrimaryButton label={tr(view.phase === 'failed' ? 'exp.retry' : 'exp.go')} onPress={() => { void go(); }} />}
         </>
       )}
     </Sheet>

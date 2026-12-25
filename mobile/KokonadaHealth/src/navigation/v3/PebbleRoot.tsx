@@ -208,10 +208,10 @@ function DeviceSheets() {
 
 /** The surface's mood from the store: primitives only (zustand re-renders on every new object a selector returns). */
 function useSurfaceMood(screen: Screen) {
-  const { taps, bodyState, afterMode, pulseWord } = useApp(useShallow((s) => ({
-    taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, pulseWord: s.grantId ? s.pulse.data?.body.bodyState ?? null : null,
+  const { taps, bodyState, afterMode, pulseWord, lastMood } = useApp(useShallow((s) => ({
+    taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, pulseWord: s.grantId ? s.pulse.data?.body.bodyState ?? null : null, lastMood: s.lastMood,
   })));
-  return useMemo(() => surfaceMoodOf({ screen, taps, bodyState, afterMode, pulseWord }), [screen, taps, bodyState, afterMode, pulseWord]);
+  return useMemo(() => surfaceMoodOf({ screen, taps, bodyState, afterMode, pulseWord, lastMood }), [screen, taps, bodyState, afterMode, pulseWord, lastMood]);
 }
 
 export function PebbleRoot() {

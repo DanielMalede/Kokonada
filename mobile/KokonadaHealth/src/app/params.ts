@@ -15,6 +15,8 @@ export const PAUSE_END_MIN = 15;
 export const EXT_NOTE_MS = 1_500;
 /** RA-B19: a pause Spotify did not answer in time is still the person's own when it is heard within this. PROPOSED number. */
 export const LATE_PAUSE_MS = 15_000;
+/** MB-754: a pause passed PAUSE_END_MIN and Spotify did not say whether it plays: it is asked again this long after. PROPOSED number. */
+export const PAUSE_ASK_AGAIN_MS = 30_000;
 /** RA-2: the waits before set_playing is sent again (same setId, S-03 is idempotent by setId); then the set failed. */
 export const SET_PLAYING_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
 /** RA-17: a build with no playlist_ready or playlist_error by then has failed as a timeout (the points are kept). */
@@ -27,6 +29,8 @@ export const BUILD_WATCHDOG_MS = 90_000;
 export const GEN_SLOW_MS = 12_000;
 /** A socket that is down this long during a build is a lost connection, not a blink (the phone's own "offline" is at once). */
 export const GEN_OFF_GRACE_MS = 8_000;
+/** MB-770: a build asked for again as the same request brings its result by then (the server cuts a build at 30 s), or a new one is asked for. PROPOSED number. */
+export const GEN_REPEAT_MS = 35_000;
 /** The build a busy server refused is sent again after these waits, then it has failed. */
 export const GEN_BUSY_RETRY_MS: readonly number[] = [15_000, 45_000];
 /** Socket ack deadline for the v3 set events (client side). */

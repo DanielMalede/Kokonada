@@ -4,11 +4,14 @@
 // boundary — and the adapter starts the next one. Its own playUri calls are expected, never boundaries.
 // What happens on each call, report, answer and timeout is decided by one pure state machine (spotifyPlayerMachine.ts,
 // #378 track 2 round 7); this file only runs its effects against App Remote and feeds their outcomes back as events.
-import { NO_ANSWER, type PlayerPort, type PlayerState, type BoundaryCauseOrNull, type PlayerLink, type PlayerSound } from './ports/player';
+import type { NoAnswer, PlayerPort, PlayerState, BoundaryCauseOrNull, PlayerLink, PlayerSound } from './ports/player';
 import type { PauseCause } from '../native';
 import { soundPlace } from './soundPlace';
 import { within } from './within';
 import { initialState, live, soundOf, step, type Effect, type MachineEvent, type MachineState } from './spotifyPlayerMachine';
+
+/** RA-B19: the `code` of a pause or a resume Spotify took and did not answer in time. */
+export const NO_ANSWER: NoAnswer = 'NO_ANSWER';
 
 export type RemoteState = { trackUri: string | null; isPaused: boolean; positionMs?: number; durationMs?: number };
 
@@ -16,6 +19,8 @@ export interface RemoteLike {
   playUri(uri: string): Promise<void>;
   /** MB-661: plays a playlist from this place in it, with shuffle and repeat off. Absent: a set is played song by song. */
   playAt?(contextUri: string, index: number): Promise<void>;
+  /** MB-755: no set of ours is on any more: what was turned off in Spotify for it can come back. */
+  setOver?(): void;
   /** The link's own state stream ended. It says nothing of the music. */
   onDropped?(cb: () => void): () => void;
   pause(): Promise<void>;
@@ -153,9 +158,13 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       watching = on;
       if (!on) place.reset();
       remote.phone?.watch(on);
+      if (!on) remote.setOver?.();
     }
     if (on) place.changed();
   };
+
+  /** MB-754: Spotify plays the person's own music; the stop that ends the set for it does not pause that. */
+  let theirs = false;
 
   const run = (f: Effect) => {
     switch (f.kind) {
@@ -180,6 +189,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       case 'pause':
       case 'resume': {
         const ref = f.ref;
+        if (f.kind === 'pause' && theirs && ref !== undefined) { theirs = false; dispatch({ type: 'answer', ref, ok: true }); break; }
         const asked = attempt(() => (f.kind === 'pause' ? remote.pause() : remote.resume()));
         if (ref === undefined) { asked.catch(() => undefined); break; } // nobody waits for it
         within(asked, ANSWER_MS, () => Promise.reject(Object.assign(new Error('no answer from Spotify'), { code: NO_ANSWER }))).then(
@@ -204,6 +214,13 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
         const id = f.startId;
         const read = remote.getPlayerState ? attemptRead() : Promise.resolve(null);
         void read.then((st) => dispatch({ type: 'read', startId: id, st, at: Date.now() }));
+        break;
+      }
+      case 'why': {
+        const id = f.id;
+        // No timer here: with the screen off it would stand still, and the next song with it.
+        const ask = async () => (await remote.phone?.pauseCause(0)) ?? null;
+        void ask().catch(() => null).then((c) => dispatch({ type: 'why', id, held: c === 'call' || c === 'ear' }));
         break;
       }
       case 'emit':
@@ -261,6 +278,21 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     dispatch({ type: 'report', st, at: Date.now() });
     return true;
   };
+  const playsNow = async (): Promise<boolean | null> => {
+    if (state.disposed || !live(state)) return false;
+    if (state.start) return null; // a song is on its way
+    const at = state.lastStartId;
+    // Spotify closed during the pause: opening the link would start it again only to be asked.
+    const read = async () => (!state.gone && !state.away && remote.getPlayerState && (await link()) === 'connected' ? attemptRead() : null);
+    const st = await within(read(), ANSWER_MS, () => null);
+    if (state.disposed || !live(state)) return false;
+    if (state.start || state.lastStartId !== at) return null;
+    if (!st) return (await remote.phone?.sounding().catch(() => null)) === false ? false : null;
+    if (st.isPaused || !st.trackUri) return false;
+    const ours = st.trackUri === (state.actual ?? state.uris[state.index]) || (state.context !== null && state.uris.includes(st.trackUri));
+    if (ours) dispatch({ type: 'report', st, at: Date.now() }); else theirs = true;
+    return ours;
+  };
   // MB-661: song by song, every start opens the link. A playlist needs none, so a link that went would leave the set unseen.
   let relink: ReturnType<typeof setTimeout> | null = null;
   const unseen = () => !state.disposed && state.context !== null && live(state) && state.playing && !state.gone;
@@ -273,15 +305,16 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   };
   const unDropped = remote.onDropped?.(() => linkAgain(RELINK_MS));
   const unClosed = remote.onClosed?.(() => { void onClosed(); linkAgain(RELINK_MS); });
-  const unsubscribe = remote.onPlayerStateChanged((st) => dispatch({ type: 'report', st, at: Date.now() }));
+  const unsubscribe = remote.onPlayerStateChanged((st) => { theirs = false; dispatch({ type: 'report', st, at: Date.now() }); });
 
   return {
-    play: (list, { contextUri: context } = {}) => call<boolean>((ref) => ({
+    play: (list, { contextUri: context } = {}) => { theirs = false; return call<boolean>((ref) => ({
       type: 'play', uris: list, ref,
       context: context && remote.playAt && opts.asPlaylist?.() && sameOrder(list, context) ? context : null,
-    })).then((ok) => ok === true),
+    })).then((ok) => ok === true); },
     replaceTail: (from, uris) => call<boolean>((ref) => ({ type: 'tail', from, uris, ref })).then((ok) => ok === true),
     look: async () => { await look(); },
+    playsNow,
     pause: () => call<void>((ref) => ({ type: 'pause', ref })),
     resume: () => call<void>((ref) => ({ type: 'resume', ref })),
     async connect({ interactive }) {

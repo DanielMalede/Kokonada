@@ -14,6 +14,9 @@ import { space } from '../../../app/theme/pebble';
 import { Card, GlassCta, LinkButton, PageScroll, Para } from './kit';
 import { useOnce } from './useOnce';
 
+/** The page is one centred column (prototype L627: `.ab.c`); only the warning tile reads from the start (`text-align:start`). */
+const CENTRED = { textAlign: 'center' } as const;
+
 export function DelPendScreen() {
   const tr = useT();
   const a = useActions();
@@ -35,16 +38,16 @@ export function DelPendScreen() {
         {queued ? <PrimaryButton label={tr('delpend.now')} busy={once.busy} onPress={() => { void once.run(() => a.retryDeletion().catch(() => 'failed' as const)); }} /> : null}
         {check}
         <GlassCta label={tr('delpend.support')} onPress={() => a.openSheet({ kind: 'support' })} />
-        {queued ? <LinkButton label={tr('delpend.cancel')} onPress={() => { void once.run(() => a.cancelDeletion().catch(() => 'unavailable' as const)); }} /> : null}
+        {queued ? <LinkButton centered label={tr('delpend.cancel')} onPress={() => { void once.run(() => a.cancelDeletion().catch(() => 'unavailable' as const)); }} /> : null}
       </View>
     )}>
       <PebbleSpace />
       <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr(del.phase === 'busy' ? 'delpend.busy' : 'delpend.title')}</PGText>
-      <Para size={16} line={1.55} style={{ textAlign: 'center' }}>{tr(queued ? 'delpend.waiting' : 'delpend.step1')}</Para>
-      {unknown ? <Para size={16} line={1.55} live testID="delpend-unknown">{tr('delpend.unknown')}</Para> : null}
-      {del.check === 'checking' ? <Para size={16} line={1.55} live>{tr('delpend.checking')}</Para> : null}
-      {queued && del.tries > 0 ? <Para size={16} line={1.55}>{tr('delpend.tries', { n: del.tries, since })}</Para> : null}
-      <Para size={16} line={1.55}>{tr('delpend.locked')}</Para>
+      <Para size={16} line={1.55} style={CENTRED}>{tr(queued ? 'delpend.waiting' : 'delpend.step1')}</Para>
+      {unknown ? <Para size={16} line={1.55} live testID="delpend-unknown" style={CENTRED}>{tr('delpend.unknown')}</Para> : null}
+      {del.check === 'checking' ? <Para size={16} line={1.55} live style={CENTRED}>{tr('delpend.checking')}</Para> : null}
+      {queued && del.tries > 0 ? <Para size={16} line={1.55} style={CENTRED}>{tr('delpend.tries', { n: del.tries, since })}</Para> : null}
+      <Para size={16} line={1.55} style={CENTRED}>{tr('delpend.locked')}</Para>
       {/* One tile (prototype L629): the moments that never went up come first, then the warning about uninstalling; shown while the request is only queued. */}
       {queued ? (
         <Card testID="delpend-uninstall">

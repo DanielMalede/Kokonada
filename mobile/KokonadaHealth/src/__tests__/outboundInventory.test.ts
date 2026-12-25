@@ -114,9 +114,10 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/state/v3/accountSlice.ts': X('const { svc, set, get, ... } = c destructures the store\'s own state getter and setter from the slice context; state access, not a request', { verbCall: 1 }),
   'modules/spotify-remote/src/index.ts': X('IPC to the Spotify app on the phone (track URIs and playback commands); the app talks to Spotify, not to our server, and carries no typed text', { native: 6 }),
   'modules/spotify-remote/src/NativeSpotifyRemote.ts': X('The same Spotify App Remote module spec: device IPC, no network of ours, no typed text', { native: 2 }),
-  // 15: the words kept on this phone (WordsStore.get, no request), the moment read again for a retune (GET, no body), and five
-  // missed.delete(...) on the in-memory Set of start reads still to ask again (orphan, consent twice, features, spotify; no request).
-  'src/state/v3/appStore.ts': C('C2', { verbCall: 15 }),
+  // 16: the words kept on this phone (WordsStore.get, no request), the moment read again for a retune (GET, no body), and five
+  // missed.delete(...) on the in-memory Set of start reads still to ask again (orphan, consent twice, features, spotify; no request). The
+  // 16th is onTheWay.delete(clientId) on the in-memory Set of notes being sent now (MB-737); the send itself is momentsApi's.
+  'src/state/v3/appStore.ts': C('C2', { verbCall: 16 }),
   // MB-515: files the AST scan found that the text scan could not. Each is read and recorded.
   'src/auth/authSession.ts': X('listeners.delete(listener) on a Set of in-memory session listeners; no request, no body', { verbCall: 1 }),
   'src/health/healthLane.ts': X('listeners.delete(l) on a Set of in-memory lane listeners; no request, no body', { verbCall: 1 }),

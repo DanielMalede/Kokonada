@@ -14,10 +14,12 @@ import { glassLook } from './glassStyle';
 import { DialogCard, Scrim } from './layers';
 import { BusyBar } from './Moments';
 import { sizeSp } from '../type/typeScale';
-import { CTA_DP, OFF_OPACITY, PILL, SENTENCE_LINE, VISUAL_PAD_Y, WEIGHT_MEDIUM } from './metrics';
+import { CTA_DP, OFF_OPACITY, PILL, SENTENCE_LINE, SPACE, VISUAL_PAD_Y, WEIGHT_MEDIUM } from './metrics';
 
 const AT_REST = 1;
 const SENTENCE_SP = sizeSp('label', AT_REST);
+/** The narrow pair's own line height: 1.25 of its 14 (bgintro :1047). */
+const TIGHT_LINE = 1.25;
 
 /** The two buttons stand 10 apart (the prototype's grid gap). */
 const PAIR_GAP_DP = 10;
@@ -108,7 +110,8 @@ export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, o
   );
 }
 
-export type EqualButton = { testID: string; label: string; onPress: () => void; /** The one that is running: it says so in its own place and is not dimmed (:653). */ busy?: boolean };
+export type EqualButton = { testID: string; label: string; onPress: () => void; /** The one that is running: it says so in its own place and is not dimmed (:653). */ busy?: boolean;
+  /** The prototype's narrow pair (bgintro, :1047): the words at 14 on 1.25 with 8 either side, where the glass pill's are 16. */ small?: boolean };
 /** Two buttons nobody can tell apart but by their words (R-04): the same glass, size and weight, side by side, or one above the other when they do not fit. */
 export function EqualPair({ buttons, busy = false, testID }: { buttons: readonly [EqualButton, EqualButton]; busy?: boolean; testID?: string }) {
   const env = usePG();
@@ -118,13 +121,13 @@ export function EqualPair({ buttons, busy = false, testID }: { buttons: readonly
   const stackPairs = env.stackPairs || wrapped === words;
   return (
     <View testID={testID} style={[styles.actions, { flexDirection: stackPairs ? 'column' : 'row' }]}>
-      {buttons.map((b, i) => <DialogButton key={i} id={b.testID} label={b.label} onPress={b.onPress} busy={b.busy} disabled={busy} stack={stackPairs} onWrap={() => setWrapped(words)} />)}
+      {buttons.map((b, i) => <DialogButton key={i} id={b.testID} label={b.label} onPress={b.onPress} busy={b.busy} small={b.small} disabled={busy} stack={stackPairs} onWrap={() => setWrapped(words)} />)}
     </View>
   );
 }
 
 /** One of the two equal buttons: the same glass pill whichever it is. */
-function DialogButton({ id, label, onPress, disabled, busy = false, stack, onWrap }: { id: string; label: string; onPress: () => void; disabled: boolean; busy?: boolean; stack: boolean; onWrap: () => void }) {
+function DialogButton({ id, label, onPress, disabled, busy = false, small = false, stack, onWrap }: { id: string; label: string; onPress: () => void; disabled: boolean; busy?: boolean; small?: boolean; stack: boolean; onWrap: () => void }) {
   const env = usePG();
   return (
     <View style={stack ? styles.fullWidth : styles.half}>
@@ -136,9 +139,9 @@ function DialogButton({ id, label, onPress, disabled, busy = false, stack, onWra
         accessibilityState={busy ? { busy } : undefined}
         disabled={disabled}
         style={styles.stretch}
-        visualStyle={[styles.button, glassLook(env, PILL, 'button'), disabled && !busy ? styles.off : null]}
+        visualStyle={[styles.button, small ? styles.tight : null, glassLook(env, PILL, 'button'), disabled && !busy ? styles.off : null]}
       >
-        <PGText step="body" weight={WEIGHT_MEDIUM} tone={busy ? 2 : 1} accessibilityLiveRegion={busy ? 'polite' : undefined} onTextLayout={stack ? undefined : (e) => { if (e.nativeEvent.lines.length > 1) onWrap(); }} style={styles.centred}>{label}</PGText>
+        <PGText step={small ? 'label' : 'body'} weight={WEIGHT_MEDIUM} tone={busy ? 2 : 1} accessibilityLiveRegion={busy ? 'polite' : undefined} onTextLayout={stack ? undefined : (e) => { if (e.nativeEvent.lines.length > 1) onWrap(); }} style={small ? [styles.centred, styles.tightText] : styles.centred}>{label}</PGText>
       </Pressable48>
     </View>
   );
@@ -154,5 +157,7 @@ const styles = StyleSheet.create({
   fullWidth: { alignSelf: 'stretch' },
   stretch: { alignSelf: 'stretch' },
   off: { opacity: OFF_OPACITY },
+  tight: { paddingHorizontal: SPACE.s8 },
+  tightText: { lineHeight: sizeSp('label', AT_REST) * TIGHT_LINE },
   button: { minHeight: CTA_DP, paddingVertical: VISUAL_PAD_Y, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
 });

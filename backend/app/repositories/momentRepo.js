@@ -61,6 +61,15 @@ async function findOwned(userId, momentId) {
   return Moment.findOne({ _id: momentId, userId });
 }
 
+/**
+ * BE-828 (H-61): the account's own note by the client id it saved it under. The filter is the account's, so another
+ * account's moment with the same id is never read: a miss and a stranger's id are the same null.
+ */
+async function findByClientId(userId, clientId) {
+  if (typeof clientId !== 'string') return null;
+  return Moment.findOne({ userId, clientId });
+}
+
 /** Ends the moment once: a retried end (RA-8) keeps the first end time. */
 async function endMoment(userId, momentId, endedAt = new Date()) {
   const m = await Moment.findOneAndUpdate({ _id: momentId, userId, status: { $ne: 'ended' } }, { $set: { status: 'ended', endedAt } }, { new: true });
@@ -200,6 +209,6 @@ async function list(userId, { before = null, limit = 20 } = {}) {
 }
 
 module.exports = {
-  createSetMoment, createNote, findOwned, endMoment, rowsOf, hrSourcesOf, appendRow, dropHrRow, eraseHrRows, mirrorOffers,
+  createSetMoment, createNote, findOwned, findByClientId, endMoment, rowsOf, hrSourcesOf, appendRow, dropHrRow, eraseHrRows, mirrorOffers,
   saveTracks, tracksOf, setAnswers, deleteMoment, list, isId,
 };

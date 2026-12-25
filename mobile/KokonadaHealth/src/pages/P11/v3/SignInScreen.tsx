@@ -99,8 +99,8 @@ export function SignInScreen() {
           {busy ? <Txt v="caption" tone={2} live style={{ textAlign: 'center' }}>{tr('si.google.busy')}…</Txt> : null}
           {emailOn ? (
             <View testID="signin-email-row" style={{ flexDirection: 'row', gap: M.pair }}>
-              <GlassButton testID="glass" label={tr('si.email.signup')} onPress={() => email('signup')} style={{ flex: 1, minHeight: 50 }} />
-              <GlassButton testID="glass" label={tr('si.email.login')} onPress={() => email('login')} style={{ flex: 1, minHeight: 50 }} />
+              <GlassButton testID="glass" label={tr('si.email.signup')} onPress={() => email('signup')} compact style={{ flex: 1, minHeight: 50 }} />
+              <GlassButton testID="glass" label={tr('si.email.login')} onPress={() => email('login')} compact style={{ flex: 1, minHeight: 50 }} />
             </View>
           ) : null}
           <QuietButton underline testID="signin-privacy" label={tr('si.privacy')} onPress={() => a.openDoc('privacy')} style={LINK_CENTER} />

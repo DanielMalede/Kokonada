@@ -1,6 +1,8 @@
 // The mini player on the board while a set plays (prototype MINI :440, .mini): the cover (38, corner 4, drawn whole; a calm placeholder
 // when the track has none), Spotify's mark (the full logo at its smallest allowed height, never on the cover, never recoloured), the
 // track and its artist on the glass; a tap goes back to the player, the 48 dp button pauses and plays (glyph 24).
+// A press on the cover or the mark is a press on the row, as in the prototype (:65): it opens the playing screen, which holds the song's
+// link-back to Spotify (TitleRow). This player carries the attribution (the mark and the cover) and no link of its own.
 // After the set has ended it stays with "הסט הסתיים" in the artist's place (MST :928); its button is "play" (STOP :925) and, there being
 // nothing left to resume, opens the playing screen, where the end card has the way on.
 // When the music has stopped or plays elsewhere, a line says so in the artist's place (MST :928) and the button is "play" and goes on

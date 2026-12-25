@@ -2,15 +2,17 @@
 // L931-933, L1045-1047, L1117-1119, L1201, L646-652, L1340-1350, L895). Every sheet is drawn by the real component over the real
 // store; what the phone must show to the eye is in the hand-over, not here.
 import React from 'react';
+import { Text } from 'react-native';
 import { accountMount, act, byTestId, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { pressables, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
-import { EqualPair, GlassButton, Glyph, Note, PrimaryButton, QuietButton } from '../../../../app/ui/primitives';
+import { EqualPair, GlassButton, Glyph, Note, PrimaryButton, QuietButton, SystemSheet } from '../../../../app/ui/primitives';
 import { Field } from '../../../../app/ui/forms';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 import { maskEmail } from '../maskEmail';
-import { Group, Row } from '../kit';
+import { Card, Group, Row } from '../kit';
 import { EmChgSheet, PwChgSheet } from '../StepUpSheets';
+import { DelDialog } from '../DeleteSheets';
 
 const he = (k: StrKey, v?: Record<string, string | number>) => t(k, 'he', v);
 const GOOGLE = { id: 'u1', kind: 'google' as const, email: 'g@example.com', newPhoneUntil: null };
@@ -328,5 +330,179 @@ describe('small dialogs: the emphasis the prototype gives them (36)', () => {
     expect(r.root.findAllByType(GlassButton).map((b) => b.props.label)).toEqual([he('support.abuse')]);
     const links = r.root.findAllByType(QuietButton).filter((b) => b.props.label === he('vault.rights') || b.props.label === he('support.lost'));
     expect(links.map((b) => [b.props.label, b.props.underline])).toEqual([[he('vault.rights'), true], [he('support.lost'), true]]);
+  });
+});
+
+// The second pass over every sheet, state by state (coordinator's message): what the prototype draws in each state.
+const linkLabels = (root: Node) => root.findAllByType(QuietButton).filter((b) => b.props.underline === true).map((b) => b.props.label);
+
+describe('export sheet states (L676-679)', () => {
+  const open = async (view: object, setup?: (h: Awaited<ReturnType<typeof accountMount>>) => void) => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.store.setState({ exportView: view } as never);
+    setup?.(h);
+    h.s().openSheet({ kind: 'exp' });
+    return { h, r: await h.mount(<Blank />) };
+  };
+
+  it('failed: the note stands at the top of the sheet, before the words', async () => {
+    const { r } = await open({ phase: 'failed', handle: null, sizeLabel: null });
+    const notes = r.root.findAllByType(Note);
+    expect(notes.map((n) => n.props.children)).toEqual([he('exp.fail')]);
+    const all = texts(r.root);
+    expect(all.indexOf(he('exp.fail'))).toBeLessThan(all.indexOf(he('exp.intro')));
+    expect(labels(r.root)).toContain(he('exp.retry'));
+  });
+
+  it('the moments not sent are said inside the intro paragraph, before "they include", not as a line after the list', async () => {
+    const { r } = await open({ phase: 'idle', handle: null, sizeLabel: null }, (h) => { h.store.setState({ pendingMoments: [{}, {}] as never } as never); });
+    const unsent = he('exp.unsentN', { n: 2 });
+    // One paragraph holds the intro, the sentence and "they include"; the sentence is its own, heavier, nested part.
+    const paragraph = r.root.findAllByType(Text).filter((n: Node) => texts(n).includes(he('exp.intro')))[0];
+    expect(texts(paragraph)).toContain(unsent);
+    expect(texts(paragraph)).toContain(he('exp.intro.list'));
+    expect(count(r.root, unsent)).toBe(1);
+    const all = texts(r.root);
+    expect(all.indexOf(unsent)).toBeLessThan(all.indexOf(he('exp.i.account')));
+    expect(he('exp.intro.list')).toBe('הם כוללים:');
+  });
+
+  it('offline: a note and "close" take the place of the start button', async () => {
+    const { h, r } = await open({ phase: 'idle', handle: null, sizeLabel: null }, (x) => x.s().setOnline(false));
+    expect(r.root.findAllByType(Note).map((n) => n.props.children)).toEqual([he('exp.offline')]);
+    expect(labels(r.root)).not.toContain(he('exp.go'));
+    await act(() => r.root.findAllByType(GlassButton).filter((b) => b.props.label === he('common.close'))[0].props.onPress());
+    expect(h.s().sheet).toBeNull();
+  });
+});
+
+describe('sign-out and deletion dialogs (L931-933, L658)', () => {
+  it('the sentence that the data on the phone is erased stays when something is unsent, and where it comes from', async () => {
+    // The prototype's unsent branch leaves it out, but the app wipes the journal words at every sign-out (appStore.ts, MB-718) and
+    // "אי אפשר לשחזר אותן" has no "them" without it (MB-488). Nothing may erase what it does not say.
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    await act(() => h.store.setState({ pendingMoments: [{}] as never }));
+    h.s().openSheet({ kind: 'logout' });
+    const r = await h.mount(<Blank />);
+    expect(texts(r.root)).toContain(he('logout.body'));
+    expect(texts(r.root)).toContain(he('logout.cannot'));
+  });
+
+  it('offline the sign-out and the deletion do not offer a copy of the data first (L930, L658)', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().setOnline(false);
+    h.s().openSheet({ kind: 'logout' });
+    const r = await h.mount(<Blank />);
+    expect(labels(r.root)).not.toContain(he('logout.export'));
+    await act(() => h.s().openSheet({ kind: 'del' }));
+    await flushAll();
+    expect(labels(r.root)).not.toContain(he('logout.export'));
+  });
+
+  it('online both offer it', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().openSheet({ kind: 'logout' });
+    const r = await h.mount(<Blank />);
+    expect(labels(r.root)).toContain(he('logout.export'));
+  });
+
+  it('deletion: a wrong password marks the password field itself, not a line under the buttons', async () => {
+    const h = await harness();
+    h.store.setState({ session: EMAIL, deviceLock: 'none' } as never);
+    h.s().openSheet({ kind: 'del' } as never);
+    jest.spyOn(h.s(), 'refreshDeviceLock').mockResolvedValue(undefined as never);
+    jest.spyOn(h.s(), 'deleteAccount').mockResolvedValue('wrong_password' as never);
+    const r = await h.mount(<DelDialog />);
+    await typeIn(r.root, 'del-password', 'nope');
+    const confirm = r.root.findAll((n: Node) => n.props.testID === 'erasure-action' && typeof n.props.onPress === 'function');
+    await act(async () => { confirm[confirm.length - 1].props.onPress(); });
+    await flush();
+    expect(r.root.findAllByType(Field).map((f) => f.props.error)).toEqual([he('del.pwWrong')]);
+  });
+});
+
+describe('links the prototype underlines (.link)', () => {
+  it('deletion: "no password, get a code" is a link', async () => {
+    const h = await harness();
+    h.store.setState({ session: EMAIL, deviceLock: 'none' } as never);
+    h.s().openSheet({ kind: 'del' } as never);
+    jest.spyOn(h.s(), 'refreshDeviceLock').mockResolvedValue(undefined as never);
+    const r = await h.mount(<DelDialog />);
+    expect(linkLabels(r.root)).toEqual([he('del.noPassword')]);
+  });
+
+  it('password change: "I forgot the current password" is a link', async () => {
+    const h = await harness();
+    h.s().openSheet({ kind: 'pwchg' } as never);
+    const r = await h.mount(<PwChgSheet />);
+    expect(linkLabels(r.root)).toEqual([he('pwchg.forgot')]);
+  });
+
+  it('email change: "fix the email" is a link', async () => {
+    const h = await harness();
+    h.store.setState({ session: EMAIL } as never);
+    h.s().openSheet({ kind: 'emchg' } as never);
+    jest.spyOn(h.s(), 'requestEmailChange').mockResolvedValue('sent' as never);
+    const r = await h.mount(<EmChgSheet />);
+    await typeIn(r.root, 'em-current', 'old-secret');
+    await typeIn(r.root, 'em-new', 'new@example.com');
+    await act(async () => { primary(r.root).props.onPress(); });
+    await flush();
+    expect(linkLabels(r.root)).toEqual([he('emchg.fix')]);
+  });
+
+  it('changed terms: "read the full terms" is a link', async () => {
+    const h = await accountMount();
+    h.s().openSheet({ kind: 'termschg' });
+    const r = await h.mount(<Blank />);
+    expect(linkLabels(r.root)).toEqual([he('termschg.read')]);
+  });
+});
+
+describe('the code sheet (L1199-1210)', () => {
+  const open = async (extra: object = {}) => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.store.setState({ sheet: { kind: 'stepup', back: { kind: 'exp' } }, stepUp: { action: 'export', sent: false, sendErr: null, err: null, busy: false, ...extra } } as never);
+    return { h, r: await h.mount(<Blank />) };
+  };
+
+  it('"confirm" and "cancel" are two glass buttons, "send a new code" and "I can\'t get to my email" are links, in that order', async () => {
+    const { r } = await open();
+    const sheet = r.root.findAll((n: Node) => n.props.testID === 'stepup-sheet' && typeof n.type === 'string')[0];
+    expect(sheet.findAllByType(PrimaryButton)).toHaveLength(0);
+    expect(sheet.findAllByType(GlassButton).map((b) => b.props.label)).toEqual([he('su.ok'), he('common.cancel')]);
+    expect(linkLabels(sheet)).toEqual([he('su.resend'), he('su.noMail')]);
+  });
+
+  it('the answer that no code can be sent is a note at the top', async () => {
+    const { r } = await open({ sendErr: 'offline' });
+    expect(r.root.findAllByType(Note).map((n) => n.props.children)).toEqual([he('su.offline')]);
+  });
+
+  it('"I can\'t get to my email" opens a glass tile with its words and the support button', async () => {
+    const { r } = await open();
+    const link = r.root.findAllByType(QuietButton).filter((b) => b.props.label === he('su.noMail'))[0];
+    await act(() => link.props.onPress());
+    expect(r.root.findAll((n: Node) => n.props.testID === 'stepup-nomail').length).toBeGreaterThan(0);
+    expect(r.root.findAllByType(Card).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the notification dialog Android draws (L1046)', () => {
+  it('is drawn as Android\'s own sheet: "allow" filled, "do not allow" quiet under it', async () => {
+    const h = await harness();
+    h.s().openSheet({ kind: 'ntfsys', after: 'remind' } as never);
+    const { NtfSysSheet } = require('../NotifSheets') as typeof import('../NotifSheets');
+    const r = await h.mount(<NtfSysSheet />);
+    const sys = r.root.findAllByType(SystemSheet);
+    expect(sys).toHaveLength(1);
+    expect(sys[0].props.note).toBe(he('ntfsys.note'));
+    expect(sys[0].props.title).toBe(he('ntfsys.title'));
+    expect(sys[0].props.actions.map((x: { label: string; filled?: boolean }) => [x.label, !!x.filled])).toEqual([[he('ntfsys.allow'), true], [he('ntfsys.deny'), false]]);
   });
 });

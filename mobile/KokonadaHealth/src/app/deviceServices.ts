@@ -8,7 +8,7 @@
 import { parseSpotifyConnectReturn } from '../experience/profile/spotifyConnectReturn';
 import { hcReadKey, notifyHealthReadGateChanged } from '../health/healthReadGate';
 import {
-  defaultPrefs, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type ReminderTime, type SpotifyConnectResult,
+  defaultPrefs, SPOTIFY_HOME, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type ReminderTime, type SpotifyConnectResult,
 } from '../state/v3/deviceServices';
 
 type Res<T> = { ok: true; data: T } | { ok: false; error: string; code?: string };
@@ -190,6 +190,13 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
           // RA-34: a check that throws tells nothing: no jump to the Play listing on a guess.
           if (deps.spotifyInstalled && (await deps.spotifyInstalled().catch(() => true))) return;
           try { await deps.links.open(STORE_PAGE); } catch { /* nothing can open it */ }
+          return;
+        }
+        if (uri === SPOTIFY_HOME) {
+          // UI-1036: the door at the end of a list. Missing Spotify is the Play listing; installed, or a check that cannot tell, a link (a web
+          // address opens in Spotify's app when it is there and in the browser when it is not, so a guess costs nothing).
+          const missing = deps.spotifyInstalled ? (await deps.spotifyInstalled().then((v) => !v, () => false)) : false;
+          try { await deps.links.open(missing ? STORE_PAGE : SPOTIFY_HOME); } catch { /* nothing can open it */ }
           return;
         }
         const m = SPOTIFY_ITEM.exec(uri);

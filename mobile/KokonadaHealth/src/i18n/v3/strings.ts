@@ -48,6 +48,9 @@ export const STRINGS = {
   'session.title.how': { he: 'מה ההרגשה?', en: 'How do you feel?' },
   'session.title.now': { he: 'ככה זה עכשיו.', en: 'This is how it is now.' },
   'session.title.body': { he: 'הגוף שלך עכשיו.', en: 'Your body, now.' },
+  // :522 ho: the body's title with the reading's age, and a returning person's sentence with the body word (UI-1005).
+  'session.title.bodyAge': { he: 'הגוף שלך, {when}.', en: 'Your body, {when}.', enStatus: 'drafted' },
+  'session.hint.bodyGreet': { he: 'לפי הדופק הגוף {body}. ו{ask}', en: 'By your pulse your body is {body}. {ask}', enStatus: 'drafted' },
   'session.title.after': { he: 'ואיך עכשיו?', en: 'How is it now?' },
   'session.hint.empty': { he: 'נגיעה בחלוק מסמנת נקודה, עד שלוש.', en: 'Touch the pebble to mark a point, up to three.' },
   'session.hint.body': { he: 'ומה ההרגשה? נגיעה בחלוק תוסיף אותה.', en: 'And how do you feel? Touch the pebble to add it.' },
@@ -100,6 +103,7 @@ export const STRINGS = {
   'age.now': { he: 'עכשיו', en: 'now' },
   'age.min': { he: 'לפני {n} דק׳', en: '{n} min ago', enStatus: 'drafted' },
   'age.hours': { he: 'לפני {n} שעות', en: '{n} hours ago', enStatus: 'drafted' },
+  'age.someMin': { he: 'לפני כמה דקות', en: 'a few minutes ago', enStatus: 'drafted' },
   'greet.morning': { he: 'בוקר טוב', en: 'Good morning' },
   'greet.noon': { he: 'צהריים טובים', en: 'Good afternoon' },
   'greet.evening': { he: 'ערב טוב', en: 'Good evening' },

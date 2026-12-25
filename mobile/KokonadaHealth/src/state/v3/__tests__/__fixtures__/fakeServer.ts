@@ -74,6 +74,10 @@ export class FakeServer {
   failPlanPut = false;
   /** The build's result never reaches the phone (the socket dropped mid-build after the ack). */
   dropResult = false;
+  /** How many sets were built (each one costs provider requests). */
+  builds = 0;
+  /** BE-807: the playlist_ready of each built set, sent again to a repeated set_start while the set is pending. */
+  private readyHeld = new Map<string, unknown>();
   failLearnedReset = false;
   /** H-10 refuses with a 500. */
   failForget = false;
@@ -149,7 +153,11 @@ export class FakeServer {
 
   private setStart(p: ClientToServerV3['set_start']): ClientAcksV3['set_start'] {
     const prior = this.startAcks.get(p.reqId);
-    if (prior) return prior.ok ? { ...prior, duplicate: true } : prior;
+    if (prior) {
+      const held = prior.ok && this.sets.get(prior.setId)?.status === 'pending' ? this.readyHeld.get(prior.setId) : null;
+      if (held) queueMicrotask(() => { if (!this.dropResult) this.push('playlist_ready', held); });
+      return prior.ok ? { ...prior, duplicate: true } : prior;
+    }
     if ([...this.sets.values()].some((s) => s.status === 'playing')) return { ok: false, code: 'SET_ALREADY_PLAYING' };
     let plan: PlanSnapshot;
     let taps: Tap[];
@@ -176,18 +184,20 @@ export class FakeServer {
     this.sets.set(setId, { status: 'pending', from: p.from.kind, plan, reqId: p.reqId, momentId: null, cum: 0, trackIndex: 0, shown: [], answered: new Map(), pendingOffer: null, pendingD: null, unapplied: new Set(), taps });
     // Progress and the result arrive on the v2 events, keyed by reqId.
     queueMicrotask(() => {
-      if (this.dropResult) return;
-      this.push('playlist_building', { reqId: p.reqId, code: 'ASSEMBLING' });
-      if (this.opts.failBuild) {
+      if (!this.dropResult) this.push('playlist_building', { reqId: p.reqId, code: 'ASSEMBLING' });
+      if (this.opts.failBuild && !this.dropResult) {
         this.sets.delete(setId);
         this.startAcks.delete(p.reqId);
         this.push('playlist_error', { reqId: p.reqId, reason: this.opts.failBuild });
         return;
       }
-      this.push('playlist_ready', {
+      const ready = {
         reqId: p.reqId, setId, plan, trigger: 'set_start', mode: null, fallback: false, buffered: false, contextUri: this.contextUri, aims: null,
         tracks: [1, 2, 3, 4, 5].map((i) => ({ id: `t${i}`, uri: `spotify:track:t${i}`, recordingKey: null, title: `Song ${i}`, artist: `Artist ${i}`, receipt: null, ...(this.opts.covers ? FAKE_ART[i] : {}) })),
-      });
+      };
+      this.builds += 1;
+      this.readyHeld.set(setId, ready);
+      if (!this.dropResult) this.push('playlist_ready', ready);
     });
     return ack;
   }

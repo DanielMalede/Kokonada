@@ -18,6 +18,7 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SpotifyMark } from '../../P3/v3/SpotifyMark';
+import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
 import { curveKey, dashSpans, samplePath, VIEW_H, VIEW_W } from './energyCurve';
 import { bidiIsolate } from '../../../design/pg/type/typeScale';
 import { accentFill } from '../../accentFill';
@@ -233,6 +234,7 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
   const tr = useT();
   const a = useActions();
   const queue = useApp(useShallow((s) => s.tracks.slice(s.player.index + 1, s.player.index + 3)));
+  const playLabel = useSpotifyLabel('play');
   const live = playingNow && queue.length > 0;
   const played = !live && !d.tracksExpired && !!d.tracks?.length;
   if (!live && !played) return null;
@@ -248,7 +250,7 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
             <Row key={`${t.uri}:${i}`} testID="rcpt-track" title={t.title ?? ''} sub={t.artist ?? ''}
               accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
               onPress={() => { void a.spotifyOpenApp(t.uri); }}
-              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{tr('upnext.playOn')}</Txt>} />
+              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{playLabel}</Txt>} />
           ))}
         </RowGroup>
       ) : <PlayedList momentId={d.momentId} variant="group" />}

@@ -142,21 +142,30 @@ const putAnswers = idempotent('moment_answers', async (req) => {
   },
 });
 
+/** "forget" of H-08 and H-61: absent is true; anything but 'true' or 'false' is no answer (null). */
+const forgetOf = (q) => (q === undefined ? true : (q === 'true' ? true : (q === 'false' ? false : null)));
+
+/**
+ * The one erasure both doors run (H-08, H-61): a playing set stops first, writing no learning for a moment that is
+ * going away; then what it taught (forget), the moment with its rows and tracks, and its idempotency records.
+ */
+async function erase(userId, m, forget) {
+  await engine.stopForDeletion({ userId, setId: String(m._id) });
+  if (forget) await learningRepo.deleteByMoment(userId, m._id);
+  await momentRepo.deleteMoment(userId, m._id);
+  // Its idempotency records go with it (SEC-379-2): a repeat must not answer for a moment that is gone.
+  await dropMomentRecords(userId, m._id);
+}
+
 // H-08
 async function remove(req, res, next) {
   try {
     const userId = uid(req);
-    const { momentId } = req.params;
-    const forget = req.query.forget === undefined ? true : req.query.forget !== 'false';
-    if (req.query.forget !== undefined && req.query.forget !== 'true' && req.query.forget !== 'false') return bad(res);
-    const m = await momentRepo.findOwned(userId, momentId);
+    const forget = forgetOf(req.query.forget);
+    if (forget === null) return bad(res);
+    const m = await momentRepo.findOwned(userId, req.params.momentId);
     if (!m) return res.status(204).end(); // a deletion that finds nothing is complete (spec r7)
-    // A playing set stops first, writing no learning for a moment that is going away.
-    await engine.stopForDeletion({ userId, setId: String(m._id) });
-    if (forget) await learningRepo.deleteByMoment(userId, m._id);
-    await momentRepo.deleteMoment(userId, m._id);
-    // Its idempotency records go with it (SEC-379-2): a repeat must not answer for a moment that is gone.
-    await dropMomentRecords(userId, m._id);
+    await erase(userId, m, forget);
     return res.status(204).end();
   } catch (err) {
     return next(err);
@@ -189,4 +198,20 @@ async function heartUnderOwnGrant(userId, moments, readRows) {
   return { admitted: still && moments.length === 1 && own(moments[0]), sources, rows };
 }
 
-module.exports = { createNote, list, getOne, putAnswers, remove };
+// H-61 (BE-828): the same deletion for a note the phone knows only by the clientId it saved it under. Always 204 for
+// a well-formed id: an unknown id, a repeat and another account's id are one answer, so it never says who has an id.
+async function removeByClient(req, res, next) {
+  try {
+    const userId = uid(req);
+    const { clientId } = req.params;
+    const forget = forgetOf(req.query.forget);
+    if (typeof clientId !== 'string' || !UUID_RE.test(clientId) || forget === null) return bad(res);
+    const m = await momentRepo.findByClientId(userId, clientId);
+    if (m) await erase(userId, m, forget);
+    return res.status(204).end();
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { createNote, list, getOne, putAnswers, remove, removeByClient };

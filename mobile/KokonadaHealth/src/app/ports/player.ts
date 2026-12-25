@@ -16,7 +16,7 @@ export type PlayerSound = 'ok' | 'loading' | 'stopped' | 'closed' | 'elsewhere';
 export type PlayerLink = 'connected' | 'needs_sign_in' | 'not_installed' | 'failed';
 
 /** RA-B19: the `code` of a pause or a resume the player took and did not answer in time: it may still happen. */
-export const NO_ANSWER = 'NO_ANSWER';
+export type NoAnswer = 'NO_ANSWER';
 
 export interface PlayerPort {
   /**
@@ -31,6 +31,12 @@ export interface PlayerPort {
   replaceTail?(fromIndex: number, uris: string[]): Promise<boolean>;
   /** Reads where the player is now and tells it as a change (the app was away and may have missed some). */
   look?(): Promise<void>;
+  /**
+   * MB-754: whether the set's music plays now, asked of the player itself after a time nothing was told; a yes is told as a
+   * change too. False: paused, closed, or it plays something that is not the set's (a stop after that leaves that music
+   * alone). Null: there was no answer. Absent: the player tells every change.
+   */
+  playsNow?(): Promise<boolean | null>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   next(): Promise<void>;

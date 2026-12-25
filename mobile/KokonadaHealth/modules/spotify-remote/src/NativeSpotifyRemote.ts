@@ -19,6 +19,8 @@ export interface Spec extends TurboModule {
   setShuffle(enabled: boolean): Promise<void>;
   setRepeat(mode: number): Promise<void>;
   getPlayerState(): Promise<{ isPaused: boolean; trackUri: string | null; positionMs: number; durationMs: number }>;
+  // Spotify's shuffle and repeat now (repeat: 0 off, 1 one song, 2 all).
+  getPlayOrder(): Promise<{ shuffle: boolean; repeat: number }>;
   // Spotify's own word on the account: whether a chosen song plays in full (Premium).
   getCapabilities(): Promise<{ canPlayOnDemand: boolean }>;
   // Moves the playback from another Spotify Connect device to this phone.

@@ -53,6 +53,15 @@ export class FakePlayer implements PlayerPort {
   }
   /** App Remote lost its link to Spotify: pause and resume reject, and nothing changes. */
   controlsFail = false;
+  /** What Spotify went over to while the app slept (nothing was told), until it is asked; 'no answer': it cannot be. */
+  unheard: 'plays' | 'no answer' | null = null;
+  asksPlays = 0;
+  async playsNow() {
+    this.asksPlays += 1;
+    if (this.unheard === 'no answer') return null;
+    if (this.unheard === 'plays') { this.unheard = null; this.playing = true; this.emit(null); }
+    return this.playing;
+  }
   async pause() { if (this.controlsFail) throw new Error('remote disconnected'); this.playing = false; this.emit(null); }
   async resume() {
     if (this.controlsFail) throw new Error('remote disconnected');

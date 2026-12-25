@@ -21,13 +21,19 @@ export type BoardInput = {
   miniHeight?: number;
   /** The context row's measured height (48 at 100% text). */
   ctxHeight: number;
+  /** The row's height without the context pill, measured while the pill rides in the top row (C-13): where the row then goes. */
+  rowHeight?: number;
   /** The primary button's measured height (50 at 100% text). */
   ctaHeight: number;
   /** Where the head column (title, sentence, list actions) ends, once measured. */
   headBottom?: number;
   /** The navigation bar's height (the system inset at the bottom): three buttons (48) lift the bottom parts (:192). */
   navBottom?: number;
+  /** The first run's coach is up: its measured height, and whether a button stands under the context row. */
+  coach?: { height: number; cta: boolean };
 };
+
+export type CoachPlace = { top: number; arrow: 'up' | 'down' };
 
 export type BoardLayout = {
   topRow: number;
@@ -41,7 +47,12 @@ export type BoardLayout = {
   /** The context row has no place under the pebble (three buttons with a set on, :192 .ctxrow.hasmini; or no room between the
    *  plate and the button on a short phone): its pill rides in the top row (:524) and the row is not drawn. */
   ctxInTop: boolean;
+  /** The whole row is gone: only three buttons with a set on (:192 .ctxrow.hasmini). Otherwise the row keeps the plan pill and
+   *  the Spotify strip even while the context pill rides in the top row (C-13). */
+  ctxRowGone: boolean;
   hidden: RimKey[];
+  /** Where the coach goes (COACHPOS :1412): under the plate, arrow up; or under the head, arrow down, when it does not fit. */
+  coach?: CoachPlace;
 };
 
 const L = PEBBLE.layout;
@@ -61,6 +72,12 @@ const BELOW_PLATE = 4; // LAYL: and never starts higher than 4 under the plate
 const WORD_HALF = 9; // half the 18 dp line of a 12 px rim word
 /** The list actions' 40 dp boxes carry about 10 dp of empty space under their words. */
 const ACTION_PAD = 10;
+/** COACHPOS :1414-1418: 10 under the plate, the context row 8 under the card, 12 under the head. The prototype lets the pushed row
+ *  come 4 from the button; here it keeps the board's own 8 (LAYL, ROW_GAP), and the card alone keeps the prototype's 4. */
+const COACH_UNDER_PLATE = 10;
+const COACH_ROW_GAP = 8;
+const COACH_CTA_GAP = 4;
+const COACH_UNDER_HEAD = 12;
 /** body.nav3 :192: an element placed from the bottom rises 48 (.ab[style*=bottom]); the tab bar and the mini player rise 40 (navLift). */
 const NAV3_AB_LIFT = 48;
 
@@ -87,15 +104,34 @@ export function boardLayout(input: BoardInput): BoardLayout {
   let ctxTop = pebble.cy + ro + CTX_UNDER_RING;
   const limit = ctaTop - ROW_GAP;
   const floor = pebble.cy + pebble.r + BELOW_PLATE;
+  const under = ctxTop;
   if (ctxTop + ctxHeight > limit) ctxTop = Math.max(floor, limit - ctxHeight);
-  const ctxInTop = (nav3 && mini) || ctxTop + ctxHeight > limit;
+  const ctxRowGone = nav3 && mini;
+  const ctxInTop = ctxRowGone || ctxTop + ctxHeight > limit;
+  // The row without the pill: placed by its own height (C-13).
+  const rowH = ctxInTop && !ctxRowGone ? input.rowHeight ?? ctxHeight : ctxHeight;
+  if (ctxInTop && !ctxRowGone) ctxTop = under + rowH > limit ? Math.max(floor, limit - rowH) : under;
+  let coach: CoachPlace | undefined;
+  if (input.coach) {
+    const plateBottom = pebble.cy + Math.min(L.plate.maxDiameterDp, Math.max(L.plate.minDiameterDp, 2 * pebble.r)) / 2;
+    const top = plateBottom + COACH_UNDER_PLATE;
+    const cardBottom = top + input.coach.height;
+    let rowTop = ctxTop;
+    let fits = true;
+    if (!ctxRowGone) {
+      if (cardBottom + COACH_ROW_GAP > rowTop) rowTop = cardBottom + COACH_ROW_GAP;
+      if (input.coach.cta && rowTop + rowH + ROW_GAP > ctaTop) fits = false;
+    } else if (input.coach.cta && cardBottom + COACH_CTA_GAP > ctaTop) fits = false;
+    if (fits) { coach = { top, arrow: 'up' }; ctxTop = rowTop; }
+    else coach = { top: (headBottom ?? insetTop + TOP_ROW) + COACH_UNDER_HEAD, arrow: 'down' };
+  }
   const hidden: RimKey[] = [];
   for (const k of ['up', 'down', 'left', 'right'] as RimKey[]) {
     const top = rim[k].y - WORD_HALF;
     const bottom = rim[k].y + WORD_HALF;
-    if (!ctxInTop && top < ctxTop + ctxHeight && bottom > ctxTop - 2) hidden.push(k);
+    if (!ctxRowGone && top < ctxTop + rowH && bottom > ctxTop - 2) hidden.push(k);
   }
   if (headBottom !== undefined && headBottom - ACTION_PAD > rim.up.y - WORD_HALF && !hidden.includes('up')) hidden.push('up');
   void width;
-  return { topRow: Math.max(TOP_ROW, insetTop + UNDER_STATUS_BAR), rim, word: { x: pebble.cx, y: pebble.cy }, ctxTop, ctaBottom, miniBottom: miniBottomOf(navBottom), ctxInTop, hidden };
+  return { topRow: Math.max(TOP_ROW, insetTop + UNDER_STATUS_BAR), rim, word: { x: pebble.cx, y: pebble.cy }, ctxTop, ctaBottom, miniBottom: miniBottomOf(navBottom), ctxInTop, ctxRowGone, hidden, coach };
 }

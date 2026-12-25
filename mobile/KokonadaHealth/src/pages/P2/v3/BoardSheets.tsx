@@ -1,7 +1,7 @@
 // The board's sheets (P2): the list alternative to the plate (always available, layout.plate), the context
 // (closed keys, a second tap clears; DEC-215) and the next set's plan (DEC-209): edits are a local draft until
 // "לשמור לסט הבא", which PUTs the whole document with If-Match; the playing set never changes.
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useAppStore, useActions, useT } from '../../../app/AppContext';
@@ -24,7 +24,7 @@ import { TOGGLE_RADIUS } from '../../../state/v3/plate';
 import { toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
 import type { ContextKey, NextPlan, PlanDir, SetLenMin, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
-import { rgba, space, spacing, stroke, type as typeScale } from '../../../app/theme/pebble';
+import { radius, rgba, space, spacing, stroke, type as typeScale } from '../../../app/theme/pebble';
 
 const CONTEXTS: ContextKey[] = ['resting', 'walking', 'running', 'workout', 'commuting'];
 const LENS: SetLenMin[] = [20, 40, 60];
@@ -94,10 +94,11 @@ export function ContextSheet() {
         ))}
       </View>
       {granted ? <OwnWords /> : (
-        <GlassPanel usage="tiles" radius={WORDS_RADIUS} testID="words-closed" style={{ padding: space.s12, gap: space.s2 }}>
+        // A .tile (:58, :637): radius 20, 13 by 15 inside; its link underlined (.link :114) (UI-1004).
+        <GlassPanel usage="tiles" radius={radius.tile} testID="words-closed" style={{ paddingVertical: TILE_PAD_Y, paddingHorizontal: TILE_PAD_X, gap: space.s2 }}>
           <Txt v="label" medium>{tr('words.label')}</Txt>
           <Txt v="label" tone={2}>{tr('words.closed')}</Txt>
-          <QuietButton testID="words-consent" label={tr('words.openConsent')} onPress={() => a.openConsent('session')} />
+          <QuietButton underline testID="words-consent" label={tr('words.openConsent')} onPress={() => a.openConsent('session')} />
         </GlassPanel>
       )}
     </Sheet>
@@ -107,6 +108,9 @@ export function ContextSheet() {
 /** One's own words (:637): kept by the store on this phone only, encrypted, and never sent (DEC-215). */
 const WORDS_MAX = 500;
 const WORDS_RADIUS = 16;
+/** .tile padding (:58). */
+const TILE_PAD_Y = 13;
+const TILE_PAD_X = 15;
 /** The text area (prototype textarea, :88): flat, white at 6%, a hairline, padding 12/14, 84 high. */
 const WORDS_BOX = { height: 84, padY: 12, padX: 14 } as const;
 function OwnWords() {
@@ -139,12 +143,17 @@ export function SetPlanSheet() {
   const [saving, setSaving] = useState(false);
   // Designer must-fix 4: a save the server did not take is said so, on the sheet itself.
   const [failed, setFailed] = useState<'error' | 'conflict' | null>(null);
+  // One save per frame (UI-992): two taps before "busy" drew wrote the plan twice; a save that threw left it busy, unsaid.
+  const inFlight = useRef(false);
   if (!draft) return null;
   const one = draft.oneShot.styles;
 
   const save = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSaving(true);
-    const r = await a.editPlan((p) => ({ ...draft, planVersion: p.planVersion }));
+    const r = await a.editPlan((p) => ({ ...draft, planVersion: p.planVersion })).catch(() => 'error' as const);
+    inFlight.current = false;
     setSaving(false);
     // The answer may come after this sheet was closed, and another opened: it closes only its own, and a failure nobody can see on
     // the sheet is said by a toast instead (C-9).

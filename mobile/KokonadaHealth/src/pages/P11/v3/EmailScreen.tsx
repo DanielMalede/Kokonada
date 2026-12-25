@@ -84,10 +84,14 @@ export function EmailScreen() {
   const toMode = (m: EmailMode) => { a.emailForget(); setMode(m); setStep('form'); setErr(null); setBad(NO_BAD); setCode(''); setUnverified(false); };
   const lockedCode = err?.key === 'e.code.locked' || err?.key === 'e.code.expired' || err?.key === 'e.code.stale';
   const finish = (r: EmailResult, where: 'form' | 'code') => { if (!r.ok) setErr(errOf(r, where)); };
+  // One request at a time (UI-993): the state alone let two taps inside one frame both through (two sign-ups, two codes
+  // checked, which spends the tries); a request that threw was told to nobody.
+  const inFlight = useRef(false);
   const withBusy = async (fn: () => Promise<void>) => {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true); setErr(null); setBad(NO_BAD);
-    try { await fn(); } finally { if (alive.current) setBusy(false); }
+    try { await fn(); } catch { if (alive.current) setErr({ key: 'e.err.server' }); } finally { inFlight.current = false; if (alive.current) setBusy(false); }
   };
 
   const submitForm = () => withBusy(async () => {

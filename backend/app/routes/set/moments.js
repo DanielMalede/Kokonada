@@ -17,6 +17,8 @@ router.get('/:momentId', requireToken('access'), moments.getOne);
 // H-12 (BE-722): what played, with titles, asked of Spotify per look and stored nowhere.
 router.get('/:momentId/tracks', requireToken('access'), momentTracksLimiter, momentTracks.getTracks);
 router.put('/:momentId/answers', requireToken('access'), moments.putAnswers);
+// H-61 (BE-828): a note the phone knows only by its clientId. Two segments, so it never meets '/:momentId'.
+router.delete('/by-client/:clientId', requireToken('access'), moments.removeByClient);
 router.delete('/:momentId', requireToken('access'), moments.remove);
 
 module.exports = router;

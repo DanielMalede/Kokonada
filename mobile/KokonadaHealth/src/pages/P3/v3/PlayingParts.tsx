@@ -19,6 +19,7 @@ import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { AvatarButton } from './PageAvatar';
 import { isLinkable, SpotifyLogo } from './SpotifyMark';
+import { useSpotifyLabel } from './spotifyLabel';
 import { formatClock, progressOf } from './trackProgress';
 import { pm } from '../../pageMetrics';
 import { accentFill } from '../../accentFill';
@@ -88,6 +89,7 @@ export function ArtCard({ track, ended, fit }: { track: Track | undefined; ended
 export function TitleRow({ track, onOpenFull, loading = false }: { track: Track | undefined; onOpenFull: () => void; /** The song is loading: the artist line says so (prototype, L536). */ loading?: boolean }) {
   const a = useActions();
   const tr = useT();
+  const openLabel = useSpotifyLabel('open');
   if (!track) return null;
   return (
     <View testID="title-row" style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: pm.n10 }}>
@@ -97,7 +99,7 @@ export function TitleRow({ track, onOpenFull, loading = false }: { track: Track 
         </Pressable>
         <Txt v="body" tone={2}>{track.artist ?? ''}{loading ? ` · ${tr('play.buffer')}` : ''}</Txt>
       </View>
-      {isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" caps label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null}
+      {isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" caps label={openLabel} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null}
     </View>
   );
 }

@@ -10,6 +10,7 @@ import { recoverV3Auth } from '../net/v3SocketAuth';
 import { SpotifyRemote } from '../../modules/spotify-remote/src';
 import { spotifyRemoteAdapter } from '../experience/player/spotifyRemoteAdapter';
 import type { RemoteLike } from './spotifyPlayer';
+import { playOrder } from './playOrder';
 import { BACKEND_URL } from '../health/config';
 import { BUILD_WATCHDOG_MS } from './params';
 import { createDeviceServices } from './deviceServices';
@@ -34,12 +35,19 @@ export type ProductionOptions = {
   secure?: SecureSource;
 };
 
-/** Shuffle and repeat off. Nobody waits for it: a set in another order is better than none. */
-const inOrder = () => {
-  const off = async (f: () => Promise<void>) => { try { await f(); } catch { /* the song itself was asked for all the same */ } };
-  void off(() => SpotifyRemote.setShuffle(false));
-  void off(() => SpotifyRemote.setRepeat(0));
-};
+/** The signed-in app's store and its "keep the set's order" setting, for the one Spotify below. */
+let orderStore: SecureSource = () => null;
+let orderWanted = async (): Promise<boolean> => true;
+/** MB-755: Spotify's shuffle and repeat during a set and after it. One for the app, as Spotify is: a store rebuilt mid-way goes on with it. */
+const order = playOrder({
+  connected: async () => SpotifyRemote.isConnected(),
+  connect: () => spotifyRemoteAdapter.connect('', { interactive: false }),
+  read: async () => SpotifyRemote.getPlayOrder(),
+  setShuffle: async (on) => SpotifyRemote.setShuffle(on),
+  setRepeat: async (mode) => SpotifyRemote.setRepeat(mode),
+  store: () => orderStore(),
+  wanted: () => orderWanted(),
+});
 
 /**
  * MB-478: App Remote as the v3 player drives it. The link is opened through the v1 adapter's connect (its import
@@ -47,12 +55,13 @@ const inOrder = () => {
  * no screen opens; interactive (a pressed button), Spotify's one-time sign-in runs.
  */
 const v3Remote: RemoteLike = {
-  playUri: (uri) => SpotifyRemote.playUri(uri),
+  playUri: (uri) => { void order.off(); return SpotifyRemote.playUri(uri); }, // a repeat left on would play one song for ever
   playAt: async (contextUri, index) => {
-    inOrder(); // before, so the place asked for is the playlist's own; and after, on what then plays
+    await order.off(); // before, so the place asked for is the playlist's own; and after, on what then plays
     await SpotifyRemote.skipToIndex(contextUri, index);
-    inOrder();
+    void order.off();
   },
+  setOver: () => { void order.back(); },
   onDropped: (cb) => SpotifyRemote.onRemoteDisconnected?.(cb) ?? (() => undefined),
   pause: () => SpotifyRemote.pause(),
   resume: () => SpotifyRemote.resume(),
@@ -227,17 +236,19 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
   const closed = closable(raw, line);
   const socket = closed.socket;
   let stopHr = () => {};
-  const close = () => { stopHr(); recovery.stop(); closed.close(); stopLateDown(); };
+  let stopOrder = () => {};
+  const close = () => { stopHr(); stopOrder(); recovery.stop(); closed.close(); stopLateDown(); };
   closeSocket = close;
   const secure: SecureSource = opts.secure ?? (() => null);
+  // SEC-378-17: a Health Connect disconnect turns this account's read switch off.
+  const device = createDeviceServices({ ...bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure }), account: () => uid, me: getCurrentUserId });
   const services = composeServices({
     socket,
     rest: apiClient,
     remote: v3Remote,
     trace: __DEV__ ? (line) => console.log(`[koko-set] ${line}`) : undefined,
     deviceId: async () => (await installationId()) ?? '', // MB-413; the server stores none for ''
-    // SEC-378-17: a Health Connect disconnect turns this account's read switch off.
-    device: createDeviceServices({ ...bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure }), account: () => uid, me: getCurrentUserId }),
+    device,
     grant: grantFlow && (async () => {
       const r = await grantFlow();
       const id = r.ok ? (r.data as { grantId?: unknown } | undefined)?.grantId : null;
@@ -249,6 +260,10 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
   // MB-625: the heart-rate sender of this account's socket; close() stops it first (an account switch closes these).
   const hr = startProductionHrSend({ socket: { emit: (e, p) => socket.emit(e, p), connected: hrLine }, player: services.player, mine, foreground });
   stopHr = () => hr.stop();
+  orderStore = secure;
+  orderWanted = async () => (await device.prefs.load()).keepOrder;
+  void order.owed(); // an app Android stopped during a set gives back what it turned off
+  stopOrder = foreground((active) => { if (active) void order.owed(); });
   return {
     ...services, ...phoneSide(secure), close, liveHr, bodyScreen: hr.bodyScreen,
     // MB-599: whether the strap still settles, by the sender's own rule; the reading itself does not go this way.

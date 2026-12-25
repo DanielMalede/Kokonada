@@ -477,9 +477,16 @@ function createOfferEngine({
 
   async function onSetEnded({ userId, setId }) {
     await withdrawPending(userId, setId, 'set_ended');
-    await store.update(String(userId), setId, (st) => (st && st.userId === String(userId)
-      ? { state: { ...st, status: 'ended' }, result: null }
+    const owed = await store.update(String(userId), setId, (st) => (st && st.userId === String(userId)
+      ? { state: { ...st, status: 'ended' }, result: owedIn(st) }
       : { state: undefined, result: null }), TTL);
+    // RA-320: a change still owed is retried only while the set plays, so one owed at the end never changed the music;
+    // the row that says it did goes (the key is the change's, as `settle` writes it).
+    for (const [, , change] of owed || []) {
+      try {
+        await momentRepo.dropHrRow({ userId: String(userId), momentId: String(setId), key: change.id });
+      } catch (err) { report(err, 'dropOwedRow'); }
+    }
     await store.clearUserSet(String(userId), String(setId));
     await store.delSample(String(userId), String(setId));
     const loc = local.get(String(userId));
@@ -765,7 +772,7 @@ function createOfferEngine({
       if (shared && (!held || Date.parse(shared.sampleAt) > Date.parse(held.sampleAt))) {
         return { ...wordPayload({ sample: shared, word: shared.bodyState, grantCurrent, now: now() }), baseline: baselineWith(shared, shared.baselineCompare) };
       }
-      const restingBpmNow = held && loc ? await restingOf(loc, k) : null;
+      const restingBpmNow = held && loc && grantCurrent ? await restingOf(loc, k) : null; // BE-833: under a current grant only
       if (epochOf(k) !== ep) return empty();
       return {
         ...bodyStatePayload({ sample: held, restingBpm: restingBpmNow, contextKey, grantCurrent, now: now() }),

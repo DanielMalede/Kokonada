@@ -5,15 +5,13 @@
 //
 // The report button and its note are drawn only when `onReport` is given: today there is no support address (owner
 // decision), so the boundary passes none and the screen shows "reopen" alone.
-import React, { useContext } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import { themes, rgba, type ThemeName } from '../../../app/theme/pebble';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { fontFace } from '../../../design/v2/typeface/faces';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { t, type Lang } from '../../../i18n/v3/t';
-import { useSurfaceFrame } from '../../../design/pg/surface/surfaceFrame';
-import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { PLAIN, blockTop, plainBox } from './plainMetrics';
 import { CrashEntrance } from './CrashEntrance';
 
@@ -50,10 +48,17 @@ export type CrashScreenProps = {
 
 export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebble = true }: CrashScreenProps) {
   const window = useWindowDimensions();
-  const surface = useSurfaceFrame(); // null when the app failed above the surface: then the window, as before
-  const insets = useContext(SystemInsetsContext);
-  const { width, height } = frame ?? (surface && surface.height > 0 ? { width: surface.width, height: surface.height } : window);
-  const { bottom } = frame ? { bottom: PLAIN.bottom } : plainBox(window, surface, insets?.bottom ?? null);
+  // Nothing but this screen's own view is read: it is drawn when the app failed, so it takes no provider, no context and no store. Its
+  // own measured size is the frame it stands in; on an edge-to-edge Android that runs under the navigation bar the window leaves
+  // out, and the difference is the bar's inset. Until it is measured (or if it never is) the window and the prototype's margin.
+  const [own, setOwn] = useState<{ width: number; height: number } | null>(null);
+  const onLayout = (e: LayoutChangeEvent) => {
+    const { width: w, height: h } = e?.nativeEvent?.layout ?? { width: 0, height: 0 };
+    setOwn((prev) => (prev && prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+  };
+  const measured = own && own.width > 0 && own.height > 0 ? own : null;
+  const { width, height } = frame ?? measured ?? window;
+  const { bottom } = frame ? { bottom: PLAIN.bottom } : plainBox(window, measured, measured ? measured.height - window.height : null);
   const c = themes[theme];
   const direction = lang === 'he' ? 'rtl' : 'ltr';
   const text = (size: number, line: number, color: string, weight = 400, family = 'Heebo'): TextStyle => ({
@@ -61,7 +66,7 @@ export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebb
   });
 
   return (
-    <View testID="crash" style={[styles.fill, { backgroundColor: c.ground, direction }]}>
+    <View testID="crash" onLayout={onLayout} style={[styles.fill, { backgroundColor: c.ground, direction }]}>
       <CrashEntrance>
       {pebble ? <PlainPebble theme={theme} width={width} height={height} /> : null}
       <View testID="crash-block" style={{ position: 'absolute', top: blockTop(height), bottom, left: PLAIN.inset, right: PLAIN.inset }}>

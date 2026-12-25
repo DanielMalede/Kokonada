@@ -346,6 +346,12 @@ lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last
   Spotify's process ended; the note appears only when this phone is silent too. `canPlayOnDemand` is Spotify's word on Premium.
   `switchToLocalDevice` moves the playback here. App Remote names neither the playing device nor the account: "another device" is
   concluded in `src/app/soundPlace.ts`, and "another account" (MB-598) is never told.
+- `getPlayOrder` (MB-755) reads Spotify's shuffle and repeat (`PlayerState.playbackOptions`). `src/app/playOrder.ts` keeps them when a
+  set's first song is asked for, turns both off, and puts them back when the set is over, unless the person changed them meanwhile.
+  They wait in the encrypted store: if Android stopped Kokonada, or the link was gone, they come back when it is opened. With "keep the
+  set's order" off nothing is touched.
+- A pause at its limit (MB-754): the player is asked before the set is ended. Our music playing ends the pause; another music is left to
+  play; with no answer nothing is ended and it is asked again after 30 s.
 - Two at once (`src/state/v3/playNote.ts`): a song on its way, a song that did not start, Spotify closed, another device, the cause of
   the pause (call, headphones, another app, then "outside"), a lost strap. A pause of music that played on another device asks for no
   cause here. Spotify closed while the set was already paused claims nothing; "continue" then starts the set's song again.

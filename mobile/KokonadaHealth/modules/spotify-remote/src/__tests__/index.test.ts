@@ -13,6 +13,7 @@ jest.mock('../NativeSpotifyRemote', () => ({
     isSpotifyInstalled: jest.fn().mockResolvedValue(true),
     connect: jest.fn().mockResolvedValue(undefined),
     playUri: jest.fn().mockResolvedValue(undefined),
+    getPlayOrder: jest.fn().mockResolvedValue({ shuffle: true, repeat: 2 }),
     getCapabilities: jest.fn().mockResolvedValue({ canPlayOnDemand: false }),
     switchToLocalDevice: jest.fn().mockResolvedValue(undefined),
     getTrackImage: jest.fn().mockResolvedValue('file:///cache/cover.jpg'),
@@ -32,6 +33,10 @@ import { SpotifyRemote } from '../index';
 
 test('isSpotifyInstalled delegates to the native spec', async () => {
   await expect(SpotifyRemote.isSpotifyInstalled()).resolves.toBe(true);
+});
+
+test('getPlayOrder tells Spotify\'s own shuffle and repeat', async () => {
+  await expect(SpotifyRemote.getPlayOrder()).resolves.toEqual({ shuffle: true, repeat: 2 });
 });
 
 test('onRemoteDisconnected subscribes and returns an unsubscribe', () => {

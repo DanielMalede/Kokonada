@@ -69,7 +69,7 @@ export function AgeScreen() {
   // The month leads straight to the year (:964); the year ends the choice.
   const choose = (k: 'm' | 'y', v: number) => { setInvalid(false); if (k === 'm') { setMonth(v); setPicker('y'); } else { setYear(v); setPicker(null); } };
   // The year list opens centred on the chosen year, or on 2000 (:1394).
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [rowH, setRowH] = useState(0);
   const [viewH, setViewH] = useState(0);
   const centre = nearestYearIndex(years, year ?? YEAR_START);

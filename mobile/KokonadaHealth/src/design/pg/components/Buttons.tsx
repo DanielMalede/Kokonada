@@ -94,6 +94,8 @@ export type SecondaryButtonProps = ButtonBase & {
   disabled?: boolean;
   /** pill: 40dp, 14/500, as wide as its label asks (.pill). cta: 50dp, 16/500, the width it is given (.cta.gs), for a sheet's or a screen's action. */
   size?: 'pill' | 'cta';
+  /** A cta whose words are the pill's 14 (the e-mail pair of the sign-in screen, :473 font-size:14px). */
+  compact?: boolean;
   icon?: GlyphName;
   /** The label in capitals at 12/600 (OPEN SPOTIFY :537). */
   caps?: boolean;
@@ -106,7 +108,7 @@ export type SecondaryButtonProps = ButtonBase & {
 };
 
 /** The glass button. The 40dp pill is drawn inside the 48dp view (OPEN-6). */
-export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint, accessibilityLabel, size = 'pill', icon, caps = false, second, tone = 1, style }: SecondaryButtonProps) {
+export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint, accessibilityLabel, size = 'pill', icon, caps = false, second, tone = 1, style, compact = false }: SecondaryButtonProps) {
   const cta = size === 'cta';
   const wide = useContext(WidePill);
   const name = accessibilityLabel ?? (second ? `${label} ${second}` : label);
@@ -114,7 +116,7 @@ export function SecondaryButton({ label, onPress, testID = 'secondaryButton', di
     <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={name} accessibilityHint={accessibilityHint} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
       style={[cta ? styles.stretch : null, style]} glassRadius={PILL} visualTestID={`${testID}.visual`} visualStyle={[cta ? styles.cta : styles.secondary, wide && !cta ? styles.wide : null, disabled ? styles.off : null]}>
       {icon ? <PGGlyph name={icon} sizeDp={BUTTON_GLYPH_DP} tone={tone} /> : null}
-      <PGText step={caps ? 'caption' : cta ? 'body' : 'label'} caps={caps} tone={tone} weight={caps ? WEIGHT_STRONG : WEIGHT_MEDIUM} style={[styles.centred, caps ? styles.caps : null]}>{label}</PGText>
+      <PGText step={caps ? 'caption' : cta && !compact ? 'body' : 'label'} caps={caps} tone={tone} weight={caps ? WEIGHT_STRONG : WEIGHT_MEDIUM} style={[styles.centred, caps ? styles.caps : null]}>{label}</PGText>
       {second ? <PGText step="label" tone={2} weight={WEIGHT_MEDIUM} style={styles.centred}>{second}</PGText> : null}
     </Pressable48>
   );

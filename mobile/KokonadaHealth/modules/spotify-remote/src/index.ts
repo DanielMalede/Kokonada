@@ -38,6 +38,8 @@ export const SpotifyRemote = {
   // positionMs and durationMs are absent on a native build older than this one.
   getPlayerState: (): Promise<{ isPaused: boolean; trackUri: string | null; positionMs?: number; durationMs?: number }> =>
     Native.getPlayerState(),
+  /** Spotify's shuffle and repeat now; rejects when it did not say. */
+  getPlayOrder: (): Promise<{ shuffle: boolean; repeat: number }> => Native.getPlayOrder(),
   /** Premium, as Spotify says it; rejects when Spotify gave no yes or no. */
   canPlayOnDemand: async (): Promise<boolean> => {
     const v = (await Native.getCapabilities())?.canPlayOnDemand;

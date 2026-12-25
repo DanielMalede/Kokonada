@@ -1,5 +1,5 @@
 // MB-661: with the switch on, the production player asks App Remote for the set's playlist by a place in it, and shuffle and
-// repeat are off by the time it plays. Spotify here holds its own shuffle and repeat and refuses a change now and then.
+// repeat are off by the time it plays, then as they were after it (MB-755). Spotify here holds its own shuffle and repeat and refuses a change now and then.
 const mockPhone = { shuffle: true, repeat: 2, stubborn: false, asked: [] as string[] };
 const mockListeners = new Set<(s: { trackUri: string | null; isPaused: boolean }) => void>();
 const mockPlays = (uri: string) => setTimeout(() => mockListeners.forEach((cb) => cb({ trackUri: uri, isPaused: false })), 0);
@@ -18,6 +18,7 @@ jest.mock('../../../modules/spotify-remote/src', () => ({
     skipToIndex: async (context: string, i: number) => { mockPhone.asked.push(`${context}#${i}`); mockPlays(['spotify:track:a', 'spotify:track:b'][i]); },
     setShuffle: async (on: boolean) => { if (mockPhone.stubborn) throw new Error('refused'); mockPhone.shuffle = on; },
     setRepeat: async (mode: number) => { if (mockPhone.stubborn) throw new Error('refused'); mockPhone.repeat = mode; },
+    getPlayOrder: async () => ({ shuffle: mockPhone.shuffle, repeat: mockPhone.repeat }),
     getPlayerState: async () => ({ trackUri: null, isPaused: true }),
     pause: async () => undefined,
     resume: async () => undefined,
@@ -38,6 +39,20 @@ it('the playlist is asked for by its first place, in its own order', async () =>
   expect(await services().player.play(['spotify:track:a', 'spotify:track:b'], { contextUri: LIST })).toBe(true);
   expect(mockPhone.asked).toEqual([`${LIST}#0`]);
   expect([mockPhone.shuffle, mockPhone.repeat]).toEqual([false, 0]);
+});
+
+it.each([[true, 'as its playlist'], [false, 'song by song']])('MB-755: %s, a set %s: after it, however it ends, shuffle and repeat are as they were', async (asList) => {
+  labSetAsPlaylist(asList);
+  const turn = async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+  const { player } = services();
+  for (const end of [() => player.stop(), async () => { await player.next(); await player.next(); }, async () => player.dispose?.()]) {
+    expect(await player.play(['spotify:track:a', 'spotify:track:b'], { contextUri: LIST })).toBe(true);
+    await turn();
+    expect([mockPhone.shuffle, mockPhone.repeat]).toEqual([false, 0]);
+    await end();
+    await turn();
+    expect([mockPhone.shuffle, mockPhone.repeat]).toEqual([true, 2]);
+  }
 });
 
 it('a Spotify that keeps its shuffle still plays the set', async () => {

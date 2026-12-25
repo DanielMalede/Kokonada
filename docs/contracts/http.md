@@ -136,6 +136,20 @@ MomentTracks; with `forget=true` also its LearningRows. Stops the set if it is t
 **Today the route takes an `access` token only** (`routes/set/moments.js`); the `erase` token this row names is owed
 (BE-466), and until it lands a phone whose access token is gone cannot finish the deletion. Outbox kind `moment_delete`.
 
+### H-61 · `DELETE /api/moments/by-client/:clientId?forget=true|false` — NEW (additive) · access · BE-828, DEC-213, DEC-214
+H-08 for a note the phone knows only by the `clientId` it saved it under (H-04), because the answer that carried the
+`momentId` was lost. `clientId` is a UUID v4 and `forget` is as in H-08 (default `true`). It looks the note up **for the
+signed-in account only** and runs the same steps as H-08: stops the set if it is playing, deletes the LearningRows
+(`forget=true`), the Moment with its MomentRows and MomentTracks, and its idempotency records. 204, no body, for a
+well-formed id **whether or not** the account has such a note: an unknown id, a repeat, and an id another account holds are
+one answer (same status, no body, same headers), so the door never says whether another account has an id, and it
+deletes nothing of another account's. 400 `{ "code": "BAD_REQUEST" }` for a `clientId` that is not a UUID v4 or a `forget`
+that is not `true` or `false` (nothing is read or deleted). 401 with no token; 403 `WRONG_TOKEN_TYPE` for an erase token,
+as H-08 (the same route-level access-only rule, BE-466).
+**No tombstone:** a delete that reaches the server before its create finds nothing and returns 204, and the create that
+follows still creates the note. The phone sends this delete only after the create (H-04) has been answered, or retried
+until it is. The path has two segments, so it never meets `/:momentId`.
+
 ### H-09 · `GET /api/learned` — NEW · access · DEC-213
 200 → `{ "facets": [ { "facetKey": "ctx.walking.tempo", "copyKey": "learned.ctx.walking.tempo.steadier", "fromMoments": 4, "fromAnswers": 0, "fromHeart": false } ], "resetAt": null }`.
 `fromHeart` (BE-583) is `true` when a live `hr` learning row (30 days) informs that facet, so the app can say part of it was

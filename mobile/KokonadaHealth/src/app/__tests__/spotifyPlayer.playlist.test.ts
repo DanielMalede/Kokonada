@@ -23,6 +23,7 @@ class World implements RemoteLike {
   autoplay = true;
   /** Spotify reports this URI for that one. */
   relinked: Record<string, string> = {};
+  phone?: RemoteLike['phone'];
   refusesPlaylist = false;
   ignoresPlaylist = false;
   linked = false;
@@ -133,7 +134,7 @@ describe('a set played as its playlist (MB-661)', () => {
     expect(w.asked).toEqual([`${LIST}#0`]);
   });
 
-  it('back when the set has been over for long: the radio is paused, and no song of the set starts again', async () => {
+  it('back when the set has been over for long: no song of the set starts again, and what plays by now is left alone', async () => {
     const { w, p, seen } = await start();
     w.deaf = true;
     await pass(4 * LONG + 20 * 60_000);
@@ -141,7 +142,8 @@ describe('a set played as its playlist (MB-661)', () => {
     await p.look!();
     await pass(0);
     expect(last(seen)).toEqual([4, false, 'natural']);
-    expect(w.paused).toBe(true);
+    // RA-B21: so late, Spotify's radio cannot be told from the person's own choice, so the app does not stop it.
+    expect([w.uri, w.paused]).toEqual([RADIO, false]);
     expect(w.asked).toHaveLength(1);
   });
 
@@ -357,6 +359,87 @@ describe('a song that stands at its end is over, and a pause is a pause (MB-662)
     await p.look!();
     expect(last(seen)).toEqual([0, false, null]);
     expect(w.asked).toHaveLength(1);
+  });
+});
+
+describe('opening the app hours later (MB-757)', () => {
+  // The proposed test of the resilience review, RA-B20.
+  it.each([null, LIST])('another song the person paused while the app slept: opening the app starts nothing (playlist: %s)', async (context) => {
+    const { w, p, seen } = await start({ context });
+    w.deaf = true;
+    await pass(LONG + 5_000);
+    w.choose(RADIO, true); // paused from the headphones
+    await pass(10 * 60_000);
+    w.deaf = false;
+    await p.look!();
+    await pass(0);
+    expect(last(seen)).toEqual([0, false, null]);
+    expect([w.uri, w.paused]).toEqual([RADIO, true]);
+    expect(w.asked).toHaveLength(1);
+    await p.resume(); // "continue" is the person's word: our song starts again
+    expect([w.uri, w.paused]).toEqual([SET[0], false]);
+  });
+  it.each([null, LIST])('RA-B21: a podcast chosen after the set was over plays on, also when the set is closed (playlist: %s)', async (context) => {
+    const { w, p, seen } = await start({ context });
+    w.deaf = true;
+    await pass(4 * LONG + 60_000);
+    w.choose(track('podcast'));
+    await pass(1_000);
+    w.deaf = false;
+    await p.look!();
+    await pass(0);
+    expect(last(seen)).toEqual([4, false, 'natural']);
+    await p.stop();
+    expect([w.uri, w.paused]).toEqual([track('podcast'), false]);
+    expect(w.asked).toHaveLength(1);
+  });
+  it('the next set is stopped as ever', async () => {
+    const { w, p } = await start({ context: null });
+    w.deaf = true;
+    await pass(4 * LONG + 60_000);
+    w.deaf = false;
+    await p.look!();
+    await p.play(SET);
+    await p.stop();
+    expect([w.uri, w.paused]).toEqual([SET[0], true]);
+  });
+  it('song by song, back while the set would still play: it goes on with its next song', async () => {
+    const { w, p } = await start({ context: null });
+    w.deaf = true;
+    await pass(LONG + 70_000);
+    w.deaf = false;
+    await p.look!();
+    await pass(0);
+    expect(w.uri).toBe(SET[1]);
+  });
+});
+
+describe('the music stopped in the last second of a song (RA-B23, MB-759)', () => {
+  const stopped = async (cause: 'call' | 'ear' | 'app' | null) => {
+    const w = new World();
+    w.phone = { watch: () => undefined, sounding: async () => null, onSound: () => () => undefined, pauseCause: async () => cause };
+    const r = await start({ w, context: null });
+    await pass(LONG - 500);
+    w.hold();
+    await pass(0);
+    return r;
+  };
+  it.each(['call', 'ear'] as const)('by %s: a pause, and no song starts into it', async (cause) => {
+    const { w, seen } = await stopped(cause);
+    expect(last(seen)).toEqual([0, false, null]);
+    expect(w.asked).toEqual([SET[0]]);
+  });
+  it.each(['app', null] as const)('by nothing the phone can name (%s): the song\'s end, and the next one starts', async (cause) => {
+    const { w } = await stopped(cause);
+    expect(w.asked).toEqual([SET[0], SET[1]]);
+  });
+  it('a phone that cannot answer does not hold the set', async () => {
+    const w = new World();
+    w.autoplay = false;
+    w.phone = { watch: () => undefined, sounding: async () => null, onSound: () => () => undefined, pauseCause: async () => { throw new Error('no module'); } };
+    await start({ w, context: null });
+    await pass(LONG);
+    expect(w.uri).toBe(SET[1]);
   });
 });
 

@@ -92,6 +92,11 @@ export type MachineState = {
   saw: string | null;
   /** Songs taken out of the set while it plays (replaceTail): Spotify's own copy of the playlist may still hold them. */
   dropped: string[];
+  /** The current song stands at its end, and the phone is being asked whether a call or headphones stopped it there (RA-B23). */
+  ending: number | null;
+  lastEnding: number;
+  /** The set ended while this app slept: what Spotify plays now is the person's, and a stop leaves it alone (RA-B21). */
+  over: boolean;
   /** Songs were replaced since Spotify last started this playlist by a place in it: its copy may have the old order. */
   replaced: boolean;
 };
@@ -115,6 +120,8 @@ export type MachineEvent =
   /** The Spotify app was closed: while the set played and this phone fell silent, or while the set was paused. */
   | { type: 'gone' }
   | { type: 'elsewhere'; on: boolean }
+  /** The answer to `why`: a call or the headphones stopped the song, so it is a pause. */
+  | { type: 'why'; id: number; held: boolean }
   | { type: 'read'; startId: number; st: Report | null; at?: number };
 
 export type Effect =
@@ -126,13 +133,15 @@ export type Effect =
   | { kind: 'timer'; startId: number; ms: number }
   | { kind: 'clearTimer'; startId: number }
   | { kind: 'read'; startId: number }
+  /** Did a call or the headphones stop the music just now? */
+  | { kind: 'why'; id: number }
   | { kind: 'emit'; state: PlayerState; cause: BoundaryCauseOrNull }
   | { kind: 'settle'; ref: number; value?: boolean; error?: unknown };
 
 export const initialState = (): MachineState => ({
   disposed: false, uris: [], index: -1, playing: false, msToTrackEnd: 0, actual: null, noTrack: false, start: null, lastStartId: 0,
   playRef: null, lastOutside: null, abandoned: null, gone: false, away: false, elsewhere: false, ops: {},
-  context: null, clock: null, seen: null, left: null, saw: null, dropped: [], replaced: false,
+  context: null, clock: null, seen: null, left: null, saw: null, dropped: [], replaced: false, ending: null, lastEnding: 0, over: false,
 });
 
 /** The queue is live: a position of the set is the current one. */
@@ -187,11 +196,11 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
 
   const begin = (i: number, cause: BoundaryCauseOrNull, ref?: number) => {
     supersede();
-    s.gone = false; s.away = false;
+    s.gone = false; s.away = false; s.ending = null;
     if (i >= s.uris.length) {
       // Past the last track: the set is over; Spotify is paused so its autoplay does not run on.
       s.index = s.uris.length; s.playing = false; s.actual = null;
-      fx.push({ kind: 'pause' });
+      if (!s.over) fx.push({ kind: 'pause' });
       emit(cause);
       // A play whose own track was never heard before its set ran out did not play: play() answers false.
       if (s.playRef !== null) { settle(s.playRef, false); s.playRef = null; }
@@ -254,7 +263,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
 
   /** Spotify is at another song of the playlist by itself: the set is there, and nothing is asked of it. */
   const move = (to: number, r: Report, cause: BoundaryCauseOrNull) => {
-    s.index = to; s.actual = r.trackUri; s.playing = !r.isPaused; s.noTrack = false; s.lastOutside = null; s.clock = null; s.left = null;
+    s.index = to; s.actual = r.trackUri; s.playing = !r.isPaused; s.noTrack = false; s.lastOutside = null; s.clock = null; s.left = null; s.ending = null;
     emit(cause);
   };
 
@@ -271,7 +280,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       supersede();
       if (s.playRef !== null) settle(s.playRef, false);
       s.uris = e.uris.slice(); s.index = -1; s.playing = false; s.actual = null; s.lastOutside = null; s.abandoned = null;
-      s.context = e.context ?? null; s.clock = null; s.left = null; s.saw = null; s.dropped = []; s.replaced = false;
+      s.context = e.context ?? null; s.clock = null; s.left = null; s.saw = null; s.dropped = []; s.replaced = false; s.over = false;
       s.playRef = e.ref;
       begin(0, null);
       break;
@@ -314,11 +323,12 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       supersede();
       if (s.playRef !== null) { settle(s.playRef, false); s.playRef = null; }
       s.uris = []; s.index = -1; s.playing = false; s.actual = null; s.lastOutside = null; s.gone = false; s.away = false;
-      s.context = null; s.clock = null; s.left = null; s.saw = null; s.dropped = []; s.replaced = false;
+      s.context = null; s.clock = null; s.left = null; s.saw = null; s.dropped = []; s.replaced = false; s.ending = null;
       emit(null); // at once: a play that comes while the pause is out owns the player from then on (RA-36)
       // A pause or resume still out ends here: its late answer (a resume after the stop) changes nothing.
       Object.keys(s.ops).forEach((k) => settle(Number(k)));
       s.ops = {};
+      if (s.over) { settle(e.ref); break; }
       s.ops[e.ref] = { kind: 'stop' };
       fx.push({ kind: 'pause', ref: e.ref });
       break;
@@ -397,6 +407,13 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       s.gone = true; s.playing = false; s.actual = null;
       emit(null);
       break;
+    case 'why':
+      if (s.ending !== e.id) break;
+      s.ending = null;
+      if (!live(s) || s.start || !s.playing) break; // paused by the person meanwhile
+      if (e.held || Object.values(s.ops).some((o) => o.kind === 'pause')) { s.playing = false; emit(null); break; }
+      begin(s.index + 1, 'natural');
+      break;
     case 'elsewhere':
       s.elsewhere = e.on;
       break;
@@ -450,9 +467,12 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
         s.actual = r.trackUri;
         if (s.playing && r.isPaused && !Object.values(s.ops).some((o) => o.kind !== 'resume') && endedHere(r, past, s.index === s.uris.length - 1)) {
           // MB-662: with Autoplay off Spotify stands still at the end of a song: that is its end, not somebody's pause.
-          begin(s.index + 1, 'natural');
+          if (s.index === s.uris.length - 1) { begin(s.uris.length, 'natural'); break; }
+          // RA-B23: a call or pulled headphones in that last second is a pause, and no song may start into it.
+          if (s.ending === null) { s.lastEnding += 1; s.ending = s.lastEnding; fx.push({ kind: 'why', id: s.lastEnding }); }
           break;
         }
+        s.ending = null;
         s.playing = !r.isPaused;
         keepClock(s, r, at);
         emit(null);
@@ -473,23 +493,25 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       }
       if (s.uris.includes(r.trackUri)) break; // a late report of another track of the set: no boundary
       if (r.trackUri === s.lastOutside) break; // the outside track that already made a boundary
-      if (s.context && r.isPaused) {
-        // Something else, and paused: nothing of ours plays, and nothing is started over it; "continue" starts our song.
+      if (r.isPaused && (s.context || past === null || past > SLEPT_MS)) {
+        // Something else, and paused: nothing of ours plays, and nothing is started over it; "continue" starts our song. Song by
+        // song, a report from right after our song is still Spotify moving on (RA-B20: later, it is the person's pause).
         s.away = true;
         if (s.playing) { s.playing = false; emit(null); }
         break;
       }
-      if (s.context && !s.dropped.includes(r.trackUri)) {
+      if (!s.dropped.includes(r.trackUri)) {
         const more = s.index < s.uris.length - 1;
         // Right after our song, an unknown URI is the next one under another URI (relinking). Twice in a row it is not.
-        if (more && s.uris.includes(s.actual ?? '') && (past === null || (past >= -NEAR_MS && past <= SLEPT_MS))) {
+        if (s.context && more && s.uris.includes(s.actual ?? '') && (past === null || (past >= -NEAR_MS && past <= SLEPT_MS))) {
           move(s.index + 1, r, 'natural');
           keepClock(s, r, at);
           break;
         }
-        // This app slept: the songs left are counted at this song's length; when they are over, so is the set.
+        // This app slept: the songs left are counted at this song's length; when they are over, so is the set. What plays by
+        // now may be the person's own choice, and cannot be told from Spotify's radio: it is left alone (RA-B21).
         if (past !== null && past > SLEPT_MS && s.index + 1 + Math.floor(past / s.clock!.durationMs) >= s.uris.length) {
-          s.lastOutside = r.trackUri;
+          s.lastOutside = r.trackUri; s.over = true;
           begin(s.uris.length, 'natural');
           break;
         }

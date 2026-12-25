@@ -91,3 +91,18 @@ test('the resting library is read only by the offer runtime and for its lookback
   expect(users).toEqual(['services/body/restingDisplay.js', 'services/offers/index.js']);
   expect(src['services/body/restingDisplay.js']).not.toMatch(/restingBpmFor|restingBaselineFor/);
 });
+
+// BE-833: inside the offer engine, every read of the resting library runs behind a current grant. onHrSample reads
+// it only after its grant check (`if (!grantId) … return`); bodyNow read the resting rate for a held sample whatever
+// the grant, so it now asks `grantCurrent` first, as its baseline read already did.
+test('the offer engine\'s bodyNow reads the resting rate and the baseline only under grantCurrent', () => {
+  const engine = src['services/offers/offerEngine.js'];
+  const body = engine.slice(engine.indexOf('async function bodyNow('), engine.indexOf('function heldVitals('));
+  expect(body.length).toBeGreaterThan(200);
+  const reads = body.split('\n').filter((l) => /\brestingOf\(|\bbaselineOf\(/.test(l));
+  expect(reads.length).toBe(2);
+  for (const l of reads) expect(l).toMatch(/grantCurrent\s*(&&|\?)/);
+  const onHr = engine.slice(engine.indexOf('async function onHrSample('), engine.indexOf('async function bodyNow('));
+  expect(onHr.indexOf('if (!grantId)')).toBeGreaterThan(-1);
+  expect(onHr.indexOf('if (!grantId)')).toBeLessThan(onHr.indexOf('restingOf('));
+});

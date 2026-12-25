@@ -3,7 +3,7 @@
 // The step-up sheet is drawn over the sheet it came from (which stays mounted, so nothing typed is lost) and hands
 // the verified code back to it. Withdrawing consent and signing out never need a code.
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, Note, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
@@ -11,8 +11,13 @@ import { Field } from '../../../app/ui/forms';
 
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
+import { Card } from './kit';
 import { useOnce } from './useOnce';
 import { maskEmail } from './maskEmail';
+
+const styles = StyleSheet.create({
+  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.s20 - space.s2 },
+});
 
 const when = (iso: string | null | undefined, lang: 'he' | 'en') =>
   iso ? new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : '';
@@ -35,28 +40,28 @@ export function StepUpSheet() {
       <Txt v="body" tone={2}>{tr('su.intro', { at: when(signedAt, lang), action: tr(`su.a.${su.action}` as StrKey) })}</Txt>
       {/* L1201: the sentence ends in a colon, and the address it names is under it, 16/500, always left to right */}
       {masked ? <Txt v="body" medium testID="stepup-email">{`\u2066${masked}\u2069`}</Txt> : null}
-      {sendNote ? (
-        <>
-          <Txt v="label" live testID="stepup-send-note">{tr(sendNote)}</Txt>
-          <GlassButton label={tr('su.resend')} onPress={() => { void a.sendStepUpCode(); }} />
-        </>
-      ) : (
+      {/* L1199-1210: a note at the top when no code can be sent; the field and its hint when one can; the two links in a row; "confirm" and "cancel" as glass buttons */}
+      {sendNote ? <Note testID="stepup-send-note">{tr(sendNote)}</Note> : (
         <>
           <Field label={tr('su.code')} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboard="number-pad" maxLength={6}
             hint={su.sent ? tr('su.sent') : undefined} error={su.err ? tr(su.err.key, su.err.vars) : null} testID="stepup-code" />
           <Txt v="caption" tone={2}>{tr('su.code.hint')}</Txt>
-          <PrimaryButton label={tr('su.ok')} busy={su.busy} disabled={code.length !== 6} onPress={() => { void a.verifyStepUp(code); }} />
-          <QuietButton label={tr('su.resend')} onPress={() => { void a.sendStepUpCode(); }} />
         </>
       )}
-      <QuietButton label={tr('su.noMail')} onPress={() => setNoMail(!noMail)} />
+      <View style={styles.links}>
+        <QuietButton underline label={tr('su.resend')} onPress={() => { void a.sendStepUpCode(); }} />
+        <QuietButton underline label={tr('su.noMail')} onPress={() => setNoMail(!noMail)} />
+      </View>
       {noMail ? (
-        <View style={{ gap: space.s8 }}>
-          <Txt v="caption" tone={2} testID="stepup-nomail">{tr('su.noMail.body', { until: when(until, lang) })} {tr(session?.kind === 'google' ? 'su.noMail.google' : 'su.noMail.email')}</Txt>
-          <GlassButton label={tr('su.support')} onPress={() => a.openSheet({ kind: 'support' })} />
-        </View>
+        <>
+          <Card>
+            <Txt v="label" tone={2} line={1.55} testID="stepup-nomail">{tr('su.noMail.body', { until: when(until, lang) })} {tr(session?.kind === 'google' ? 'su.noMail.google' : 'su.noMail.email')}</Txt>
+          </Card>
+          <GlassButton size="cta" label={tr('su.support')} onPress={() => a.openSheet({ kind: 'support' })} />
+        </>
       ) : null}
-      <QuietButton label={tr('common.cancel')} onPress={() => a.cancelStepUp()} />
+      {sendNote ? null : <GlassButton size="cta" label={tr('su.ok')} disabled={code.length !== 6 || su.busy} onPress={() => { void a.verifyStepUp(code); }} />}
+      <GlassButton size="cta" label={tr('common.cancel')} onPress={() => a.cancelStepUp()} />
     </Sheet>
   );
 }
@@ -86,7 +91,7 @@ export function PwChgSheet() {
       <Field label={tr('pwchg.current')} value={cur} onChangeText={setCur} secure showLabel={tr('pwchg.showCur')} hideLabel={tr('pwchg.hideCur')} testID="pw-current" error={err && at === 'cur' ? tr(err) : null} />
       <Field label={tr('pwchg.new')} value={next} onChangeText={setNext} secure showLabel={tr('pwchg.showNew')} hideLabel={tr('pwchg.hideNew')} testID="pw-new" hint={tr('pwchg.hint')} error={err && at === 'new' ? tr(err) : null} />
       <PrimaryButton label={tr(busy ? 'pwchg.busy' : 'pwchg.go')} busy={busy} disabled={!cur || !next} onPress={() => { void go(); }} />
-      <QuietButton label={tr('pwchg.forgot')} onPress={() => a.openEmail({ mode: 'reset' })} />
+      <QuietButton underline label={tr('pwchg.forgot')} onPress={() => a.openEmail({ mode: 'reset' })} />
     </Sheet>
   );
 }
@@ -133,7 +138,7 @@ export function EmChgSheet() {
           <Txt v="body" tone={2}>{tr('emchg.sent1')} {mail.trim()}{tr('emchg.sent2')}</Txt>
           <Field label={tr('emchg.code')} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboard="number-pad" maxLength={6} testID="em-code" error={err && at === 'code' ? tr(err) : null} />
           <PrimaryButton label={tr(busy ? 'emchg.busy' : 'emchg.go')} busy={busy} disabled={code.length !== 6} onPress={() => { void confirm(); }} />
-          <QuietButton label={tr('emchg.fix')} onPress={() => { setStep('form'); setCode(''); setErr(null); }} />
+          <QuietButton underline label={tr('emchg.fix')} onPress={() => { setStep('form'); setCode(''); setErr(null); }} />
         </>
       )}
     </Sheet>

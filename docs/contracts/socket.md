@@ -43,7 +43,8 @@ connected sockets; one that is built while none is connected reaches nobody. A r
    `GET /api/sets/:setId` (H-03) and rebuilds from it before emitting anything for that set. One exception (RA-A1): a
    `set_end` the server has not answered is **owed**. The phone keeps its `setId`, `reason` and `at` per account across
    restarts and sends it again on every connect, and before any `set_start`, until it is acked or refused with
-   `SET_NOT_FOUND`, `SET_NOT_PLAYING` or `BAD_PAYLOAD`. After H-03 of a playing set the phone sends `set_boundary` with
+   `SET_NOT_FOUND`, `SET_NOT_PLAYING` or `BAD_PAYLOAD`. When H-03 says a set the phone never ended is `ended`, the phone
+   sends its `set_end` without `at`: a set that only expired closes its moment and learns (BE-809). After H-03 of a playing set the phone sends `set_boundary` with
    its own index when the server's `trackIndex` differs, and `set_playback` with the current state; both state what is,
    so a repeat changes nothing. A `steer_set` is never sent again by itself (S-06 says what a second press sends).
 2. A set moves `pending → playing → ended`. `steer_set`, `set_boundary`, `set_playback`, `offer_shown` and
@@ -89,6 +90,8 @@ that is not the user's, or has no plan; not `SET_NOT_FOUND`, which is S-03's). A
 is gone and the set is still pending with no tracks: that build died, so the repeat starts it again (RA-211). When the
 set is built and still pending, the repeat also gets its `playlist_ready` again, after the ack and on the asking socket
 only (BE-807, S-02).
+The phone uses this after a lost connection (MB-770): the build it waits for is asked for again with the same `reqId` and
+body, and with a new `reqId` only when that brought no result within `GEN_REPEAT_MS`.
 
 Server: builds the `PlanSnapshot` (D-02) into `set:pending:<setId>`, draws `fitAskDrawn`, sends Groq only the
 taps, `contextKey`, `styles` and `excludeStyles` (DEC-215), and reports progress and the result on the existing
@@ -148,7 +151,8 @@ else `offerToken: null`; emits `setBus 'set_playing'`. Refusals: `SET_EXPIRED` (
 "music playing" condition. `ext_paused` = a call, headphones out or another app. After `PAUSE_END_MIN` (P-11)
 in a paused state the phone sends `set_end` with `pause_timeout`. Android lets its timers sleep during a pause with the
 screen off, so the end can come later: on the app's return, a reconnect or the next press, before any music, with
-`at` = the pause's start + P-11 (MB-726). The server ends no paused set itself: a set whose phone never comes back stops
+`at` = the pause's start + P-11 (MB-726). The phone writes that end when the
+pause begins, so an app killed meanwhile sends it at its next start, once it is due (MB-709). The server ends no paused set itself: a set whose phone never comes back stops
 blocking a new one when its live key expires (D-07).
 
 ## S-05 · `set_boundary` (client → server, acked) — NEW · track 3 serves, track 4 subscribes · DEC-209, DEC-210
@@ -214,7 +218,8 @@ same list for a phone that was not connected. An older phone ignores the event a
 ```
 `at` (optional, ISO 8601 UTC, additive, MB-707): when the set ended, on an end that is sent late (an owed end, a pause
 that ended while the phone slept). The server takes it only between the set's start, or its last `set_boundary`, and its
-own clock; otherwise, and without it, the end is the server's own time. A bad `at` never refuses the end.
+own clock; otherwise, and without it, the end is the server's own time, or, for a set whose live state has expired,
+the end of its length when that has passed (BE-809). A bad `at` never refuses the end.
 `completed` = the last planned track ended; Spotify Autoplay after it is not the set (spec r20). Ack:
 `{ ok: true, momentId, fitAsk: boolean }` (`fitAsk` = `plan.fitAskDrawn`). Server writes `endedAt`, the
 `plan` and `steer` learning rows (unless `noLearn`), drops any pending offer, emits `setBus 'set_ended'`.

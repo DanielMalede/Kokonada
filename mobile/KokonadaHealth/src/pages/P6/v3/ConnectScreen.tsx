@@ -18,6 +18,7 @@ import { rgbaString } from '../../../design/pg/color/colour';
 import type { StrKey } from '../../../i18n/v3/t';
 import { QuietButton, WidePill } from '../../../design/pg/components/Buttons';
 import { HUGE_TEXT, LARGE_TEXT } from '../../../design/pg/components/metrics';
+import { useOnce } from '../../../app/ui/useOnce';
 import { BackBar, EnterBlock, EntryFrame, GroupCard, GroupRow, HalfTurn, LINK_CENTER, RowTile, ScreenColumn, type IconName } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
@@ -93,8 +94,10 @@ function HealthConnectRow() {
     av: s.device.hcAvailability, grant: s.device.hcGrant, denied: s.device.hcDenied, denials: s.device.hcDenials, lost: s.device.hcLost,
   })));
   const title = 'Health Connect';
+  // One Health Connect request per frame (UI-991): a double tap asked Android twice, and the second answer could count as a refusal.
+  const once = useOnce();
   if (av === 'unsupported') return <Row icon="heart" first title={title} sub={tr('connect.hc.unsupported')} />;
-  const link = (label: StrKey) => <GlassButton testID="connect-hc" label={tr(label)} onPress={() => { void a.hcLink(); }} />;
+  const link = (label: StrKey) => <GlassButton testID="connect-hc" label={tr(label)} onPress={() => { void once.run(() => a.hcLink()); }} />;
   if (av === 'notInstalled') return <Row icon="heart" first title={title} sub={tr('connect.hc.notInstalled')}>{link('connect.hc.install')}</Row>;
   if (av === 'needsUpdate') return <Row icon="heart" first title={title} sub={tr('connect.hc.needsUpdate')}>{link('connect.hc.update')}</Row>;
   const off = <GlassButton testID="connect-hc-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'hcdisc' })} />;
