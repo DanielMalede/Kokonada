@@ -134,20 +134,18 @@ export function SheetFrame({ children, head, actions, actionsTestID, full: asked
   );
 }
 
-/** Rises on mount by its own height (translateY(100%) :94), so a short sheet is as calm as a tall one; follows a finger on its handle; `closing` drops it from where it stands and then calls `onGone`. */
+/** Rises on mount; follows a finger on its handle; `closing` drops it from where it stands and then calls `onGone`. */
 export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }: Omit<SheetFrameProps, 'dragHandlers' | 'onScrollY' | 'startAtY'> & {
   /** The handle was pulled far enough or flicked: the owner decides whether to close. */
   onPull: () => void; closing?: boolean; onGone?: () => void;
   /** Reports where it stands, for a fall drawn after it has gone. */
-  from?: React.MutableRefObject<{ y: number; scroll: number; height?: number }>;
+  from?: React.MutableRefObject<{ y: number; scroll: number }>;
 }) {
   const { motion } = usePG();
   const keyboard = useKeyboardLift();
   const window = useWindowDimensions();
   const y = useRef(new Animated.Value(motion.sheet.riseMs === 0 ? 0 : window.height)).current;
   const drag = useRef(new Animated.Value(0)).current;
-  /** Its own height, once it has been laid out: until then it waits under the window's edge. */
-  const height = useRef<number | null>(null);
   // Where the two stand now, kept by listeners (an Animated.Value cannot be read synchronously): a fall folds the drag into y.
   const where = useRef({ y: motion.sheet.riseMs === 0 ? 0 : window.height, drag: 0 });
   useEffect(() => {
@@ -158,25 +156,13 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
   }, [y, drag, from]);
 
   useEffect(() => {
-    if (!closing) {
-      drag.setValue(0);
-      if (height.current !== null || motion.sheet.riseMs === 0) run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
-      return;
-    }
+    if (!closing) { drag.setValue(0); run(y, 0, motion.sheet.riseMs, motion.sheet.easing); return; }
     // The finger may have left the sheet pulled down: fall from there, not from the top (y plus the drag, then the drag is spent).
     y.setValue(where.current.y + where.current.drag);
     drag.setValue(0);
-    run(y, height.current === null ? window.height : height.current + keyboard, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGoneRef.current?.(); });
+    run(y, window.height, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGoneRef.current?.(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of `closing` starts a rise or a fall
   }, [closing]);
-  const laidOut = (e: LayoutChangeEvent) => {
-    const first = height.current === null;
-    height.current = e.nativeEvent.layout.height;
-    if (from) from.current.height = height.current;
-    if (!first || closing || motion.sheet.riseMs === 0) return;
-    y.setValue(height.current);
-    run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
-  };
   const onGoneRef = useRef(onGone);
   onGoneRef.current = onGone;
   const onPullRef = useRef(onPull);
@@ -196,9 +182,7 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
 
   return (
     <Animated.View style={[styles.dock, { bottom: keyboard, transform: [{ translateY: Animated.add(y, drag) }] }]} pointerEvents="box-none">
-      <View testID="sheet-body" pointerEvents="box-none" onLayout={laidOut}>
-        <SheetFrame {...frame} dragHandlers={responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
-      </View>
+      <SheetFrame {...frame} dragHandlers={responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
     </Animated.View>
   );
 }
@@ -206,57 +190,42 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
 // ---- the way out of a layer that is already gone ----
 // The v3 store closes a sheet or a dialog by forgetting it, so it leaves the tree in one commit, whichever button closed it. What it
 // showed last is handed to the host, which lets it fall for motion.sheet.fallMs: untouchable, unread, and only if nothing
-// else has opened in its place. A picture holds a person's words, so it is never kept for later: the host forgets it the moment it
-// may not be drawn (another layer opens, the host goes off, another account or none is signed in).
+// else has opened in its place.
 
-type Leaving = { id: number; /** Who was signed in when the layer opened. */ owner: string | null; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall'> };
-type Picture = Omit<Leaving, 'id' | 'owner'>;
-export type ExitRegistry = { open: number; /** Whose app it is now (LayerExitHost). */ owner: string | null; /** A picture to let fall, or null: forget the one there is. */ host: ((l: Omit<Leaving, 'id'> | null) => void) | null };
+type Leaving = { id: number; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; y: number; scroll: number; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall'> };
+export type ExitRegistry = { open: number; host: ((l: Omit<Leaving, 'id'>) => void) | null };
 const ExitContext = createContext<ExitRegistry | null>(null);
 export function LayerExitProvider({ children }: { children?: React.ReactNode }) {
-  const registry = useRef<ExitRegistry>({ open: 0, owner: null, host: null }).current;
+  const registry = useRef<ExitRegistry>({ open: 0, host: null }).current;
   return <ExitContext.Provider value={registry}>{children}</ExitContext.Provider>;
 }
 
 /** Counts the open layers, and on the way out of a sheet leaves its last picture with the host. */
-export function useLeaving(picture?: () => Picture): void {
+export function useLeaving(picture?: () => Omit<Leaving, 'id'>): void {
   const registry = useContext(ExitContext);
   const last = useRef(picture);
   last.current = picture;
   useLayoutEffect(() => {
     if (!registry) return undefined;
     registry.open += 1;
-    registry.host?.(null);
-    const { owner } = registry;
-    return () => { registry.open -= 1; registry.host?.(last.current ? { ...last.current(), owner } : null); };
+    return () => { registry.open -= 1; if (last.current) registry.host?.(last.current()); };
   }, [registry]);
 }
 
-/**
- * Mounted once, over the screens' layers. `enabled` false drops what would fall (a lock or an ended session shows at once), and so
- * does a change of `owner`, the account that is signed in: a layer opened under one account never falls under another.
- */
-export function LayerExitHost({ enabled = true, owner = null }: { enabled?: boolean; owner?: string | null }) {
+/** Mounted once, over the screens' layers. `enabled` false drops what would fall (a lock or an ended session shows at once). */
+export function LayerExitHost({ enabled = true }: { enabled?: boolean }) {
   const registry = useContext(ExitContext);
   const { motion } = usePG();
   const [leaving, setLeaving] = useState<Leaving | null>(null);
-  const plan = useRef({ enabled, owner, fallMs: motion.sheet.fallMs });
-  plan.current = { enabled, owner, fallMs: motion.sheet.fallMs };
-  if (registry) registry.owner = owner; // read by a layer as it opens, after this render
+  const plan = useRef({ enabled, fallMs: motion.sheet.fallMs });
+  plan.current = { enabled, fallMs: motion.sheet.fallMs };
   const n = useRef(0);
   useLayoutEffect(() => {
     if (!registry) return undefined;
-    registry.host = (l) => {
-      const now = plan.current;
-      if (!l || !now.enabled || now.fallMs <= 0 || l.owner !== now.owner) { setLeaving(null); return; }
-      n.current += 1;
-      setLeaving({ ...l, id: n.current });
-    };
+    registry.host = (l) => { if (plan.current.enabled && plan.current.fallMs > 0) { n.current += 1; setLeaving({ ...l, id: n.current }); } };
     return () => { registry.host = null; };
   }, [registry]);
-  if (!leaving) return null;
-  // Forgotten, not only hidden: a hidden picture would fall later, over whatever screen and whoever is there then.
-  if (!enabled || leaving.owner !== owner || (registry?.open ?? 0) > 0) { setLeaving(null); return null; }
+  if (!leaving || !enabled || (registry?.open ?? 0) > 0) return null;
   const Out = leaving.dialog ? GoingDialog : FallingSheet;
   return <Out key={leaving.id} leaving={leaving} onGone={() => setLeaving((l) => (l?.id === leaving.id ? null : l))} />;
 }
@@ -273,7 +242,7 @@ function FallingSheet({ leaving, onGone }: { leaving: Leaving; onGone: () => voi
   return (
     <View testID="sheet-leaving" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.overlay}>
       <Scrim opacity={p} />
-      <Animated.View style={[styles.dock, { transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [leaving.height ?? window.height, leaving.y] }) }] }]}>
+      <Animated.View style={[styles.dock, { transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [window.height, leaving.y] }) }] }]}>
         <SheetFrame {...leaving.frame} startAtY={leaving.scroll} />
       </Animated.View>
     </View>
@@ -323,17 +292,16 @@ function DialogFrame({ children, actions, testID, actionsTestID, p }: DialogFram
     <Animated.View style={[styles.center, huge ? styles.centerHuge : null, { bottom: keyboard }, popStyle(p, from)]} pointerEvents="box-none">
       <GlassPanel usage="dialogs" radius={PEBBLE.radius.dialog} testID={testID} style={[styles.card, { maxHeight: window.height - keyboard - (huge ? HUGE_DIALOG_INSET_DP : DG.maxHeightInsetDp), direction: env.direction }]}>
         <PrimaryScope>
-          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...scroll} contentContainerStyle={[styles.cardContent, actions ? { paddingBottom: DG.gapDp + DIALOG_BAR_OVERLAP_DP } : null]}>{children}</ScrollView>
-          {actions ? <ActionBar where="dialog" testID={actionsTestID} padX={DG.padDp} padTop={0} padBottom={DG.padDp} overlap={DIALOG_BAR_OVERLAP_DP} more={more}>{actions}</ActionBar> : null}
+          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...scroll} contentContainerStyle={[styles.cardContent, actions ? { paddingBottom: DG.gapDp + BAR_OVERLAP_DP } : null]}>{children}</ScrollView>
+          {actions ? <ActionBar where="dialog" testID={actionsTestID} padX={DG.padDp} padTop={0} padBottom={DG.padDp} overlap={BAR_OVERLAP_DP} more={more}>{actions}</ActionBar> : null}
         </PrimaryScope>
       </GlassPanel>
     </Animated.View>
   );
 }
 
-/** The bar's gradient starts this far over the body: its own top padding, 16 in a sheet (.sbar :153) and 12 in a dialog (.acts :152). */
+/** The bar's gradient starts this far over the body (its own top padding: 12 and 16). */
 const BAR_OVERLAP_DP = 16;
-const DIALOG_BAR_OVERLAP_DP = 12;
 const SCROLL_THROTTLE_MS = 32;
 const TALL_FRACTION = 0.86;
 const HUGE_DIALOG_INSET_DP = 48;

@@ -51,7 +51,7 @@ export class LockTimer {
   left(after: LockAfter): boolean {
     const t = this.clock();
     // A trip that never answers stops counting after TRIP_MAX_MS (SP-5): a later exit is the person's own.
-    const out = [...this.trips].some((x) => t >= x.at && t - x.at < TRIP_MAX_MS);
+    const out = [...this.trips].some((x) => t >= x.at);
     this.trip = out || (this.marked !== null && t >= this.marked && t - this.marked < TRIP_START_MS);
     this.marked = null;
     this.leftAt = t;

@@ -49,9 +49,9 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 // RA-4 (#320): the two synchronous erasures run a queue purge and many deletes on the server, which can
 // outlast 15 s; a deadline that fires first reports a deletion the server finished as a failure. They get
-// SLOW_TIMEOUT_MS, and so does the export, whose answer is everything the account holds. Matched by method and exact path.
-const SLOW_TIMEOUT_MS = 60_000;
-const SLOW_CALLS = new Set(['DELETE /api/auth/account', 'POST /api/consent/withdraw', 'GET /api/auth/account/export']);
+// ERASURE_TIMEOUT_MS. Matched by method and exact path.
+const ERASURE_TIMEOUT_MS = 60_000;
+const ERASURE_CALLS = new Set(['DELETE /api/auth/account', 'POST /api/consent/withdraw']);
 
 class Timeout extends Error {}
 
@@ -122,7 +122,7 @@ export class ApiClient {
     }
     const fetchImpl = this.deps.fetchImpl ?? fetch;
     const url = `${this.deps.baseUrl}${path}`;
-    const timeoutMs = this.deps.timeoutMs ?? (SLOW_CALLS.has(`${method} ${path}`) ? SLOW_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+    const timeoutMs = this.deps.timeoutMs ?? (ERASURE_CALLS.has(`${method} ${path}`) ? ERASURE_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
     const session = this.deps.session;
     type Attempt = { status: number; ok: boolean; read: () => Promise<{ parsed: boolean; data: unknown }> };
 

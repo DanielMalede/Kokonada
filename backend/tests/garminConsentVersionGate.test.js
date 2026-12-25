@@ -5,7 +5,7 @@
 // Art.9) types — spo2 / respiratory_rate / body_battery / daily_readiness — that Health Connect on
 // this client does NOT read. Those may be PERSISTED only once the user re-consents at
 // GARMIN_CONSENT_MIN_VERSION.
-// Below that (i.e. today, lane dormant, CURRENT_CONSENT_VERSION = 2, the gate at 3) they are DROPPED at ingest.
+// Below that (i.e. today, lane dormant, CURRENT_CONSENT_VERSION = 1) they are DROPPED at ingest.
 // The HC-lane metrics (HR / HRV / sleep / resting-HR, lawful at v1) are UNGATED by the version; like
 // every metric they still need a current grant, without which the seam persists nothing (BE-205).
 //
@@ -84,15 +84,15 @@ describe('Garmin consent version gate', () => {
 
   // (a) consent below the min → special categories NOT persisted.
   it('consent v1 (below min) → the three Garmin-only special categories are DROPPED', async () => {
-    ConsentRecord.latestFor.mockResolvedValue(grantedAt(CURRENT_CONSENT_VERSION));
+    ConsentRecord.latestFor.mockResolvedValue(grantedAt(1));
     await ingestSummaries(USER, mixedPush());
     const persisted = persistedMetrics();
     for (const s of SPECIAL) expect(persisted).not.toContain(s);
   });
 
   // (c) HC-lane categories persist regardless of version.
-  it('HC-lane metrics persist REGARDLESS of version (ungated by the Garmin gate, at the current version)', async () => {
-    ConsentRecord.latestFor.mockResolvedValue(grantedAt(CURRENT_CONSENT_VERSION));
+  it('HC-lane metrics persist REGARDLESS of version (ungated at v1)', async () => {
+    ConsentRecord.latestFor.mockResolvedValue(grantedAt(1));
     await ingestSummaries(USER, mixedPush());
     const persisted = persistedMetrics();
     for (const hc of HC_LANE) expect(persisted).toContain(hc);

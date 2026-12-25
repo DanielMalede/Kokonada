@@ -7,8 +7,7 @@ import React, { useContext, useEffect, useRef } from 'react';
 import { Animated, ScrollView, TextInput, View, useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { BackBar, Glyph, Txt, useUi } from '../../../app/ui/primitives';
 import { BannerContext } from '../../../app/ui/surfaceScreen';
-import { Entrance, EnterView } from '../../../design/pg/motion/Enter';
-import { LINEAR } from '../../../design/pg/motion/motion';
+import { EnterView } from '../../../design/pg/motion/Enter';
 import type { GlyphName } from '../../../design/pg/components/PGGlyph';
 import { run } from '../../../design/pg/motion/anim';
 import { EASE } from '../../../design/pg/motion/motion';
@@ -48,15 +47,8 @@ export function useProtoY() {
 
 /** A block that rises into place when it appears, as the prototype's .enter does for the text under "why" (L513): the same
  *  entrance as a screen's, taking only its own height. */
-export function EnterBlock({ children, style, joins = false }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; joins?: boolean }) {
-  const { motion } = usePG();
-  const { kind, durationMs } = motion.screenTransition;
-  const rises = kind === 'enter';
-  return (
-    <Entrance testID="enter-block" joins={joins} style={[{ flex: 0 }, style]} durationMs={durationMs} easing={rises ? motion.enter.easing : LINEAR} riseDp={rises ? motion.enter.fromTranslateYDp : 0}>
-      {children}
-    </Entrance>
-  );
+export function EnterBlock({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <EnterView testID="enter-block" style={[{ flex: 0 }, style]}>{children}</EnterView>;
 }
 
 /** Turns its child half a turn when `open` (the prototype's chevron: transition transform .3s, rotate(180deg), L512, which the
@@ -110,14 +102,11 @@ const FOOTER_MAX = 0.6;
 
 /** A glass note (.gs.note): 16 radius, 8 and 14 padding, 14px, at least 48 high. */
 export function GlassNote({ text, testID, role = 'status', children }: { text: string; testID?: string; role?: 'status' | 'alert'; children?: React.ReactNode }) {
-  // A note that appears after the screen did (an error, the end note) comes in as the screen does; one that is there at the start joins it.
   return (
-    <EnterBlock joins>
-      <GlassPanel usage="tiles" radius={radius.note} testID={testID} style={{ minHeight: 48, paddingVertical: space.s8, paddingHorizontal: M.fieldPadX, flexDirection: 'row', alignItems: 'center', gap: M.pair }}>
-        <Txt v="label" live={role === 'status'} style={{ flex: 1 }}>{text}</Txt>
-        {children}
-      </GlassPanel>
-    </EnterBlock>
+    <GlassPanel usage="tiles" radius={radius.note} testID={testID} style={{ minHeight: 48, paddingVertical: space.s8, paddingHorizontal: M.fieldPadX, flexDirection: 'row', alignItems: 'center', gap: M.pair }}>
+      <Txt v="label" live={role === 'status'} style={{ flex: 1 }}>{text}</Txt>
+      {children}
+    </GlassPanel>
   );
 }
 
@@ -198,50 +187,32 @@ export function BusyCta({ text }: { text: string }) {
   );
 }
 
-const AUTOFILL_TYPE = { 'email': 'emailAddress', 'current-password': 'password', 'new-password': 'newPassword' } as const;
-
 /**
  * A glass text field (.gs.sel.fld): the small label over a 16px input, 64 high at least, 16 radius, a drawn `trailing` control
  * (the password eye) at the physical right. A field with `error` carries a 2dp edge in text.1 and a "!" before its hint; the
  * hint sits under the field, text.2 at 12px (margin -6 6 0). `code`: the 28px six-digit entry, centred, spaced 14.
  */
-export function EntryField({ label, value, onChangeText, secure, error, hint, testID, keyboard, editable = true, maxLength, trailing, code = false, labelOverride, focusFor = null, autofill }: {
+export function EntryField({ label, value, onChangeText, secure, error, hint, testID, keyboard, editable = true, maxLength, trailing, code = false, labelOverride, focusFor = null }: {
   label: string; value: string; onChangeText: (v: string) => void; secure?: boolean; error?: boolean; hint?: string; testID?: string;
   keyboard?: 'default' | 'email-address' | 'number-pad'; editable?: boolean; maxLength?: number; trailing?: React.ReactNode; code?: boolean; labelOverride?: string;
   /** The refusal this field must answer: each new one (by identity) puts the cursor here (prototype :747). */
   focusFor?: object | null;
-  /** What the password manager may fill (prototype F(): email, current-password, new-password). */
-  autofill?: 'email' | 'current-password' | 'new-password';
 }) {
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   useEffect(() => { if (focusFor) input.current?.focus(); }, [focusFor]);
   const { c } = useUi();
   const { fontScale } = usePG();
-  const field = (
-    <TextInput ref={input} testID={testID ?? 'field'} accessibilityLabel={label} value={value} onChangeText={onChangeText} secureTextEntry={secure} editable={editable}
-        maxLength={maxLength} keyboardType={keyboard} autoCapitalize="none" autoCorrect={false} spellCheck={false}
-        textContentType={code ? 'oneTimeCode' : autofill ? AUTOFILL_TYPE[autofill] : undefined}
-        autoComplete={code ? 'sms-otp' : autofill}
-        importantForAutofill={autofill || code ? 'yes' : 'no'}
-        placeholderTextColor={rgba(c.text3)}
-        style={{ flex: code ? undefined : 1, width: code ? '100%' : undefined, minHeight: 24, padding: M.none, color: rgba(c.text1), fontSize: code ? M.codeSize * Math.min(fontScale, M.codeScaleCap) : type.body, fontFamily: PEBBLE.typography.families.ui, textAlign: code ? 'center' : 'left', writingDirection: 'ltr', letterSpacing: code ? M.codeTracking : M.none, fontVariant: code ? ['tabular-nums'] : undefined }} />
-  );
   return (
     <View style={{ gap: M.labelGap }}>
       <GlassPanel usage="tiles" radius={radius.note} testID={`${testID ?? 'field'}-box`}
         style={[{ minHeight: M.fieldMin, paddingVertical: space.s8, paddingHorizontal: M.fieldPadX, justifyContent: 'center', opacity: editable ? 1 : 0.45 }, error ? { borderWidth: M.errorEdge, borderColor: rgba(c.text1) } : null]}>
         <Txt v="caption" tone={2}>{labelOverride ?? label}</Txt>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s8, direction: 'ltr' }}>
-          {code ? (
-            <View style={{ width: M.dashStep * M.codeDashes, alignSelf: 'center', paddingBottom: M.codePadBottom }}>
-              {field}
-              <View testID="code-dashes" pointerEvents="none" style={{ position: 'absolute', bottom: M.none, start: M.none, width: M.dashStep * M.codeDashes, flexDirection: 'row' }}>
-                {Array.from({ length: M.codeDashes }, (_, i) => (
-                  <View key={i} style={{ width: M.dashStep, alignItems: 'center' }}><View testID="code-dash" style={{ width: M.dashLen, height: M.dashH, backgroundColor: rgba(c.hairline) }} /></View>
-                ))}
-              </View>
-            </View>
-          ) : field}
+          <TextInput ref={input} testID={testID ?? 'field'} accessibilityLabel={label} value={value} onChangeText={onChangeText} secureTextEntry={secure} editable={editable}
+            maxLength={maxLength} keyboardType={keyboard} autoCapitalize="none" autoCorrect={false} spellCheck={false}
+            textContentType={code ? 'oneTimeCode' : undefined}
+            placeholderTextColor={rgba(c.text3)}
+            style={{ flex: 1, minHeight: 24, padding: M.none, color: rgba(c.text1), fontSize: code ? M.codeSize * Math.min(fontScale, M.codeScaleCap) : type.body, fontFamily: PEBBLE.typography.families.ui, textAlign: code ? 'center' : 'left', writingDirection: 'ltr', letterSpacing: code ? M.codeTracking : M.none }} />
           {trailing}
         </View>
       </GlassPanel>

@@ -18,6 +18,6 @@ export const SPOTIFY_REDIRECT_URI = 'kokonadahealth://spotify-callback';
 
 // 30 days (DEC-212, R-13). Thirty days is what Health Connect grants without
 // READ_HEALTH_DATA_HISTORY, which the app no longer asks for; the two move together.
-export const HISTORY_DAYS = 30;
+export const HISTORY_DAYS = 31;
 
 export const HEALTH_CONNECT_PACKAGE = 'com.google.android.apps.healthdata';

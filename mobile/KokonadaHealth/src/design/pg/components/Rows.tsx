@@ -52,8 +52,6 @@ export function RowGroup({ children, radius = PEBBLE.radius.group, style, testID
 }
 
 export type RowProps = {
-  /** `leading` is a 40dp cover: from 130% text the end part takes a line of its own, under the words (.fsL .row:has(>.art) :210). */
-  cover?: boolean;
   /** At 200% text the end part goes under the text (.t200 .row:has(.sw) :204). */
   wrapEnd?: boolean;
   title: string;
@@ -79,19 +77,11 @@ export type RowProps = {
   accessibilityValue?: { text?: string };
 };
 
-export function Row({ cover, wrapEnd, title, sub, value, leading, trailing, chevron, onPress, disabled, card, children, testID, accessibilityLabel, accessibilityRole, accessibilityState, accessibilityValue }: RowProps) {
+export function Row({ wrapEnd, title, sub, value, leading, trailing, chevron, onPress, disabled, card, children, testID, accessibilityLabel, accessibilityRole, accessibilityState, accessibilityValue }: RowProps) {
   const { fontScale } = usePG();
   const wrap = fontScale >= HUGE_TEXT && wrapEnd;
-  const under = fontScale >= LARGE_TEXT && !!cover && (trailing !== undefined || value !== undefined);
-  const stack = fontScale >= LARGE_TEXT && value !== undefined && !under;
+  const stack = fontScale >= LARGE_TEXT && value !== undefined;
   const arrow = chevron ?? (!!onPress && trailing === undefined && value === undefined);
-  const end = (
-    <>
-      {value !== undefined ? <PGText step="label" tone={2} style={stack || under ? styles.start : styles.value}>{value}</PGText> : null}
-      {trailing}
-      {arrow ? <PGGlyph name="chevron" sizeDp={CHEVRON.sizeDp} opacity={CHEVRON.opacity} testID={testID ? `${testID}.chevron` : undefined} /> : null}
-    </>
-  );
   const inner = (
     <>
       {leading}
@@ -100,10 +90,12 @@ export function Row({ cover, wrapEnd, title, sub, value, leading, trailing, chev
         {sub ? <PGText step="label" tone={2} style={[styles.start, SUB]}>{sub}</PGText> : null}
         {children}
       </View>
-      {under ? <View testID={testID ? `${testID}.end` : undefined} style={styles.coverEnd}>{end}</View> : end}
+      {value !== undefined ? <PGText step="label" tone={2} style={stack ? styles.start : styles.value}>{value}</PGText> : null}
+      {trailing}
+      {arrow ? <PGGlyph name="chevron" sizeDp={CHEVRON.sizeDp} opacity={CHEVRON.opacity} testID={testID ? `${testID}.chevron` : undefined} /> : null}
     </>
   );
-  const look = [styles.row, wrap || under ? styles.wrap : null, stack ? styles.stack : null, disabled ? styles.off : null];
+  const look = [styles.row, wrap ? styles.wrap : null, stack ? styles.stack : null, disabled ? styles.off : null];
   const row = onPress ? (
     <Pressable48 testID={testID} onPress={onPress} disabled={disabled} scaleOnPress={false} colourOnPress accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? (sub ? `${title}, ${sub}` : title)} accessibilityState={accessibilityState} accessibilityValue={accessibilityValue} style={styles.stretch} visualStyle={look}>
@@ -135,8 +127,6 @@ export function RadioMark({ on }: { on: boolean }) {
   );
 }
 
-/** A cover in a row (.art :640). */
-const COVER_DP = 40;
 const RADIO_DP = 22;
 const RADIO_DOT_DP = 10;
 const styles = StyleSheet.create({
@@ -149,7 +139,6 @@ const styles = StyleSheet.create({
   text: { flex: 1 },
   textWrap: { flexGrow: 1, flexShrink: 1, flexBasis: 'auto' },
   wrap: { flexWrap: 'wrap' },
-  coverEnd: { flexBasis: '100%', flexDirection: 'row', alignItems: 'center', gap: R.gapDp, paddingStart: COVER_DP + R.gapDp },
   textStack: { flex: 0 },
   stack: { flexDirection: 'column', alignItems: 'stretch', gap: SPACE.s4 },
   start: { textAlign: 'left' },

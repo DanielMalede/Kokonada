@@ -5,16 +5,16 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 
-/** The system's own share sheet over files of [ShareFileProvider]; the person picks the app that gets them. */
+/** The system's own share sheet over one file of [ShareFileProvider]; the person picks the app that gets it. */
 internal object ShareSheet {
   /** True once it opened. Call it on the UI thread. */
-  fun open(activity: Activity?, uris: List<Uri>, mime: String, title: String): Boolean {
+  fun open(activity: Activity?, uri: Uri, mime: String, title: String): Boolean {
     if (activity == null) return false
-    val send = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+    val send = Intent(Intent.ACTION_SEND).apply {
       type = mime
-      if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris[0]) else putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+      putExtra(Intent.EXTRA_STREAM, uri)
       // The read grant follows the clip; the share sheet draws its preview from it.
-      clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+      clipData = ClipData.newRawUri(null, uri)
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     return try {

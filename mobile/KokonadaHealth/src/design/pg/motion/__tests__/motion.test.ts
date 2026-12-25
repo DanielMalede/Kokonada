@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { breathScale as inkBreath } from '../../ink/pebbleModel';
-import { resolveEnv } from '../../theme/PGProvider';
 import { EASE, motionPlan, toastMs } from '../motion';
 import { createSplashController, splashHideAfterMs, type SplashScheduler } from '../splash';
 
@@ -31,9 +30,9 @@ describe('T-16 motion values', () => {
     expect([plan.scrimFadeMs, plan.toastPopMs, plan.rowPressMs, plan.stepDotMs]).toEqual([300, 300, 200, 200]);
     expect(plan.popFrom).toEqual({ translateYDp: 8, scale: 0.97 });
   });
-  it('the skeleton\'s light, the pulse and the late fade carry the prototype\'s numbers (:102, :573)', () => {
+  it('the touch ring, the skeleton and the late fade carry the prototype\'s numbers (:91, :102)', () => {
+    expect(plan.touch).toEqual({ durationMs: 600, fromScale: 0.4, toScale: 1.3, sizeDp: 44 });
     expect(plan.skeletonMs).toBe(1600);
-    expect(plan.pulse).toEqual({ durationMs: 1200, stepMs: 100 });
     expect(plan.lateFade).toEqual({ delayMs: 450, durationMs: 350 });
   });
   it('a toast stays 4 s, longer when it is long (:368)', () => {
@@ -75,13 +74,6 @@ describe('T-16 motion values', () => {
   });
 });
 
-describe('the battery saver (:398, :403, :585)', () => {
-  it('slows the field and drops its bloom, and leaves every shared motion as it is', () => {
-    const env = { theme: 'night', direction: 'rtl', reducedMotion: false, fontScale: 1, widthDp: 390, blur: true } as const;
-    expect(resolveEnv({ ...env, lowPower: true }).motion).toEqual(resolveEnv({ ...env, lowPower: false }).motion);
-  });
-});
-
 describe('T-15 reduced motion', () => {
   const plan = motionPlan(true);
   it('no press scale and no press duration', () => {
@@ -107,14 +99,11 @@ describe('T-15 reduced motion', () => {
     expect(plan.toggleSlideMs).toBe(0);
     expect(plan.popFrom).toEqual({ translateYDp: 0, scale: 1 });
   });
-  it('a loading card holds still, and nothing arrives late or takes its leave', () => {
-    expect([plan.skeletonMs, plan.pulse, plan.lateFade, plan.leaveMs]).toEqual([0, { durationMs: 0, stepMs: 0 }, { delayMs: 0, durationMs: 0 }, 0]);
-  });
   it('the touch bloom is a plain colour transition', () => {
     expect(plan.touchBloom).toBe('plain-colour');
   });
   it('nothing in the reduced plan runs longer than the crossfade', () => {
-    const durations = [plan.press.durationMs, plan.sheet.riseMs, plan.sheet.fallMs, plan.dialog.popMs, plan.scrimFadeMs, plan.toastPopMs, plan.pebbleGlideMs, plan.toggleSlideMs, plan.stateChangeMs, plan.rowPressMs, plan.stepDotMs, plan.leaveMs, plan.skeletonMs, plan.pulse.durationMs, plan.pulse.stepMs, plan.lateFade.durationMs, plan.lateFade.delayMs];
+    const durations = [plan.press.durationMs, plan.sheet.riseMs, plan.sheet.fallMs, plan.dialog.popMs, plan.scrimFadeMs, plan.toastPopMs, plan.pebbleGlideMs, plan.toggleSlideMs, plan.stateChangeMs, plan.rowPressMs, plan.stepDotMs, plan.touch.durationMs, plan.skeletonMs, plan.lateFade.durationMs, plan.lateFade.delayMs];
     for (const d of durations) expect(d).toBeLessThanOrEqual(plan.screenTransition.durationMs);
   });
 });

@@ -28,22 +28,3 @@ describe('playing: the cover and the up-next bar', () => {
     expect(s.minHeight ?? 48).toBeGreaterThanOrEqual(48);
   });
 });
-
-describe('the cover card on the phone\'s edges', () => {
-  const fit = (over: object) => ({ hidden: false, scale: 0.82, cardWidth: 254, side: 188, padTop: 36, padH: 33, padBottom: 16, height: 240, ...over });
-
-  it('hidden under .3 of its size: not drawn at all', async () => {
-    const { ArtCard } = require('../PlayingParts');
-    const h = await harness();
-    const r = await h.mount(<ArtCard track={undefined} ended={false} fit={fit({ hidden: true, scale: 0, height: 0 })} />);
-    expect(host(r.root, 'art-card')).toHaveLength(0);
-  });
-
-  it('scaled: the card is as wide as the fit says, and the cover starts under the Spotify mark', async () => {
-    const { ArtCard } = require('../PlayingParts');
-    const h = await harness();
-    const r = await h.mount(<ArtCard track={undefined} ended={false} fit={fit({})} />);
-    const s = StyleSheet.flatten(host(r.root, 'art-card')[0].props.style);
-    expect(s).toMatchObject({ width: 254, paddingTop: 36, paddingHorizontal: 33, paddingBottom: 16, alignSelf: 'center' });
-  });
-});

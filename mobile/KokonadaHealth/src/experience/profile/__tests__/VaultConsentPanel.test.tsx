@@ -162,9 +162,8 @@ describe('VaultConsentPanel', () => {
     const shown = allText(tree);
     expect(shown).toMatch(/heart rate/i);
     expect(shown).toMatch(/resting heart rate/i);
-    // BE-566: only the two categories the app reads; no sleep, no HRV, no history horizon.
-    expect(shown).not.toMatch(/sleep|variability|hrv/i);
-    expect(shown).not.toMatch(/6 months|~6|182/i);
+    expect(shown).toMatch(/sleep/i);
+    expect(shown).toMatch(/6 months|~6|182/i); // historical readings horizon
   });
 
   it('hides the Withdraw affordance entirely when consent is not granted', async () => {

@@ -317,18 +317,14 @@ describe('the gate', () => {
       } finally { jest.useRealTimers(); }
     });
 
-    it('a look that hangs holds nothing up: what the phone remembers is still read at once, and a second look sends nothing', async () => {
+    it('check() returns at once with a promise: it is never a wait the caller has to make', () => {
       jest.useFakeTimers();
       try {
         const r = rig();
-        r.answers.push(health({ minBuild: 3 }));
-        await r.gate.check();
         r.answers.push('hang');
-        void r.gate.check();
-        expect(r.calls.n).toBe(2); // sent in the same turn
-        expect(r.gate.remembered()).toEqual({ need: '3', have: '1' });
-        void r.gate.check();
-        expect(r.calls.n).toBe(2);
+        const p = r.gate.check();
+        expect(p).toBeInstanceOf(Promise);
+        expect(r.calls.n).toBe(1);
         jest.clearAllTimers();
       } finally { jest.useRealTimers(); }
     });

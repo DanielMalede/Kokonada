@@ -3,12 +3,11 @@
 const mongoose = require('mongoose');
 const { encryptedString, bindEncryptedAadOnUpdate } = require('./encryptedField');
 const { VOCAB } = require('../contracts/wire');
-const { zoneOf } = require('../utils/timeZone');
 
 // D-01 · the durable record of one set (or one note saved without music); ADR-0020. For a set, _id is the
 // setId. Lives until the user deletes it or the account is deleted: NO TTL. No field for a heart-rate value,
 // a skip, a track (that is MomentTracks) or the journal words (they never reach the server, DEC-215).
-// Taps, howNow and the time zone are encrypted at rest, AAD-bound to the owner (ADR-0005; OPEN-29).
+// Taps and howNow are encrypted at rest, AAD-bound to the owner (ADR-0005; OPEN-29).
 
 const isAxis = (v) => typeof v === 'number' && Number.isFinite(v) && v >= -1 && v <= 1;
 
@@ -29,18 +28,6 @@ function serializeTaps(v) {
 function serializePoint(v) {
   if (!v || !isAxis(v.x) || !isAxis(v.y)) throw castError('howNow: a point in [-1,1]');
   return JSON.stringify({ x: v.x, y: v.y });
-}
-
-// The zone name is checked before it is encrypted (a validator would only ever see the ciphertext).
-function encryptedZone() {
-  const field = encryptedString({ default: null });
-  const encSet = field.set;
-  field.set = function set(v) {
-    if (v == null) return null;
-    if (zoneOf(v) === null) throw castError('tz: a known IANA zone');
-    return encSet.call(this, v);
-  };
-  return field;
 }
 
 // An encrypted JSON field: the value is validated and serialised, then the shared encrypted setter binds it to
@@ -110,7 +97,6 @@ const momentSchema = new mongoose.Schema({
     lastShownAtTrack: { type: Number, default: null },
   },
   provider: { type: String, enum: ['spotify', null], default: null },
-  tz: encryptedZone(),
 }, {
   strict: 'throw',
   toJSON: { getters: true },

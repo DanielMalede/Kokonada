@@ -54,31 +54,9 @@ describe('T-03 the primary button', () => {
     }
   });
 
-  it.each(THEMES)('busy it is the plain glass cta, 50 high at 16/500 in the second ink, and does not press (:484, :651), %s', (theme) => {
-    const busy = mount(<PrimaryButton label="שמירה" busyLabel="שומרים…" busy onPress={() => undefined} />, { theme });
-    const glass = flat(byTestId(busy.root, 'primaryButton.visual').props.style);
-    const twin = flat(byTestId(mount(<SecondaryButton size="cta" label="x" onPress={() => undefined} />, { theme }).root, 'secondaryButton.visual').props.style);
-    expect(glass.backgroundColor).toEqual(twin.backgroundColor);
-    expect([glass.minHeight, glass.borderRadius, glass.borderColor]).toEqual([PEBBLE.components.primaryButton.heightMinDp, twin.borderRadius, twin.borderColor]);
-    const text = flat(busy.root.findByType(Text).props.style);
-    expect([text.fontSize, text.fontFamily, text.color]).toEqual([16, fontStyleFor('body', 500).style.fontFamily, rgbaString(PEBBLE.themes[theme].text[2])]);
-    const timing = jest.spyOn(Animated, 'timing');
-    act(() => findPressable(busy.root).props.onPressIn());
-    expect(timing).not.toHaveBeenCalled();
-    timing.mockRestore();
-  });
-
-  it('a button that turns busy under the finger comes back to its size when the finger goes', () => {
-    const timing = jest.spyOn(Animated, 'timing');
-    const m = mount(<PrimaryButton label="שמירה" onPress={() => undefined} />);
-    act(() => findPressable(m.root).props.onPressIn());
-    rerender(m, <PrimaryButton label="שמירה" busy onPress={() => undefined} />);
-    act(() => findPressable(m.root).props.onPressOut());
-    expect(timing.mock.calls.map((c) => (c[1] as { toValue: number }).toValue)).toEqual([0.98, 1]);
-    timing.mockRestore();
-  });
-
-  it('the fill is the same pressed and enabled', () => {
+  it('the fill is the same pressed, busy, and enabled', () => {
+    const { root } = mount(<PrimaryButton label="שמירה" busyLabel="שומרים…" busy onPress={() => undefined} />);
+    expect(visualOf(root).backgroundColor).toBe(rgbaString(PEBBLE.themes.night.primary.fill));
     const pressed = mount(<PrimaryButton label="שמירה" onPress={() => undefined} />);
     act(() => findPressable(pressed.root).props.onPressIn());
     expect(visualOf(pressed.root).backgroundColor).toBe(rgbaString(PEBBLE.themes.night.primary.fill));

@@ -113,7 +113,7 @@ exports.momentTracksLimiter = rateLimit({
   // track budget's 429 does.
   handler: (req, res) => {
     const resetAt = req.rateLimit?.resetTime instanceof Date ? req.rateLimit.resetTime.getTime() : Date.now() + 60 * 1000;
-    res.status(429).json({ code: 'RATE_LIMITED', retryAfterSec: Math.min(60, Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))) });
+    res.status(429).json({ code: 'RATE_LIMITED' });
   },
 });
 

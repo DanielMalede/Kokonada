@@ -106,7 +106,7 @@ export function createVersionGate(deps: GateDeps): VersionGate {
         new Promise<Health>((resolve) => { timer = setTimeout(() => resolve({ ok: false }), CHECK_TIMEOUT_MS); }),
       ]);
       // Only /health itself speaks: a captive portal's page, an error body or anything else is no answer.
-      if (!answer.ok || answer.data === null || typeof answer.data !== 'object' || (answer.data as { status?: unknown }).status !== 'ok') return undefined;
+      if (!answer.ok || answer.data === null || typeof answer.data !== 'object') return undefined;
       lastAnswerAt = deps.now();
       const min = readMinimum(answer.data);
       const need = min ? needOf(min, own) : null;

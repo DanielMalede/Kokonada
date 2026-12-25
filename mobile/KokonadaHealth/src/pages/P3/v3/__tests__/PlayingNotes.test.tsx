@@ -27,8 +27,6 @@ describe('playing: the notes (L538)', () => {
   it.each([
     ['fail', 'play.fail', 'play.fail.go'],
     ['source', 'play.source', 'play.source.go'],
-    ['device', 'play.device', 'play.device.go'],
-    ['spclosed', 'play.spclosed', 'play.spclosed.go'],
   ] as const)('%s: its words and its one button', async (issue, line, go) => {
     const { r } = await playing({ playIssue: issue });
     expect(texts(r.root)).toContain(he(line));
@@ -50,21 +48,6 @@ describe('playing: the notes (L538)', () => {
     expect(texts(r.root)).toContain(he('play.ext.out'));
     expect(texts(r.root)).toContain(he('play.ext.go'));
     expect(byTestId(r.root, 'play-note-go')).toHaveLength(1);
-  });
-
-  it.each(['call', 'ear', 'app'] as const)('an outside pause whose cause the phone told: %s', async (kind) => {
-    const { r } = await playing({ playIssue: 'ext', extKind: kind });
-    expect(texts(r.root)).toContain(he(`play.ext.${kind}`));
-    expect(texts(r.root)).not.toContain(he('play.ext.out'));
-    expect(byTestId(r.root, 'play-note-go')).toHaveLength(1);
-  });
-
-  it('while the strap settles the "why" row says so (L1243); what the person just asked for comes first', async () => {
-    const { h, r } = await playing({ bleWarm: true });
-    expect(texts(r.root)).toContain(he('row.bleWarm'));
-    await act(async () => { h.store.setState((s) => ({ set: { ...s.set, steer: { ...s.set.steer, now: -1 } } })); });
-    expect(texts(r.root)).not.toContain(he('row.bleWarm'));
-    expect(texts(r.root)).toContain(he('steer.now.softer'));
   });
 
   it('after a long pause the set is over: the note is drawn in the ended state, in words only, above the end card', async () => {

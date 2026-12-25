@@ -72,7 +72,6 @@ export function Toggle({ value, onChange, label, description, testID = 'toggle' 
       accessibilityState={{ checked: value }}
       accessibilityValue={{ text: toggleValueText(value) }}
       scaleOnPress={false}
-      colourOnPress
       style={styles.rowHit}
       visualStyle={[styles.row, { direction }]}
     >

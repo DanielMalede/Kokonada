@@ -28,13 +28,13 @@ export function OnboardingScreen() {
   const step = useApp((s) => s.onbStep);
   const a = useActions();
   const { c } = useUi();
-  const { reducedMotion } = usePG();
+  const { motion, reducedMotion } = usePG();
   const y = useProtoY();
   // The title's line box is 35.84 tall (32 at 1.12); the dots sit 594 from the top: 594 - (470 + 36) below it.
   const dotsGap = y(594, { shift: false }) - y(470 + 36, { shift: false });
 
   const next = () => {
-    if (!reducedMotion) LayoutAnimation.configureNext({ duration: M.dotMs, update: { type: 'easeInEaseOut' } });
+    if (!reducedMotion) LayoutAnimation.configureNext({ duration: motion.stateChangeMs, update: { type: 'easeInEaseOut' } });
     a.onbNext();
   };
 

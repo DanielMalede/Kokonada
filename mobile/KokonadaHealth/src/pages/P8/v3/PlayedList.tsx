@@ -82,7 +82,7 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }
       );
     }
     return (
-      <Row cover key={t.id} testID="played-row" title={t.title} sub={artists} accessibilityLabel={label} leading={<Thumb art={t.art} />}
+      <Row key={t.id} testID="played-row" title={t.title} sub={artists} accessibilityLabel={label} leading={<Thumb art={t.art} />}
         onPress={openable ? () => onOpen(t.uri as string) : undefined}
         trailing={openable ? <Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{tr('upnext.playOn')}</Txt> : undefined} />
     );
@@ -90,7 +90,7 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }
   return (
     <View testID="played-ready" style={{ gap: space.s4 }}>
       {variant === 'group' ? <RowGroup testID="played-rows">{rows}</RowGroup> : rows}
-      {rows.length ? <GlassButton testID="played-open-spotify" size="pill" caps label={tr('play.openSpotify')} onPress={onOpenSpotify} style={{ alignSelf: 'flex-start' }} /> : null}
+      {rows.length ? <GlassButton testID="played-open-spotify" size="pill" label={tr('play.openSpotify')} onPress={onOpenSpotify} style={{ alignSelf: 'flex-start' }} /> : null}
       {!view.complete ? (
         <View testID="played-partial" accessibilityLiveRegion="polite" style={{ gap: space.s2, alignItems: 'flex-start' }}>
           <Txt v="caption" tone={2}>{view.retryAfterSec !== null ? tr('played.partialWait', { w: waitWords(tr, view.retryAfterSec) }) : tr('played.partial')}</Txt>

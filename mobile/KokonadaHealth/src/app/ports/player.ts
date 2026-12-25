@@ -2,16 +2,12 @@
 // the track boundary (socket.md rule 3): every index change arrives with its cause, `null` for a change that is
 // not a boundary (start, pause, stop). Tests drive it with a stateful fake; production adapts the native module.
 import type { BoundaryCause } from '../../net/wire';
-import type { PauseCause } from '../../native';
 
 export type BoundaryCauseOrNull = BoundaryCause | null;
 /** `positionMs`, `durationMs`: the player's own clock for the current track, when it reports them. */
 export type PlayerState = { index: number; playing: boolean; msToTrackEnd: number; count: number; positionMs?: number; durationMs?: number };
-/**
- * Whether the player is on its way to a sound: a song is being started; it could not be, or the player says it has none; the
- * Spotify app was closed and the sound ended with it (MB-596); Spotify plays, and not from this phone (MB-597).
- */
-export type PlayerSound = 'ok' | 'loading' | 'stopped' | 'closed' | 'elsewhere';
+/** Whether the player is on its way to a sound: a song is being started; it could not be, or the player says it has none. */
+export type PlayerSound = 'ok' | 'loading' | 'stopped';
 /** What came of opening the link to the player (MB-478): Spotify's own sign-in is needed, or it is not installed. */
 export type PlayerLink = 'connected' | 'needs_sign_in' | 'not_installed' | 'failed';
 
@@ -31,14 +27,6 @@ export interface PlayerPort {
    * pressed) may show the player's own one-time sign-in. Absent: the player needs no link.
    */
   connect?(opts: { interactive: boolean }): Promise<PlayerLink>;
-  /** Moves the music from another device to this phone; false when it could not be moved. */
-  playHere?(): Promise<boolean>;
-  /** MB-595: what stopped the music `agoMs` ago, as far as the phone tells; null: not known. */
-  pauseCause?(agoMs: number): Promise<PauseCause | null>;
-  /** Tells Spotify's own word on Premium (a chosen song plays in full) when it is read; null: Spotify did not say. */
-  watchOnDemand?(cb: (canPlay: boolean | null) => void): () => void;
-  /** Reads that word again now, over an open link only (it opens none). */
-  askOnDemand?(): void;
   /** RA-7: lets go of the native player (its listener); a disposed adapter plays nothing more. */
   dispose?(): void;
 }

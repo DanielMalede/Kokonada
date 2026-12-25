@@ -68,7 +68,7 @@ export function createAccountCalls(d: AccountCallsDeps): Calls {
       const stop = await confirmed(proof);
       if (stop) return stop;
       if (d.session()?.id !== id) return fail('UNAUTHENTICATED'); // another account's session came while Google's window was open
-      if (deletion?.accountId !== id) deletion = { accountId: id, key: d.newId() };
+      deletion = { accountId: id, key: d.newId() };
       const r = await d.api.deleteAccount({ clientAt: d.now().toISOString() }, { idempotencyKey: deletion.key, stepUpToken: proof.stepUpToken });
       if (!r.ok) return portFail(r);
       return typeof r.data?.receipt === 'string' && r.data.receipt ? { ok: true, data: { receipt: r.data.receipt } } : fail('SERVER');

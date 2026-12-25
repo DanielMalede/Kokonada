@@ -94,7 +94,7 @@ describe('the moment sheet on the real store', () => {
     h.srv.moments.push(seed({ createdAt: new Date(Date.now() - 40 * DAY).toISOString(), answers: { fit: 'yes', reasons: [], howNow: { x: 0.2, y: 0.2 } } }));
     const r = await open(h);
     await act(async () => { h.store.setState({ momentWords: { words: new OnPhoneWords('old words'), daysLeft: 1 } }); });
-    expect(texts(r.root)).toContain('המילים, הדופק ורשימת השירים של הרגע הזה נמחקו תוך 30 יום. הנקודות והשעה נשארו.');
+    expect(texts(r.root)).toContain('המילים, הדופק ורשימת השירים של הרגע הזה נמחקו אחרי 30 יום. הנקודות והשעה נשארו.');
     expect(texts(r.root)).not.toContain('old words');
     expect(byTestId(r.root, 'moment-why')).toHaveLength(0);
     expect(byTestId(r.root, 'moment-retune')).toHaveLength(1);

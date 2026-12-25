@@ -47,8 +47,6 @@ export class FakeServer {
   /** `stale`: the latest grant is of an older wording, so it is not a current one (consentState.js statusOf). */
   consent: { grantId: string | null; stale?: boolean } = { grantId: null };
   online = true;
-  /** The set was planned without the grant that stands now: the flag is on and set_playing still answers no token (setEngine.js mintOfferToken). */
-  noOfferToken = false;
   /** H-25 answers erasure:'pending' (a step failed; the sweep owes it). */
   erasurePending = false;
   /** The server no longer knows the grant a withdrawal names: 404 GRANT_NOT_FOUND (consentController.js withdraw). */
@@ -80,13 +78,10 @@ export class FakeServer {
   /** set_end refuses with this code, as setEngine.end can: SET_NOT_PLAYING once the set stopped and its replay
    * window is over, RATE_LIMITED, SERVER_ERROR (RA-31). */
   endRefuse: string | null = null;
-  /** offer_shown refuses with this code (offerEngine.js shown: FEATURE_OFF, OFFER_UNKNOWN; the limiter: RATE_LIMITED). */
-  shownRefuse: string | null = null;
   /** An event's answers wait for this (a slow line): the server acts on the packet only once it is released. */
   holdAck = new Map<string, Promise<void>>();
   opts: FakeOptions;
   log: Array<{ event: string; payload: any }> = [];
-  private noteIds = new Map<string, string>();
   private startAcks = new Map<number, ClientAcksV3['set_start']>();
   private listeners = new Map<string, Set<Listener>>();
   private seq = 0;
@@ -162,7 +157,7 @@ export class FakeServer {
       taps = given;
     } else {
       const from = this.moments.find((m) => m.momentId === (p.from as { momentId: string }).momentId);
-      if (!from || !from.plan) return { ok: false, code: 'NOT_FOUND' }; // setEngine.js start()
+      if (!from || !from.plan) return { ok: false, code: 'SET_NOT_FOUND' };
       plan = { ...from.plan, fitAskDrawn: !!this.opts.fitAskDrawn };
       taps = p.taps ?? from.taps;
     }
@@ -207,7 +202,7 @@ export class FakeServer {
       momentId, kind: 'set', createdAt: p.startedAt, endedAt: null, taps: s.taps, contextKey: null,
       plan: s.plan, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0,
     });
-    return { ok: true, momentId, planVersion: this.nextPlan.planVersion, consumed, offerToken: this.opts.hrOffers && !this.noOfferToken ? 'tok' : null, offerTokenExp: null };
+    return { ok: true, momentId, planVersion: this.nextPlan.planVersion, consumed, offerToken: this.opts.hrOffers ? 'tok' : null, offerTokenExp: null };
   }
 
   private setBoundary(p: ClientToServerV3['set_boundary']): ClientAcksV3['set_boundary'] {
@@ -268,7 +263,6 @@ export class FakeServer {
   }
 
   private offerShown(p: ClientToServerV3['offer_shown']): ClientAcksV3['offer_shown'] {
-    if (this.shownRefuse) return { ok: false, code: this.shownRefuse } as ClientAcksV3['offer_shown'];
     const s = this.sets.get(p.setId);
     if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
     if (s.shown.includes(p.offerId)) return { ok: true, counted: true, isLast: s.shown.length >= 2, duplicate: true };
@@ -327,16 +321,10 @@ export class FakeServer {
     if (method === 'GET' && path === '/api/pulse/state') return this.failPulse ? fail(500, 'INTERNAL') : ok(this.pulse);
     if (method === 'GET' && path === '/api/features') return ok({ hrOffers: !!this.opts.hrOffers });
     if (method === 'GET' && path.startsWith('/api/moments?')) {
-      // H-05 (momentRepo.list): newest first, before `before`, at most `limit`; `next` is the last one's time when the page is full.
-      const q = new URLSearchParams(path.slice(path.indexOf('?') + 1));
-      const before = q.get('before');
-      const limit = Number(q.get('limit') ?? 20);
-      const page = this.moments.filter((m) => !before || Date.parse(m.createdAt) < Date.parse(before))
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, limit);
-      const items: MomentSummary[] = page.map(({ trail: _t, tracks: _k, tracksExpired: _e, learnRows: _l, plan, ...m }) => ({
+      const items: MomentSummary[] = this.moments.map(({ trail: _t, tracks: _k, tracksExpired: _e, learnRows: _l, plan, ...m }) => ({
         ...m, plan: plan ? { setLenMin: plan.setLenMin, dir: plan.dir, styles: plan.styles } : null,
       }));
-      return ok({ items, next: page.length === limit ? page[page.length - 1].createdAt : null });
+      return ok({ items, next: null });
     }
     const mt = path.match(/^\/api\/moments\/([^/?]+)\/tracks\?offset=(\d+)&limit=(\d+)$/);
     if (method === 'GET' && mt) {
@@ -373,12 +361,8 @@ export class FakeServer {
       }
     }
     if (method === 'POST' && path === '/api/moments') {
-      // momentRepo.createNote: a repeat of a client id answers with the moment it made.
-      const made = this.noteIds.get(body.clientId);
-      if (made && this.moments.some((m) => m.momentId === made)) return ok({ momentId: made });
       const momentId = this.id('m');
-      if (body.clientId) this.noteIds.set(body.clientId, momentId);
-      this.moments.unshift({ momentId, kind: 'note', createdAt: body.clientAt, endedAt: null, taps: body.taps, contextKey: body.contextKey, tz: body.tz ?? null, plan: null, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0 });
+      this.moments.unshift({ momentId, kind: 'note', createdAt: body.clientAt, endedAt: null, taps: body.taps, contextKey: body.contextKey, plan: null, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0 });
       return ok({ momentId }, 201);
     }
     if (method === 'GET' && path === '/api/learned') return ok(this.learned);

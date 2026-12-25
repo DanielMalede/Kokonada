@@ -26,8 +26,7 @@ import com.kokonadahealth.background.NativeEvents
  * user cancels with Back. Nothing answers 'ok' unless the user did.
  */
 class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx), LifecycleEventListener {
-  // RA-B4: one question at a time, and a question whose prompt never opened never blocks the next one.
-  private val question = OneQuestion()
+  private var pending: Promise? = null
   // RA-10: kept in SharedPreferences, so a lock removed while the process was dead is seen at the first resume.
   private val prefs by lazy { ctx.getSharedPreferences("kokonada.applock", android.content.Context.MODE_PRIVATE) }
   // SP-1: "the lock is on", one plain boolean in its own file (no backup); a native constant, so JS has it in the first frame.
@@ -44,7 +43,7 @@ class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBase
   private val results = object : BaseActivityEventListener() {
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
       if (requestCode != REQ_KEYGUARD) return
-      question.settle(if (resultCode == Activity.RESULT_OK) "ok" else "cancel")
+      settle(if (resultCode == Activity.RESULT_OK) "ok" else "cancel")
     }
   }
 
@@ -79,32 +78,16 @@ class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBase
     val title = texts.getString("title") ?: ""
     val activity = ctx.currentActivity as? FragmentActivity ?: return promise.resolve("error")
     if (!deviceSecure()) return promise.resolve("error")
-    val turn = question.begin { promise.resolve(it) }
-    if (turn == 0L) return promise.resolve("error")
+    if (pending != null) return promise.resolve("error")
+    pending = promise
     val sdk = Build.VERSION.SDK_INT
     val code = code()
     UiThreadUtil.runOnUiThread {
-      // A newer call replaced this one before the UI thread got here: it has been answered, open nothing.
-      if (!question.isCurrent(turn)) return@runOnUiThread
-      // biometric 1.1.0 returns without a callback once the activity has saved its state: answer here instead.
-      if (activity.isFinishing || activity.isDestroyed || activity.supportFragmentManager.isStateSaved) {
-        question.settle(turn, "error")
-        return@runOnUiThread
-      }
       if (AppLockPolicy.useKeyguardFallback(code, true, sdk)) {
         @Suppress("DEPRECATION")
         val intent = keyguard()?.createConfirmDeviceCredentialIntent(title, null)
-        if (intent == null) {
-          question.settle(turn, "error")
-        } else {
-          try {
-            @Suppress("DEPRECATION")
-            activity.startActivityForResult(intent, REQ_KEYGUARD)
-            question.opened(turn)
-          } catch (e: RuntimeException) {
-            question.settle(turn, "error")
-          }
-        }
+        @Suppress("DEPRECATION")
+        if (intent == null) settle("error") else activity.startActivityForResult(intent, REQ_KEYGUARD)
         return@runOnUiThread
       }
       val info = BiometricPrompt.PromptInfo.Builder()
@@ -113,19 +96,19 @@ class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBase
         .setConfirmationRequired(false)
         .build()
       val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(ctx), object : BiometricPrompt.AuthenticationCallback() {
-        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = question.settle(turn, "ok")
-        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = question.settle(turn, AppLockPolicy.promptError(errorCode))
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = settle("ok")
+        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = settle(AppLockPolicy.promptError(errorCode))
         // A failed attempt (wrong finger) keeps the prompt open; it is not an answer.
         override fun onAuthenticationFailed() {}
       })
-      try {
-        prompt.authenticate(info)
-        // The library adds its fragment inside authenticate(); no fragment means it returned without opening (no callback comes).
-        if (activity.supportFragmentManager.findFragmentByTag(PROMPT_FRAGMENT) == null) question.settle(turn, "error") else question.opened(turn)
-      } catch (e: RuntimeException) {
-        question.settle(turn, "error")
-      }
+      try { prompt.authenticate(info) } catch (e: RuntimeException) { settle("error") }
     }
+  }
+
+  private fun settle(answer: String) {
+    val p = pending ?: return
+    pending = null
+    p.resolve(answer)
   }
 
   /** The lock timer clock: it keeps counting in deep sleep and ignores the wall clock. */
@@ -147,15 +130,13 @@ class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBase
   override fun invalidate() {
     ctx.removeActivityEventListener(results)
     ctx.removeLifecycleEventListener(this)
-    question.settle("error")
+    settle("error")
     super.invalidate()
   }
 
   companion object {
     const val NAME = "KokonadaAppLock"
     private const val REQ_KEYGUARD = 0x4b4c
-    /** The tag biometric 1.1.0 gives its prompt fragment (BiometricPrompt.BIOMETRIC_FRAGMENT_TAG, read from the library). */
-    private const val PROMPT_FRAGMENT = "androidx.biometric.BiometricFragment"
     private const val KEY_SECURE = "deviceSecure"
     private const val KEY_FLAG = "on"
   }

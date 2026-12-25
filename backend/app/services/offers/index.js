@@ -14,7 +14,7 @@ const { createMemoryStore, createRedisStore } = require('./offerStore');
 const { createMemoryBus, createRedisBus } = require('./instanceBus');
 const { createOfferEngine } = require('./offerEngine');
 const { attachToSetBus } = require('./wiring');
-const { restingBpmFor, restingBaselineFor } = require('./restingHr');
+const { restingBpmFor } = require('./restingHr');
 const momentPort = require('./momentPort');
 const { SOURCE_SWEEP_S } = require('./params');
 
@@ -22,10 +22,6 @@ let engine = null;
 let wired = null;
 let sweep = null;
 let subscriber = null;
-// 'memory' | 'redis' | 'custom': how `engine` was built. RA-212: an engine built in memory while REDIS_URL is set
-// (the client was not connected yet) is built again on Redis at the first use after it is, so this instance shares
-// the offers and the kokonada:* channels with the others instead of keeping its own for the life of the process.
-let mode = null;
 
 const hrOffersEnabled = () => features.hrOffersEnabled();
 
@@ -53,17 +49,14 @@ function buildPorts() {
 }
 
 function getOfferEngine() {
-  if (engine && mode === 'memory' && process.env.REDIS_URL && getRedis()) shutdownOfferRuntime();
   if (engine) return engine;
   const { store, bus } = buildPorts();
-  mode = subscriber ? 'redis' : 'memory';
   engine = createOfferEngine({
     store,
     bus,
     momentRepo: momentPort,
     consent: { currentGrantId },
     restingBpm: (userId) => restingBpmFor(userId),
-    restingBaseline: (userId) => restingBaselineFor(userId),
     flags: { hrOffersEnabled },
     deliverLocal,
     emitLineShift: (p) => setBus.emit(setBus.EVENTS.LINE_SHIFT, p),
@@ -90,14 +83,13 @@ function peekOfferEngine() {
 function useOfferEngine(custom) {
   shutdownOfferRuntime();
   engine = custom;
-  mode = 'custom';
 }
 
 function shutdownOfferRuntime() {
   if (sweep) clearInterval(sweep);
   if (wired) wired.detach();
   if (subscriber) subscriber.disconnect();
-  engine = null; wired = null; sweep = null; subscriber = null; mode = null;
+  engine = null; wired = null; sweep = null; subscriber = null;
 }
 
 require('./consentChannel').bindEngine(peekOfferEngine);

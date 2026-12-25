@@ -38,8 +38,6 @@ export type SetState = {
   setId: string | null;
   plan: Readonly<PlanSnapshot> | null;
   momentId: string | null;
-  /** When the set began (ISO), as the server was told; kept after the end. */
-  startedAt: string | null;
   trackIndex: number;
   steer: { waiting: -1 | 1 | null; now: -1 | 0 | 1 };
   shifts: Shift[];
@@ -56,7 +54,7 @@ export type SetEvent =
   | { type: 'build_progress'; reqId: number; code: string }
   | { type: 'build_failed'; reqId: number; failure: BuildFailure }
   | { type: 'ready'; reqId: number; setId: string; plan: PlanSnapshot }
-  | { type: 'playing_ack'; setId: string; momentId: string; startedAt?: string }
+  | { type: 'playing_ack'; setId: string; momentId: string }
   /** RA-1: the set was ready but the player could not start it (Spotify did not play). */
   | { type: 'play_failed'; setId: string; failure?: BuildFailure }
   | { type: 'boundary'; toIndex: number }
@@ -70,8 +68,6 @@ export type SetEvent =
   | { type: 'consent_withdrawn' }
   | { type: 'ended'; fitAsk: boolean }
   | { type: 'ended_by_server'; reason: SetEndReasonServer }
-  /** RA-A1: the end's own answer came late (its first send was lost): the question it carries is asked now. */
-  | { type: 'fit_due'; setId: string }
   | { type: 'fit_volunteer' }
   | { type: 'fit'; fit: Fit; volunteered: boolean }
   | { type: 'reason_toggle'; reason: Reason }
@@ -84,7 +80,6 @@ export type SetEvent =
 
 /** The per-set fields RESETSET zeroes (prototype L1362). */
 const perSet = () => ({
-  startedAt: null as string | null,
   trackIndex: 0,
   steer: { waiting: null, now: 0 } as SetState['steer'],
   shifts: [] as Shift[],
@@ -129,7 +124,7 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
     case 'play_failed':
       return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'failed', failure: e.failure ?? 'no_provider' } : s;
     case 'playing_ack':
-      return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'playing', momentId: e.momentId, startedAt: e.startedAt ?? null } : s;
+      return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'playing', momentId: e.momentId } : s;
     case 'boundary': {
       if (s.phase !== 'playing') return s;
       let next: SetState = { ...s, trackIndex: e.toIndex, steer: { waiting: null, now: s.steer.waiting ?? 0 } };
@@ -205,8 +200,6 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
         ...s, phase: 'ended', offer: null, endedBy: e.reason,
         end: { fitAsk: false, noLearn: !!s.plan?.noLearn, fit: null, volunteered: false, reasons: [], reasonsDone: false, afterTaps: null, saved: null },
       };
-    case 'fit_due':
-      return s.phase === 'ended' && s.setId === e.setId && s.end && !s.end.noLearn && !s.end.fit && !s.endedBy ? { ...s, end: { ...s.end, fitAsk: true } } : s;
     case 'fit_volunteer':
       return s.end && !s.end.noLearn ? { ...s, end: { ...s.end, fitAsk: true, volunteered: true } } : s;
     case 'fit':

@@ -2,7 +2,7 @@
 // node scripts/brand/pebbleTokens.mjs rewrites it, and generated.test.ts (T-24) fails while it is stale.
 /* eslint-disable kokonada/no-hit-slop -- the contract names hitSlop as data ("not accepted as the way to reach 48"); no style uses it */
 
-export const PEBBLE_SOURCE_SHA256 = '94d99febd25db444d82e04863a41f59df45876955cbf8b7702d45077c29716d1';
+export const PEBBLE_SOURCE_SHA256 = 'e47fdf562224dd37a192b08be4560e8cdafae9adb0ed900913dc3f7e10bfee06';
 
 export const PEBBLE = {
   "meta": {
@@ -1694,48 +1694,6 @@ export const PEBBLE = {
           330,
           0,
           0.3
-        ],
-        "notif": [
-          195,
-          440,
-          0,
-          0.7
-        ],
-        "hcEntry": [
-          195,
-          170,
-          84,
-          1
-        ],
-        "remote": [
-          195,
-          300,
-          84,
-          1
-        ],
-        "termsNo": [
-          195,
-          300,
-          84,
-          1
-        ],
-        "crash": [
-          195,
-          300,
-          84,
-          1
-        ],
-        "update": [
-          195,
-          300,
-          84,
-          1
-        ],
-        "down": [
-          195,
-          300,
-          84,
-          1
         ]
       }
     },
@@ -2463,62 +2421,6 @@ export const PEBBLE_EXTRAS: Readonly<Record<string, Readonly<Record<string, unkn
     ]
   },
   "layout.pebblePlacement.screens.lockScreen": {
-    "fields": [
-      "cx",
-      "cy",
-      "radius",
-      "ink"
-    ]
-  },
-  "layout.pebblePlacement.screens.notif": {
-    "fields": [
-      "cx",
-      "cy",
-      "radius",
-      "ink"
-    ]
-  },
-  "layout.pebblePlacement.screens.hcEntry": {
-    "fields": [
-      "cx",
-      "cy",
-      "radius",
-      "ink"
-    ]
-  },
-  "layout.pebblePlacement.screens.remote": {
-    "fields": [
-      "cx",
-      "cy",
-      "radius",
-      "ink"
-    ]
-  },
-  "layout.pebblePlacement.screens.termsNo": {
-    "fields": [
-      "cx",
-      "cy",
-      "radius",
-      "ink"
-    ]
-  },
-  "layout.pebblePlacement.screens.crash": {
-    "fields": [
-      "cx",
-      "cy",
-      "radius",
-      "ink"
-    ]
-  },
-  "layout.pebblePlacement.screens.update": {
-    "fields": [
-      "cx",
-      "cy",
-      "radius",
-      "ink"
-    ]
-  },
-  "layout.pebblePlacement.screens.down": {
     "fields": [
       "cx",
       "cy",

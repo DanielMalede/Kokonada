@@ -65,7 +65,7 @@ export async function enqueue(item: OutboxItem): Promise<EnqueueResult> {
   const m = mod();
   if (!m) return REFUSED;
   const r = await call(async () => { await ready(m); return m.enqueue(item); }, REFUSED);
-  return r?.queued === true ? { queued: true } : REFUSED;
+  return r ? { queued: true } : REFUSED;
 }
 
 export async function setEraseToken(accountId: string, token: string, expiresAt: IsoTime): Promise<void> {

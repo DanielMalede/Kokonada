@@ -6,7 +6,6 @@
 // Every visible string comes from the JS catalog through `texts`; the native side adds none (strings.xml is
 // J18). Under Kokonada lock the module shows only `texts.locked` with the stop action and posts no offer.
 
-import { AppRegistry } from 'react-native';
 import type { AppliesFrom, OfferDir } from '../net/wire';
 import { call, listen, nativeModule } from './nativeModule';
 import type { Subscription } from './subscription';
@@ -119,22 +118,9 @@ export function isSupported(): boolean {
   return mod() !== null;
 }
 
-/**
- * MB-720: the set's headless task (SetJsTask.kt starts and ends it). React Native stops JS timers once the screen is
- * off unless such a task is active. It does nothing here: it stays open until the native service ends it.
- */
-const SET_TASK = 'KokonadaSet';
-let taskKnown = false;
-function registerSetTask(): void {
-  if (taskKnown) return;
-  taskKnown = true;
-  AppRegistry.registerHeadlessTask(SET_TASK, () => () => new Promise<void>(() => undefined));
-}
-
 export async function startSetService(cfg: SetServiceConfig): Promise<StartResult> {
   const m = mod();
   if (!m) return 'not_allowed';
-  registerSetTask(); // before the service comes up: a key nobody registered ends the task at once
   const r = await call(() => m.startSetService(cfg), 'not_allowed' as StartResult);
   return START_RESULTS.includes(r) ? r : 'not_allowed';
 }

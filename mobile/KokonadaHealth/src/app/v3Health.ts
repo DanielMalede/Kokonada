@@ -101,8 +101,8 @@ export function createV3Health(d: V3HealthDeps): V3Health {
     },
     async withdrawn() {
       era += 1;
-      hold(null);
       await d.withdrawn();
+
     },
     async linked() {
       const mine = era;

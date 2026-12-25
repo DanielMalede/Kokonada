@@ -4,7 +4,6 @@ import { Linking, NativeModules, Platform } from 'react-native';
 import { fakeOutbox } from '../../native/__tests__/__fixtures__/fakes';
 import { accountServices, phoneDevicePort } from '../accountServices';
 import { sizeLabelOf } from '../exportFiles';
-import { onPhoneRows } from '../exportHtml';
 import { EMAIL_ACCOUNTS_ENABLED } from '../flags';
 
 describe('accountServices', () => {
@@ -46,23 +45,21 @@ describe('accountServices', () => {
       expect(s.items[0].deviceId).toBe('inst-1');
     });
 
-    it('both files of the export are saved with the words of this phone, read only now and handed to native code alone', async () => {
+    it('the export is saved with the words of this phone, read only now and handed to native code alone', async () => {
       const calls: unknown[] = [];
       modules.KokonadaExport = {
         save: async (...a: unknown[]) => { calls.push(a); return 'ok'; },
         share: async (...a: unknown[]) => { calls.push(a); return 'ok'; },
       };
-      const onPhone = [{ momentId: 'm1', at: '2026-12-20T10:00:00.000Z', words: { read: () => 'יום <ארוך>' } }] as never;
+      const onPhone = [{ momentId: 'm1', at: '2026-12-20T10:00:00.000Z', words: { read: () => 'יום ארוך' } }] as never;
       const d = phoneDevicePort();
       expect(await d.saveExport('h', onPhone)).toBe('ok');
       expect(await d.shareExport('h', onPhone)).toBe('ok');
-      const journal = JSON.stringify([{ momentId: 'm1', at: '2026-12-20T10:00:00.000Z', words: 'יום <ארוך>' }]);
-      const rows = onPhoneRows([{ momentId: 'm1', at: '2026-12-20T10:00:00.000Z', words: 'יום <ארוך>' }]);
-      expect(rows).toContain('יום &lt;ארוך&gt;');
-      expect(calls).toEqual([['h', journal, rows], ['h', journal, rows, 'Kokonada']]);
+      const journal = JSON.stringify([{ momentId: 'm1', at: '2026-12-20T10:00:00.000Z', words: 'יום ארוך' }]);
+      expect(calls).toEqual([['h', journal], ['h', journal, 'Kokonada']]);
     });
 
-    it.each([['cancelled', 'cancelled'], ['no_space', 'no_space'], ['gone', 'gone'], ['failed', 'failed']])(
+    it.each([['cancelled', 'cancelled'], ['no_space', 'no_space'], ['gone', 'unsupported'], ['failed', 'unsupported']])(
       'native %s reads as %s: the sheet never says saved', async (native, port) => {
         modules.KokonadaExport = { save: async () => native, share: async () => native };
         expect(await phoneDevicePort().saveExport('h', [])).toBe(port);

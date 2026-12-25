@@ -11,7 +11,6 @@ import { Glyph, PrimaryButton, Sheet, Txt, useUi } from '../../../app/ui/primiti
 import { rgba, space } from '../../../app/theme/pebble';
 import { Chip } from '../../../design/pg/components/Selection';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
-import { useBackToClose } from '../../../design/pg/surface/modalLayer';
 import type { StrKey } from '../../../i18n/v3/t';
 import { useEndNote } from '../../P12/v3/entryState';
 import { CheckLine, EntryFrame, GlassNote, GlassSelect, PROTO, SmallLink, useProtoY } from '../../P12/v3/entryKit';
@@ -49,9 +48,6 @@ export function AgeScreen() {
   const [consented, setConsented] = useState(false);
   const [picker, setPicker] = useState<'m' | 'y' | null>(null);
   const [invalid, setInvalid] = useState(false);
-
-  // L986: Android's back on the year steps back to the month; on the month the sheet's own listener closes it.
-  useBackToClose(picker === 'y', () => setPicker('m'));
 
   const band = month && year ? a.ageBand(month, year) : null;
   const minor = band === 'minor';

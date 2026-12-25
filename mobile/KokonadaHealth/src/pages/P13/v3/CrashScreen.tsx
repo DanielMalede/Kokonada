@@ -13,7 +13,6 @@ import { fontFace } from '../../../design/v2/typeface/faces';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { t, type Lang } from '../../../i18n/v3/t';
 import { PLAIN, blockTop } from './plainMetrics';
-import { CrashEntrance } from './CrashEntrance';
 
 /** The pebble's place in the prototype's frame (SCN.crash, :900): x 195, y 300, radius 84. */
 const PEBBLE_AT = { x: 195, y: 300, r: 84, frameWidth: 390 } as const;
@@ -57,7 +56,6 @@ export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebb
 
   return (
     <View testID="crash" style={[styles.fill, { backgroundColor: c.ground, direction }]}>
-      <CrashEntrance>
       {pebble ? <PlainPebble theme={theme} width={width} height={height} /> : null}
       <View testID="crash-block" style={{ position: 'absolute', top: blockTop(height), bottom: PLAIN.bottom, left: PLAIN.inset, right: PLAIN.inset }}>
         <ScrollView style={styles.fill} fadingEdgeLength={{ start: 0, end: PLAIN.fadeBottom }}
@@ -85,7 +83,6 @@ export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebb
           ) : null}
         </View>
       </View>
-      </CrashEntrance>
     </View>
   );
 }

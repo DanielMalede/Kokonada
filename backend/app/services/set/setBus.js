@@ -6,7 +6,7 @@
 //   set_playing  { userId, setId, plan, consentGrantId, contextKey }  (plan is the phone's shape; the grant and the
 //                context are in-process only, BE-727)
 //   set_playback { userId, setId, state, at }
-//   set_boundary { userId, setId, toIndex, msToEndKnown }  (toIndex is the set's own position after it, RA-213)
+//   set_boundary { userId, setId, toIndex, msToEndKnown }
 //   set_ended    { userId, setId, reason }
 //   line_shift   { userId, setId, d, src: 'user'|'hr', kind, offerId?, appliesFrom? }  (appliesFrom on src:'hr': when
 //                the phone and the row were told the change lands, 'next' | 'after_next', RA-203)

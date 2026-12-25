@@ -23,7 +23,6 @@ const { MongoMemoryReplSet } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 const ConsentRecord = require('../app/models/ConsentRecord');
 const { getConsentStatus, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
-const { CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consentState');
 const { healthProcessingVerdict, healthWriteFence } = require('../app/services/privacy/healthConsentGate');
 const User = require('../app/models/User');
 const BiometricLog = require('../app/models/BiometricLog');
@@ -94,7 +93,7 @@ describe('the consent read goes to the primary even when the connection prefers 
 
   it('getConsentStatus and the gate read the primary', async () => {
     const userId = new mongoose.Types.ObjectId();
-    await ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date() });
+    await ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: 1, status: 'granted', grantedAt: new Date() });
     finds.length = 0;
 
     await getConsentStatus(userId, HEALTH_CONSENT_PURPOSE);
@@ -110,7 +109,7 @@ describe('the consent read goes to the primary even when the connection prefers 
   it('the session-health erasure reads the consent history from the primary', async () => {
     const { readHistory } = require('../app/services/privacy/sessionHealthErasure');
     const userId = new mongoose.Types.ObjectId();
-    await ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date() });
+    await ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: 1, status: 'granted', grantedAt: new Date() });
     finds.length = 0;
 
     const history = await readHistory(userId);
@@ -125,7 +124,7 @@ describe('the consent read goes to the primary even when the connection prefers 
   // would answer "still there, still granted", and the job would keep what it wrote.
   it('healthWriteFence reads the account and the consent from the primary', async () => {
     const user = await User.create({ ssoProvider: 'google', ssoId: 'sso-fence-primary', email: 'fence-primary@example.com' });
-    await ConsentRecord.create({ userId: user._id, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date() });
+    await ConsentRecord.create({ userId: user._id, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: 1, status: 'granted', grantedAt: new Date() });
     finds.length = 0;
     await User.find({}).exec();
     expect(finds.filter((f) => f.collection === User.collection.collectionName)[0].address).not.toBe(primary); // not vacuous
@@ -179,7 +178,7 @@ describe('the consent read goes to the primary even when the connection prefers 
     const userId = new mongoose.Types.ObjectId();
     const at = new Date();
     const rows = Array.from({ length: ConsentRecord.TIE_SCAN_LIMIT }, (_, i) => ({
-      userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION,
+      userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: 1,
       status: i === 3 ? 'withdrawn' : 'granted', createdAt: at, updatedAt: at,
     }));
     await ConsentRecord.collection.insertMany(rows, { writeConcern: { w: 'majority' } });

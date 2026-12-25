@@ -37,7 +37,7 @@ const V2_SOCKET: Record<string, string[]> = {
   live_mode: ['enabled'],
 };
 const V3_SOCKET: Record<string, string[]> = {
-  set_start: ['contextKey', 'from', 'lang', 'reqId', 'taps', 'tz', 'v'],
+  set_start: ['contextKey', 'from', 'lang', 'reqId', 'taps', 'v'],
   set_playing: ['setId', 'startedAt', 'v'],
   set_boundary: ['cause', 'setId', 'toIndex', 'v'],
   steer_set: ['dir', 'msToTrackEnd', 'reqId', 'setId', 'v'],
@@ -51,7 +51,7 @@ const HTTP: Record<string, string[]> = {
   'PUT /api/plan/next': ['oneShot', 'persistent'],
   'GET /api/sets/:id': [],
   'GET /api/features': [],
-  'POST /api/moments': ['clientAt', 'clientId', 'contextKey', 'taps', 'tz'],
+  'POST /api/moments': ['clientAt', 'clientId', 'contextKey', 'taps'],
   'GET /api/moments': [],
   'GET /api/moments/:id': [],
   'PUT /api/moments/:id/answers': ['fit', 'howNow', 'mode', 'reasons'],

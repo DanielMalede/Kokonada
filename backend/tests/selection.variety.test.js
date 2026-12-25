@@ -113,37 +113,3 @@ describe('mmr.select keeps each candidate\'s best similarity instead of recomput
     expect(seen.size).toBeLessThanOrEqual(100 * 30); // window x picks, not window x picks x picks / 2
   });
 });
-
-// A track Spotify's own answer shapes (`name`, `artists: [{ id, name }]`, no `artist` string) is what the Spotify path hands the
-// selector. defaultSimilarity reads `artist`, so for those tracks the "same artist" term never fires; a set (a non-null step)
-// reads the artist from the list. null keeps defaultSimilarity, byte for byte.
-describe('same artist on a track in Spotify\'s own shape', () => {
-  const raw = (id, artist) => ({ id, name: `Song ${id}`, artists: [{ id: `a-${artist}`, name: artist }], genres: [] });
-
-  test('defaultSimilarity does not see it (today), the list reader does', () => {
-    const a = raw('1', 'Nils');
-    const b = raw('2', 'Nils');
-    expect(mmr.defaultSimilarity(a, b)).toBe(0);
-    expect(mmr.similarityByArtistList(a, b)).toBe(1);
-    expect(mmr.similarityByArtistList(a, raw('3', 'Other'))).toBe(0);
-  });
-
-  test('a track that already has an `artist` string reads it the same in both', () => {
-    const a = { id: '1', artist: 'Nils', genres: ['pop'] };
-    const b = { id: '2', artist: 'nils ', genres: ['pop'] };
-    expect(mmr.similarityByArtistList(a, b)).toBe(mmr.defaultSimilarity(a, b));
-    expect(mmr.similarityByArtistList(a, { id: '3', artist: 'Other', genres: ['pop'] })).toBe(mmr.defaultSimilarity(a, { id: '3', artist: 'Other', genres: ['pop'] }));
-  });
-
-  test('a track with no artist at all is never "the same artist" as another', () => {
-    expect(mmr.similarityByArtistList({ id: '1', genres: [] }, { id: '2', genres: [] })).toBe(0);
-    expect(mmr.similarityByArtistList({ id: '1', artists: [] }, { id: '2', artists: [{}] })).toBe(0);
-  });
-
-  test('picked with it, an artist\'s second track comes after the other artists', () => {
-    const scored = [raw('1', 'Nils'), raw('2', 'Nils'), raw('3', 'Eli'), raw('4', 'Noa')].map((t) => ({ track: t, total: 0.5 }));
-    const order = (similarity) => mmr.select(scored, { k: 4, lambda: 0.5, similarity }).map((s) => s.track.id);
-    expect(order(mmr.similarityByArtistList)).toEqual(['1', '3', '4', '2']);
-    expect(order(mmr.defaultSimilarity)).toEqual(['1', '2', '3', '4']); // today: the artist term is dead for these tracks
-  });
-});

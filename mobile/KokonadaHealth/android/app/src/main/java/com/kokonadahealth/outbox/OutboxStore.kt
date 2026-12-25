@@ -1,7 +1,6 @@
 package com.kokonadahealth.outbox
 
 import java.io.File
-import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -22,9 +21,8 @@ sealed class QueueRead {
  *
  * A file that fails to decrypt (security review of #381, F2: a replaced Keystore key, a damaged file) is never
  * read as empty and never overwritten: it is moved aside to `<name>.unreadable-<n>`, intact, and a queue found
- * so is reported once through [onUnreadable] (the app re-queues what it still needs). Only a wrong tag or a file too
- * short to hold one counts (RA-B5): a key store that fails for a moment makes the call throw, nothing is moved or
- * reported, and the caller retries. Writes go to a temp file, fsynced, that atomically replaces the old one (RA-B13).
+ * so is reported once through [onUnreadable] (the app re-queues what it still needs). Writes go to a temp file
+ * that atomically replaces the old one.
  *
  * RA-17: [onUnreadable] is a live event, and the first reader of an unreadable file is often WorkManager's
  * cold-start worker, with no React instance to hear it. So every report is also kept (encrypted, under [dir],
@@ -77,13 +75,7 @@ class OutboxStore(
   private fun write(f: File, aad: String, text: String) {
     if (open(f, aad) is Raw.Unreadable) setAside(f)
     val tmp = File(dir, f.name + ".tmp")
-    // RA-B13: the bytes are on the disk (fsync) before the rename makes them the file; a phone that loses power right
-    // after would otherwise keep an empty file under the real name, which reads as unreadable (RA-B5).
-    FileOutputStream(tmp).use { out ->
-      out.write(crypto.seal(text.toByteArray(Charsets.UTF_8), aad.toByteArray(Charsets.UTF_8)))
-      out.flush()
-      out.fd.sync()
-    }
+    tmp.writeBytes(crypto.seal(text.toByteArray(Charsets.UTF_8), aad.toByteArray(Charsets.UTF_8)))
     Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
   }
 
@@ -187,10 +179,7 @@ class OutboxStore(
   }
 
   fun token(accountId: String): EraseToken? = synchronized(lock) {
-    val raw = read(tFile(accountId), "t:$accountId")
-    // RA-B5: the token file was moved aside with no report; the account's queued work may depend on it, so it is reported too.
-    if (raw is Raw.Unreadable) report(accountId)
-    val o = textOf(raw)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+    val o = textOf(read(tFile(accountId), "t:$accountId"))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
     EraseToken(o.optString("token").ifEmpty { return null }, o.optString("expiresAt"))
   }
 

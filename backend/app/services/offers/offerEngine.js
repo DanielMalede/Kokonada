@@ -31,7 +31,7 @@ const {
 } = require('./params');
 const { emptyTrigger, stepTrigger, validBpm } = require('./hrTrigger');
 const { serverGate, sourceGate } = require('./gate');
-const { bodyStatePayload, wordPayload, baselineCompareOf, isFresh } = require('../body/bodyState');
+const { bodyStatePayload, wordPayload } = require('../body/bodyState');
 const { CONSENT_CHANNEL, OFFERS_CHANNEL } = require('./instanceBus');
 const { pendingOfferIn } = require('./offerStore');
 
@@ -81,22 +81,14 @@ function newSetState({ userId, setId, plan, consentGrantId, contextKey }) {
     closed: {},
     matches: {},
     startOffered: false,
-    hrSources: [], // the sources whose `hr_live` row this set has (MB-603)
-    strap: null, // null | 'warming' | 'settled': the strap's warm-up as this set saw it (UI-883)
   };
 }
 
-// The strap's next state: `settled` is final for the set, so a strap that slips does not settle twice.
-const strapAfter = (cur, sample) => {
-  if (sample.source !== 'ble_strap' || cur === 'settled') return cur ?? null;
-  return sample.settled ? 'settled' : 'warming';
-};
-
 function createOfferEngine({
-  store, bus, momentRepo, consent, restingBpm, restingBaseline = async () => null, flags, deliverLocal, emitLineShift,
+  store, bus, momentRepo, consent, restingBpm, flags, deliverLocal, emitLineShift,
   now = Date.now, newId = () => crypto.randomUUID(), lateCutoffS = LATE_CHANGE_CUTOFF_S_FALLBACK,
 }) {
-  const local = new Map(); // userId -> { setId, trig, lastWord, sample, resting, baseline, seenAt }
+  const local = new Map(); // userId -> { setId, trig, lastWord, sample, resting, seenAt }
   const grantCache = new Map(); // userId -> { grantId, exp }
   const epochs = new Map(); // userId -> the count of withdrawals and erasures this instance has heard
   const epochOf = (k) => epochs.get(k) || 0;
@@ -125,7 +117,7 @@ function createOfferEngine({
   function localOf(userId) {
     const k = String(userId);
     if (!local.has(k)) {
-      local.set(k, { setId: null, trig: emptyTrigger(), lastWord: undefined, sample: null, resting: undefined, baseline: undefined, seenAt: now() });
+      local.set(k, { setId: null, trig: emptyTrigger(), lastWord: undefined, sample: null, resting: undefined, seenAt: now() });
     }
     return local.get(k);
   }
@@ -135,36 +127,20 @@ function createOfferEngine({
     }
     return loc.resting;
   }
-  // MB-601: the person's own baseline ({ bpm, days }) or null; held with the rest of the user's vitals when `loc` is
-  // there. A failed read is null for this answer only, and never fails the word.
-  async function baselineOf(loc, userId) {
-    if (loc && loc.baseline !== undefined) return loc.baseline;
-    try {
-      const b = await restingBaseline(userId);
-      if (loc) loc.baseline = b;
-      return b;
-    } catch (err) { report(err, 'baseline'); return null; }
-  }
 
   // RA-3: an HR row is written only while the set's grant is the user's current one, and the grant is read again
   // after the append. A withdrawal whose erase ran between the two would otherwise leave a src:'hr' row of a
   // withdrawn grant behind; the row is then erased with the rest of the user's HR rows (the grant is gone or was
   // replaced, and nothing may be kept for it). The real momentRepo refuses a late row only when its own read
   // happens after the withdrawal; this does not rely on that.
-  // Returns true when the row was written and kept (RA-204 keeps that with the answer).
   async function writeRow(row, planGrantId) {
     try {
       const plan = planGrantId ? String(planGrantId) : null;
-      if (!plan || (await freshGrant(row.userId)) !== plan) return false;
+      if (!plan || (await freshGrant(row.userId)) !== plan) return;
       await momentRepo.appendRow({ src: 'hr', d: null, bodyState: null, ...row });
-      if ((await freshGrant(row.userId)) !== plan) {
-        await momentRepo.eraseHrRows({ userId: row.userId, before: null });
-        return false;
-      }
-      return true;
+      if ((await freshGrant(row.userId)) !== plan) await momentRepo.eraseHrRows({ userId: row.userId, before: null });
     } catch (err) {
       report(err, 'appendRow');
-      return false;
     }
   }
   // The counters are mirrored through track 3's owner-scoped door (SEC-379-3: never a bare momentId). SEC-380 S2:
@@ -191,19 +167,9 @@ function createOfferEngine({
   async function emitHrShift(planGrantId, payload) {
     try {
       const plan = planGrantId ? String(planGrantId) : null;
-      if (!plan || (await freshGrant(payload.userId)) !== plan) return false;
+      if (!plan || (await freshGrant(payload.userId)) !== plan) return;
       emitLineShift(payload);
-      return true;
-    } catch (err) { report(err, 'lineShift'); return false; }
-  }
-
-  // RA-204: what an accepted answer still owes is kept with it ({ rowed, applied }); a mark is set once its step ran.
-  async function markAnswer(userId, setId, offerId, marks) {
-    await store.update(String(userId), setId, (st) => {
-      const a = st?.answers?.[offerId];
-      if (!st || st.userId !== String(userId) || !a) return { state: undefined, result: null };
-      return { state: { ...st, answers: { ...st.answers, [offerId]: { ...a, ...marks } } }, result: null };
-    }, TTL).catch((err) => report(err, 'answerMark'));
+    } catch (err) { report(err, 'lineShift'); }
   }
 
   // Reads the set for a client request and applies the common refusals.
@@ -270,42 +236,6 @@ function createOfferEngine({
     }
   }
 
-  // MB-603, UI-883: the set's first sample from a source writes its `hr_live` row, and the strap passing its warm-up
-  // during the set writes `strap_settled` (while offers are on: it says offers can appear from here). What was written is
-  // claimed in the shared set state first, under its lock and the set's own current grant, so two instances write one
-  // row; a row that was not kept gives its claim back and the next sample tries again.
-  async function noteHeart({ userId, st, sample, grantId, epoch }) {
-    if (!st.planGrantId || st.planGrantId !== grantId) return;
-    if ((st.hrSources || []).includes(sample.source) && strapAfter(st.strap, sample) === (st.strap ?? null)) return;
-    const claimed = await store.update(userId, st.setId, async (cur) => {
-      if (!cur || cur.userId !== userId || cur.status !== 'playing') return { state: undefined, result: null };
-      if ((await freshGrant(userId)) !== cur.planGrantId || epochOf(userId) !== epoch) return { state: undefined, result: null };
-      const sources = cur.hrSources || [];
-      const strap = strapAfter(cur.strap, sample);
-      return {
-        state: { ...cur, hrSources: [...new Set([...sources, sample.source])], strap },
-        result: {
-          live: !sources.includes(sample.source),
-          settled: flagOn() && cur.strap === 'warming' && strap === 'settled',
-          atTrack: cur.trackIndex,
-        },
-      };
-    }, TTL);
-    if (!claimed) return;
-    const row = { userId, momentId: String(st.setId), atTrack: claimed.atTrack };
-    const liveOk = !claimed.live || await writeRow({ ...row, kind: 'hr_live', source: sample.source }, st.planGrantId);
-    const settledOk = !claimed.settled || await writeRow({ ...row, kind: 'strap_settled' }, st.planGrantId);
-    if (liveOk && settledOk) return;
-    await store.update(userId, st.setId, (cur) => (cur && cur.userId === userId ? {
-      state: {
-        ...cur,
-        hrSources: liveOk ? cur.hrSources : (cur.hrSources || []).filter((s) => s !== sample.source),
-        strap: settledOk || cur.strap !== 'settled' ? cur.strap : 'warming', // a scrub in between stays scrubbed
-      },
-      result: null,
-    } : { state: undefined, result: null }), TTL);
-  }
-
   async function onHrSample({ userId, source, bpm, sampleAt, settled }) {
     if (!userId || !isVocab('hrSource', source) || !validBpm(bpm)) return; // Garmin Connect never arrives here
     const k = String(userId);
@@ -347,15 +277,11 @@ function createOfferEngine({
       if (overtaken()) return;
     }
     if (!st || st.status !== 'playing') return;
-    const compare = baselineCompareOf({ bpm, baselineBpm: (await baselineOf(loc, k))?.bpm });
-    if (overtaken()) return;
-    // SEC-380-1: the shared sample carries the words, computed here; never the bpm or a reference rate.
+    // SEC-380-1: the shared sample carries the word, computed here; never the bpm or a reference rate.
     await store.setSample(k, st.setId, {
-      source: sample.source, sampleAt: sample.sampleAt, settled: sample.settled, bodyState: body.bodyState, baselineCompare: compare,
+      source: sample.source, sampleAt: sample.sampleAt, settled: sample.settled, bodyState: body.bodyState,
     }, FRESH_S_BY_SOURCE[source]);
     if (overtaken()) { await store.delSample(k, st.setId); return; }
-    try { await noteHeart({ userId: k, st, sample, grantId, epoch }); } catch (err) { report(err, 'noteHeart'); }
-    if (overtaken()) return;
     if (!flagOn()) return;
 
     let proposal = null;
@@ -477,22 +403,14 @@ function createOfferEngine({
       const grantId = await freshGrant(userId);
       if (!grantId || grantId !== st.planGrantId) return { state: undefined, result: refuse('CONSENT_WITHDRAWN') };
       const first = st.answers[offerId];
-      if (first) {
-        // RA-204: an accept whose change was never marked sent goes again (an older answer, with no mark, does not)
-        const owed = first.accept === true && first.applied === false ? { ...first, planGrantId: st.planGrantId } : null;
-        return { state: undefined, result: { ok: true, accept: first.accept, appliesFrom: first.appliesFrom, duplicate: true, owed } };
-      }
+      if (first) return { state: undefined, result: { ok: true, accept: first.accept, appliesFrom: first.appliesFrom, duplicate: true } };
       const p = st.pending;
       if (!p || p.offerId !== offerId) return { state: undefined, result: refuse(st.closed[offerId] ? 'OFFER_EXPIRED' : 'OFFER_UNKNOWN') };
       const appliesFrom = accept ? appliesFromOf(msToTrackEnd) : null;
-      const kindOf = p.kind === 'start' ? (accept ? 'start_offer_accepted' : 'start_offer_declined') : (accept ? 'offer_accepted' : 'offer_declined');
-      const answer = accept
-        ? { accept, appliesFrom, kind: kindOf, d: DIR_D[p.dir], atTrack: st.trackIndex + (appliesFrom === 'after_next' ? 2 : 1), rowed: false, applied: false }
-        : { accept, appliesFrom };
       const next = {
         ...st,
         pending: null,
-        answers: trimKeys({ ...st.answers, [offerId]: answer }),
+        answers: trimKeys({ ...st.answers, [offerId]: { accept, appliesFrom } }),
         closed: { ...st.closed, [offerId]: 'answered' },
       };
       if (!p.shown) { // an answer implies it was shown
@@ -506,32 +424,17 @@ function createOfferEngine({
         result: { ok: true, accept, appliesFrom, duplicate: false, p, st: next, atTrack: st.trackIndex },
       };
     }, TTL);
-    if (out.ok && out.duplicate) {
-      const { owed } = out;
-      delete out.owed;
-      if (owed) {
-        if (!owed.rowed && await writeRow({ userId: String(userId), momentId: String(setId), kind: owed.kind, d: owed.d, atTrack: owed.atTrack }, owed.planGrantId)) {
-          await markAnswer(userId, setId, offerId, { rowed: true });
-        }
-        if (await emitHrShift(owed.planGrantId, { userId: String(userId), setId: String(setId), d: owed.d, src: 'hr', kind: owed.kind, offerId, appliesFrom: owed.appliesFrom })) {
-          await markAnswer(userId, setId, offerId, { applied: true });
-        }
-      }
-      return out;
-    }
-    if (!out.ok) return out;
+    if (!out.ok || out.duplicate) return out;
 
     const { p, st, atTrack } = out;
     const kind = p.kind === 'start'
       ? (accept ? 'start_offer_accepted' : 'start_offer_declined')
       : (accept ? 'offer_accepted' : 'offer_declined');
     const from = accept ? atTrack + (out.appliesFrom === 'after_next' ? 2 : 1) : atTrack;
-    const rowed = await writeRow({ userId: String(userId), momentId: String(setId), kind, d: DIR_D[p.dir], atTrack: from }, st.planGrantId);
+    await writeRow({ userId: String(userId), momentId: String(setId), kind, d: DIR_D[p.dir], atTrack: from }, st.planGrantId);
     if (accept) {
-      if (rowed) await markAnswer(userId, setId, offerId, { rowed: true });
       // RA-203: the set applies the change where the phone and the row say it lands
-      const sent = await emitHrShift(st.planGrantId, { userId: String(userId), setId: String(setId), d: DIR_D[p.dir], src: 'hr', kind, offerId, appliesFrom: out.appliesFrom });
-      if (sent) await markAnswer(userId, setId, offerId, { applied: true });
+      await emitHrShift(st.planGrantId, { userId: String(userId), setId: String(setId), d: DIR_D[p.dir], src: 'hr', kind, offerId, appliesFrom: out.appliesFrom });
     }
     await mirror(st);
     await fanout(userId, 'offer_answered', v3({ setId: String(setId), offerId, accept, appliesFrom: out.appliesFrom }));
@@ -696,12 +599,10 @@ function createOfferEngine({
   // RA-11: it only READS this instance's held state (`local.get`, never `localOf`: a Pulse open creates none), and
   // a withdrawal that lands while it reads (the epoch moved) gets the null word. RA-6: a store error degrades to
   // the null word too, reported by scope only: a Redis blip must never fail H-26.
-  // MB-601: `baseline` is the person's own, { bpm, days, compare }, or null (no current grant, too few days, a failed
-  // read); its health read happens only under a current grant, and `compare` needs a fresh sample.
   async function bodyNow(userId) {
     const k = String(userId);
     const ep = epochOf(k);
-    const empty = () => ({ ...wordPayload({ sample: null, word: null, grantCurrent: false, now: now() }), baseline: null });
+    const empty = () => wordPayload({ sample: null, word: null, grantCurrent: false, now: now() });
     try {
       const loc = local.get(k);
       const held = loc?.sample ?? null;
@@ -713,18 +614,13 @@ function createOfferEngine({
         shared = await store.getSample(k, setId);
       }
       const grantCurrent = !!(await freshGrant(k));
-      const own = grantCurrent ? await baselineOf(loc, k) : null;
       if (epochOf(k) !== ep) return empty();
-      const baselineWith = (sample, compare) => (own ? { ...own, compare: isFresh(sample, now()) ? compare ?? null : null } : null);
       if (shared && (!held || Date.parse(shared.sampleAt) > Date.parse(held.sampleAt))) {
-        return { ...wordPayload({ sample: shared, word: shared.bodyState, grantCurrent, now: now() }), baseline: baselineWith(shared, shared.baselineCompare) };
+        return wordPayload({ sample: shared, word: shared.bodyState, grantCurrent, now: now() });
       }
       const restingBpmNow = held && loc ? await restingOf(loc, k) : null;
       if (epochOf(k) !== ep) return empty();
-      return {
-        ...bodyStatePayload({ sample: held, restingBpm: restingBpmNow, contextKey, grantCurrent, now: now() }),
-        baseline: baselineWith(held, baselineCompareOf({ bpm: held?.bpm, baselineBpm: own?.bpm })),
-      };
+      return bodyStatePayload({ sample: held, restingBpm: restingBpmNow, contextKey, grantCurrent, now: now() });
     } catch (err) {
       report(err, 'bodyNow');
       return empty();
@@ -734,7 +630,7 @@ function createOfferEngine({
   /** True while this process holds any heart-rate state for the user (test and audit seam). */
   function heldVitals(userId) {
     const loc = local.get(String(userId));
-    return !!loc && (loc.sample !== null || loc.trig.win.length > 0 || loc.lastWord !== undefined || loc.resting !== undefined || loc.baseline !== undefined);
+    return !!loc && (loc.sample !== null || loc.trig.win.length > 0 || loc.lastWord !== undefined || loc.resting !== undefined);
   }
 
   bus.subscribe(OFFERS_CHANNEL, ({ userId, event, payload }) => deliverLocal(userId, event, payload));

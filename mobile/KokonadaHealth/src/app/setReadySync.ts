@@ -33,7 +33,7 @@ export function mountSetReadySync(store: AppStore, visibility: AppVisibility): (
   const sync = () => {
     const s = store.getState();
     const waiting = s.set.phase === 'ready' ? s.set.setId : null;
-    if (!waiting || !s.device.prefs.notifySetReady || visibility.current() === 'active') { down(); return; }
+    if (!waiting || visibility.current() === 'active') { down(); return; }
     if (announced === waiting) return;
     announced = waiting;
     up = true;

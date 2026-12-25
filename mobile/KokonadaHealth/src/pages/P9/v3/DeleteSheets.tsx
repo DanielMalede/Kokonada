@@ -31,7 +31,7 @@ export function LogoutSheet() {
     <ErasureDialog
       title={tr('logout.title')} lines={lines} cannotRestore={tr('logout.cannot')}
       confirm={tr(unsent ? 'logout.goAnyway' : 'logout.go')} cancel={tr(unsent ? 'logout.stay' : 'common.cancel')}
-      busy={busy} onBusy={() => a.showToast('saving.wait')}
+      busy={busy}
       onConfirm={() => { setBusy(true); void a.signOut(); }}
       onCancel={() => a.closeSheet()}
     >
@@ -73,7 +73,7 @@ export function DelDialog() {
   return (
     <ErasureDialog
       title={tr('del.title')} lines={lines} cannotRestore={tr('del.cannot')}
-      confirm={tr('del.go')} cancel={tr('common.cancel')} busy={busy} onBusy={() => a.showToast('saving.wait')} busyLabel={tr('delpend.busy')} busyText={tr('del.busySub')}
+      confirm={tr('del.go')} cancel={tr('common.cancel')} busy={busy} busyLabel={tr('delpend.busy')} busyText={tr('del.busySub')}
       failed={note ? tr(note === 'del.failed' ? 'del.failedSub' : note) : undefined} retryLabel={note === 'del.failed' ? undefined : null}
       onConfirm={() => { void go(); }} onCancel={() => a.closeSheet()}
     >
@@ -98,7 +98,7 @@ export function WdHeldDelDialog() {
   return (
     <ErasureDialog
       title={tr('wdheldel.title')} lines={[tr('wdheldel.body', { del })]} cannotRestore={tr('wdheldel.cannot')}
-      confirm={tr('wdheldel.go')} cancel={tr('common.cancel')} busy={busy} onBusy={() => a.showToast('saving.wait')} failed={failed ? tr('wdheldel.failed') : undefined}
+      confirm={tr('wdheldel.go')} cancel={tr('common.cancel')} busy={busy} failed={failed ? tr('wdheldel.failed') : undefined}
       onConfirm={() => { setBusy(true); setFailed(false); void a.deleteHeldNow().then((r) => { setBusy(false); if (r !== 'ok') setFailed(true); }); }}
       onCancel={() => a.closeSheet()}
     />

@@ -103,8 +103,6 @@ async function riseUntilCandidate(w, inst) {
 }
 
 const events = (sock, name) => sock.got.filter((g) => g.event === name).map((g) => g.payload);
-// The rows of the offers: every row but `hr_live`, which each set with a sample has once (pinned exactly below, MB-603).
-const offerRows = (w) => w.momentRepo.rows.filter((r) => r.kind !== 'hr_live');
 const lastCandidate = (sock) => events(sock, 'offer_candidate').at(-1);
 
 describe('offer engine', () => {
@@ -175,7 +173,7 @@ describe('offer engine', () => {
     expect(st.shownCount).toBe(0);
     expect(st.declinedDirs).toEqual([]);
     expect(st.pending).toBeNull();
-    expect(offerRows(w)).toEqual([]);
+    expect(w.momentRepo.rows).toEqual([]);
     // A late "shown" for the dropped candidate is refused and never counts.
     expect(await a.engine.shown({ userId: U, setId: SET, offerId: c1.offerId, surface: 'card' }))
       .toEqual({ ok: false, code: 'OFFER_EXPIRED' });
@@ -243,7 +241,7 @@ describe('offer engine', () => {
     expect(r2).toEqual({ ok: true, accept: true, appliesFrom: 'next', duplicate: true });
     expect((await w.store.get(U, SET)).shownCount).toBe(1);
     expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'offer_accepted', offerId, appliesFrom: 'next' }]);
-    expect(offerRows(w).map((r) => r.kind)).toEqual(['offer_accepted']);
+    expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['offer_accepted']);
     // The card on instance A learns the answer came another way (S-13).
     expect(events(sa, 'offer_answered')).toEqual([{ v: 3, setId: SET, offerId, accept: true, appliesFrom: 'next' }]);
     expect(events(sb, 'offer_answered')).toHaveLength(1);
@@ -257,7 +255,7 @@ describe('offer engine', () => {
     await riseUntilCandidate(w, a);
     const { offerId } = lastCandidate(s);
     await a.engine.answer({ userId: U, setId: SET, offerId, accept: false, surface: 'card', idemKey: 'd1' });
-    expect(offerRows(w).map((r) => r.kind)).toEqual(['offer_declined']);
+    expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['offer_declined']);
     for (let t = 1; t <= 8; t += 1) {
       await a.engine.onBoundary({ userId: U, setId: SET, toIndex: t });
       await riseUntilCandidate(w, a);
@@ -278,7 +276,7 @@ describe('offer engine', () => {
     const st = await w.store.get(U, SET);
     expect(st.shownCount).toBe(1);
     expect(st.declinedDirs).toEqual(['livelier']);
-    expect(offerRows(w).map((r) => r.kind)).toEqual(['offer_unanswered']);
+    expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['offer_unanswered']);
     expect(events(s, 'offer_withdrawn').at(-1)).toEqual({ v: 3, setId: SET, offerId, reason: 'boundary' });
     expect(await a.engine.answer({ userId: U, setId: SET, offerId, accept: true, surface: 'notif', idemKey: 'late' }))
       .toEqual({ ok: false, code: 'OFFER_EXPIRED' });
@@ -298,7 +296,7 @@ describe('offer engine', () => {
     expect(st.pending).toBeNull();
     expect(st.shownCount).toBe(1);
     expect(st.declinedDirs).toEqual([]);
-    expect(offerRows(w).map((r) => r.kind)).toEqual(['source_lost']);
+    expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['source_lost']);
     expect(events(s, 'offer_withdrawn').at(-1).reason).toBe('source_lost');
   });
 
@@ -323,7 +321,7 @@ describe('offer engine', () => {
     st = await w.store.get(U, SET);
     expect(st.shownCount).toBe(1);
     expect(st.declinedDirs).toEqual([]);
-    expect(offerRows(w)).toEqual([]);
+    expect(w.momentRepo.rows).toEqual([]);
   });
 
   test('the start offer: first track only, plan rising, body quiet; declining it also blocks softer', async () => {
@@ -337,7 +335,7 @@ describe('offer engine', () => {
     await a.engine.answer({ userId: U, setId: SET, offerId: c.offerId, accept: false, surface: 'card', idemKey: 'x' });
     const st = await w.store.get(U, SET);
     expect(st.declinedDirs.sort()).toEqual(['slower_rise', 'softer']);
-    expect(offerRows(w).map((r) => r.kind)).toEqual(['start_offer_declined']);
+    expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['start_offer_declined']);
     // A fall on a later track would offer softer: blocked.
     await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 1 });
     await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 2 });
@@ -385,7 +383,7 @@ describe('offer engine', () => {
     expect(a.engine.heldVitals(U)).toBe(false);
     expect(await a.engine.answer({ userId: U, setId: SET, offerId, accept: true, surface: 'lock', idemKey: 'z' }))
       .toEqual({ ok: false, code: 'CONSENT_WITHDRAWN' });
-    expect(offerRows(w)).toEqual([]);
+    expect(w.momentRepo.rows).toEqual([]);
     expect(w.lineShifts).toEqual([]);
   });
 
@@ -524,7 +522,7 @@ describe('the body block for /api/pulse/state (H-26)', () => {
     await startSet(w, a);
     await feed(w, a, 62, 3);
     const body = await b.engine.bodyNow(U);
-    expect(body).toEqual({ v: 3, bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: expect.any(String), baseline: null });
+    expect(body).toEqual({ v: 3, bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: expect.any(String) });
   });
 
   test('no grant: no word, even with a sample held', async () => {
@@ -544,70 +542,7 @@ describe('the body block for /api/pulse/state (H-26)', () => {
     await feed(w, a, 62, 3);
     w.advance(60_000);
     expect((await a.engine.bodyNow(U)).bodyState).toBeNull();
-    expect(await w.instance('c').engine.bodyNow('nobody')).toEqual({ v: 3, bodyState: null, estimate: true, source: null, sampleAt: null, baseline: null });
-  });
-});
-
-// MB-603, UI-883: where the heart rate of a set came from, and the strap settling during it. The same rules against a real
-// Mongo, consent ledger and HTTP are in moment.hrSource.integration.test.js.
-describe('the source of a set\'s heart rate, and the strap settling (hr_live, strap_settled)', () => {
-  const noted = (w) => w.momentRepo.rows.filter((r) => ['hr_live', 'strap_settled'].includes(r.kind)).map((r) => [r.kind, r.source ?? null, r.atTrack]);
-
-  test('one hr_live row per source and one strap_settled row, whichever instance hears the samples', async () => {
-    const w = makeWorld();
-    const [a, b] = [w.instance('A'), w.instance('B')];
-    await startSet(w, a);
-    await feed(w, a, 70, 2, { settled: false });
-    expect(noted(w)).toEqual([['hr_live', 'ble_strap', 0]]);
-    await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 2 });
-    w.advance(1000);
-    const s = { userId: U, source: 'ble_strap', bpm: 70, sampleAt: iso(w.now()), settled: true };
-    await Promise.all([a.engine.onHrSample(s), b.engine.onHrSample(s)]);
-    await feed(w, a, 70, 2, { settled: false });
-    await feed(w, a, 70, 2);
-    expect(noted(w)).toEqual([['hr_live', 'ble_strap', 0], ['strap_settled', null, 2]]);
-    await feed(w, b, 70, 2, { source: 'health_connect' });
-    expect(noted(w).at(-1)).toEqual(['hr_live', 'health_connect', 2]);
-    expect(JSON.stringify(w.momentRepo.rows)).not.toMatch(/bpm|\b70\b/);
-  });
-
-  test('a write that threw is tried again; a set of another grant writes nothing; no set, no row', async () => {
-    const w = makeWorld();
-    const a = w.instance('A');
-    await feed(w, a, 70, 1);
-    expect(noted(w)).toEqual([]);
-    const real = w.momentRepo.appendRow;
-    w.momentRepo.appendRow = async () => { throw new Error('mongo down'); };
-    await startSet(w, a);
-    await feed(w, a, 70, 1, { settled: false });
-    await feed(w, a, 70, 1);
-    expect(noted(w)).toEqual([]);
-    w.momentRepo.appendRow = real;
-    await feed(w, a, 70, 1);
-    expect(noted(w)).toEqual([['hr_live', 'ble_strap', 0], ['strap_settled', null, 0]]);
-
-    const w2 = makeWorld();
-    const c = w2.instance('C');
-    await startSet(w2, c, { consentGrantId: 'an-older-grant' });
-    await feed(w2, c, 70, 1, { settled: false });
-    await feed(w2, c, 70, 1);
-    expect(noted(w2)).toEqual([]);
-  });
-
-  test('a withdrawal that lands during the write leaves no row, and the live state forgets what was noted', async () => {
-    const w = makeWorld();
-    const a = w.instance('A');
-    await startSet(w, a);
-    const real = w.momentRepo.appendRow;
-    w.momentRepo.appendRow = async function append(row) {
-      await real.call(this, row);
-      w.consent.grants.delete(U);
-      await a.engine.publishConsentWithdrawn({ userId: U, grantId: G1, at: iso(w.now()) });
-    };
-    await feed(w, a, 70, 1);
-    expect(w.momentRepo.rows).toEqual([]);
-    const st = await w.store.get(U, SET);
-    expect([st.hrSources, st.strap]).toEqual([[], null]);
+    expect(await w.instance('c').engine.bodyNow('nobody')).toEqual({ v: 3, bodyState: null, estimate: true, source: null, sampleAt: null });
   });
 });
 
@@ -620,7 +555,7 @@ describe('round 2: what the shared store holds, a withdrawal racing a sample, th
     await startSet(w, a);
     await feed(w, a, 97, 3);
     const stored = await w.store.getSample(U, SET);
-    expect(stored).toEqual({ source: 'ble_strap', sampleAt: expect.any(String), settled: true, bodyState: 'brisk', baselineCompare: null });
+    expect(stored).toEqual({ source: 'ble_strap', sampleAt: expect.any(String), settled: true, bodyState: 'brisk' });
     expect(JSON.stringify(stored)).not.toMatch(/97|60|bpm/i);
     expect((await b.engine.bodyNow(U)).bodyState).toBe('brisk');
     expect(await b.engine.matchBodyNow({ userId: U, setId: SET, surface: 'lock', idemKey: 'k' })).toMatchObject({ ok: true, bodyState: 'brisk', dir: 'livelier' });

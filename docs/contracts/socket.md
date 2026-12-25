@@ -24,27 +24,11 @@ IDs are `S-nn`. Vocabularies: [`README.md` § Vocabularies](README.md#vocabulari
   Every ack is `{ ok: true, … }` or `{ ok: false, code }` with `code` from the closed list in each row.
 - **Common refusals** (any acked v3 event): `BAD_PAYLOAD`, `UNSUPPORTED_VERSION`, `SET_NOT_FOUND`,
   `SET_NOT_PLAYING`, `NOT_OWNER`, `RATE_LIMITED`, `SERVER_ERROR`. Text from an exception never reaches a payload.
-  On the offer doors (S-10, S-11, S-19) `NOT_OWNER` is never sent: another user's set reads as `SET_NOT_FOUND`, as on
-  the HTTP doors (SEC-380-6). The three offer doors share one request budget per socket (`OFFER_SOCKET_RATE`); a
-  request over it is `RATE_LIMITED` before anything else is read (SEC-380-4).
-
-## The access token's end (no server change)
-
-The server reads the token at the handshake only and refuses the first packet after its `exp` with `auth_expired` and a
-disconnect; **that packet is lost**. There is no re-authentication on an open socket. So the phone refreshes the token
-ahead of its end and reconnects while no ack and no build result is out; with a token already over, it reconnects
-before it sends (RA-A1, `mobile/KokonadaHealth/src/net/v3SocketAuth.ts`). `playlist_ready` goes to the socket that sent
-`set_start` only: a build whose connection was lost is asked for again with a new `reqId` (RA-A3).
 
 ## Ordering and idempotency (all events)
 
 1. socket.io keeps per-socket order. After a reconnect the server state is authoritative: the phone calls
-   `GET /api/sets/:setId` (H-03) and rebuilds from it before emitting anything for that set. One exception (RA-A1): a
-   `set_end` the server has not answered is **owed**. The phone keeps its `setId` and `reason` per account across
-   restarts and sends it again on every connect, and before any `set_start`, until it is acked or refused with
-   `SET_NOT_FOUND`, `SET_NOT_PLAYING` or `BAD_PAYLOAD`. After H-03 of a playing set the phone sends `set_boundary` with
-   its own index when the server's `trackIndex` differs, and `set_playback` with the current state; both state what is,
-   so a repeat changes nothing. A `steer_set` is never sent again by itself.
+   `GET /api/sets/:setId` (H-03) and rebuilds from it before emitting anything for that set.
 2. A set moves `pending → playing → ended`. `steer_set`, `set_boundary`, `set_playback`, `offer_shown` and
    `offer_answer` for a set that is not `playing` get `SET_NOT_PLAYING`.
 3. **The phone owns the track boundary** (Spotify App Remote `subscribeToPlayerState`), not the server and not
@@ -71,20 +55,15 @@ Replaces `emotion_update` + `request_playlist` for v3 clients.
   "from": { "kind": "next", "planVersion": 12 },
   "taps": [ { "x": 0.4, "y": -0.3 } ],
   "contextKey": "walking",
-  "tz": "Asia/Jerusalem",
   "lang": "he" }
 ```
 - `from`: `{ kind: 'next', planVersion }` (build from `NextPlan`, D-06) or `{ kind: 'repeat', momentId }`
   (copy that moment's `plan`, consuming nothing: "עוד N דק׳ כאלה", "לנגן את הסט האחרון").
 - `taps`: 1–3 points in [-1,1]; optional for `repeat` (default: that moment's taps).
-- `tz`: optional; the IANA zone the phone is in (D-01). Not a known zone: kept as null, the set still starts. A repeat
-  takes the zone of this `set_start`, never the old moment's.
 - `contextKey`: closed, or null. **No `textPrompt`, no heart rate, no body word** (DEC-208, DEC-215).
 
 Ack: `{ ok: true, setId }` · refusals: `PLAN_VERSION_CONFLICT` (the draft moved; re-read H-01), `NO_PROVIDER`,
-`SPOTIFY_NOT_PREMIUM`, `OFFLINE_SERVER`, `SET_ALREADY_PLAYING`, and `NOT_FOUND` (`from.kind: 'repeat'` names a moment
-that is not the user's, or has no plan; not `SET_NOT_FOUND`, which is S-03's). A repeat of the same `reqId` answers
-`{ ok: true, setId, duplicate: true }` and starts no second build.
+`SPOTIFY_NOT_PREMIUM`, `OFFLINE_SERVER`, `SET_ALREADY_PLAYING`.
 
 Server: builds the `PlanSnapshot` (D-02) into `set:pending:<setId>`, draws `fitAskDrawn`, sends Groq only the
 taps, `contextKey`, `styles` and `excludeStyles` (DEC-215), and reports progress and the result on the existing
@@ -126,9 +105,7 @@ Ack:
 ```
 Server: creates the `Moment` (D-01, `status:'playing'`); compare-and-clears the one-shot fields of `NextPlan`
 (D-06); mints the `offer` token (H-46) only when HR offers are on (P-30) and `plan.consentGrantId` is current,
-else `offerToken: null`; emits `setBus 'set_playing'`. Refusals: `SET_EXPIRED` (pending set older than P-29),
-`SET_NOT_FOUND` (no pending set under that id for this user, or the id is another user's moment) and
-`SET_ALREADY_PLAYING` (the user already has a playing set; end it first).
+else `offerToken: null`; emits `setBus 'set_playing'`. Refusals: `SET_EXPIRED` (pending set older than P-29).
 
 ## S-04 · `set_playback` (client → server, no ack) — NEW · track 3 records, track 4 reads · DEC-210
 
@@ -190,8 +167,7 @@ shows it (and reports S-10 or H-20) or does nothing; an unshown candidate costs 
 { "v": 3, "setId": "…", "offerId": "…", "surface": "card" }
 ```
 Ack: `{ ok: true, counted: true, isLast: boolean, duplicate: boolean }` · refusals: `OFFER_EXPIRED`,
-`OFFER_UNKNOWN`, `FEATURE_OFF` (`HR_OFFERS_ENABLED` is off: checked first, before any read; SEC-380-7),
-`SET_NOT_FOUND`, `SET_NOT_PLAYING`. **The card surface is reported only on the socket by JS; the `notif` and `lock` surfaces are
+`OFFER_UNKNOWN`. **The card surface is reported only on the socket by JS; the `notif` and `lock` surfaces are
 reported only over HTTP (H-20) by the native layer** — one writer per surface. Counting is idempotent by `offerId`.
 
 ## S-11 · `offer_answer` (client → server, acked) — NEW · track 4 · DEC-210, DEC-213
@@ -201,8 +177,7 @@ reported only over HTTP (H-20) by the native layer** — one writer per surface.
 ```
 Ack: `{ ok: true, accept: boolean, appliesFrom: "next" | "after_next" | null, duplicate: boolean }` — `accept` is
 the **first** answer received from any surface; a second surface gets it back with `duplicate: true`.
-Refusals: `OFFER_EXPIRED` (the offer closed: boundary, steer, source lost), `OFFER_UNKNOWN` (no such offer in this set),
-`CONSENT_WITHDRAWN`, `FEATURE_OFF` (flag off, checked first), `SET_NOT_FOUND`, `SET_NOT_PLAYING`. An answer without a prior `shown` counts it first (an answer
+Refusals: `OFFER_EXPIRED`, `CONSENT_WITHDRAWN`. An answer without a prior `shown` counts it first (an answer
 implies it was shown). `accept:true` → `MomentRow { src:'hr', kind:'offer_accepted' }` and `setBus 'line_shift'`
 (`src:'hr'`); `accept:false` → `offer_declined` and the direction is blocked for the set (`slower_rise` declined
 also blocks `softer`, spec r18). **No answer is ever a learning row** (DEC-213).
@@ -216,31 +191,6 @@ The card and the notification close. `source_lost` on a shown offer: counted, di
 
 `{ "v": 3, "setId": "…", "offerId": "…", "accept": true, "appliesFrom": "next" }` — sent to the user's sockets when
 the answer came another way (lock screen, H-21), so the card closes and the toast matches.
-
-## S-19 · `body_match` (client → server, acked) — NEW · track 4 · BE-414 · addendum to DEC-210
-
-"Match my body now": the user's own tap reads the live body word and moves the set's direction once. It is never an offer.
-
-```json
-{ "v": 3, "setId": "…", "surface": "card", "idemKey": "uuid", "msToTrackEnd": 41000 }
-```
-`surface` is the `offerSurface` vocabulary; `idemKey` is required (1 to 100 characters); `msToTrackEnd` is optional and
-non-negative. Ack: `{ ok: true, applied: boolean, dir: "softer" | "livelier" | null, bodyState: "quiet" | "active" | "slowed" | "brisk" | "steady", appliesFrom: "next" | "after_next" | null, duplicate: boolean }`.
-The direction comes from the word the sample path stored with the sample (`quiet`, `slowed` → `softer`; `brisk`,
-`active` → `livelier`; `steady` → `null`, `applied: false`, nothing changes). A repeat of the same `idemKey` returns
-the first answer with `duplicate: true`. Refusals: `BAD_PAYLOAD`, `UNSUPPORTED_VERSION`, `FEATURE_OFF` (flag off, checked
-first), `SET_NOT_FOUND`, `SET_NOT_PLAYING`, `CONSENT_WITHDRAWN` (no current grant, or not the grant the set was built
-under), `NOT_PLAYING` (the phone reported the music paused, S-04), `NO_LIVE_SOURCE` (no fresh sample from a live source, or no
-body word), `RATE_LIMITED`, `SERVER_ERROR`.
-When `applied`: the server writes a `MomentRow { src:'hr' }` row (kind `offer_accepted` until the row vocabulary gains
-`body_match`), emits `setBus 'line_shift'` (`src:'hr'`, `kind:'body_match'`), sends `body_matched` to the user's
-`wire >= 3` sockets, and withdraws a pending offer with `offer_withdrawn`, `reason:'steer'` (counted if shown, direction
-not blocked).
-The same request over HTTP is H-27.
-
-`body_matched` (server → client): `{ "v": 3, "setId": "…", "dir": "softer" | "livelier", "appliesFrom": "next" | "after_next" }`
-— sent only when `applied` is true, so the other cards and phones close their "match" control and the toast matches (the
-twin of S-13).
 
 ## S-14 · `biometric_push` (client → server) — CHANGED · track 3 (handler) feeds track 4 · DEC-207, DEC-208, DEC-211
 
@@ -256,12 +206,6 @@ twin of S-13).
   (removals R-02, R-03).
 - Garmin Connect data never arrives here (DEC-211): the phone drops Health Connect records whose data origin is
   Garmin Connect before this event (R-09).
-- **Rate (BE-781, SEC-BP-6):** a token bucket stands before the consent read, per socket (burst 30, 5 a second) and per user
-  (burst 60, 10 a second), apart from the set doors' bucket. A strap sends about one reading a second and Health Connect far
-  fewer, so a real phone is never refused; a reading over the bucket is dropped unread, with no answer and no state change.
-- **The phone does not replay buffered strap samples.** A strap sample is sent once, when it is measured and the
-  socket is up; one measured while the connection was down is dropped, never sent late. The server reads `sampleAt`
-  for freshness, so a sample older than the gate's freshness window is no live source.
 
 ## S-15 · `body_state` (server → client) — NEW · track 4 · DEC-207
 
@@ -271,12 +215,9 @@ word or a taxonomy state id (DEC-207). `null` when there is no fresh sample or n
 
 ## S-16 · `consent_withdrawn` (server → client) — NEW · track 4 · DEC-214
 
-`{ "v": 3, "grantId": "…" | null, "at": "…" | null }` — emitted on every instance through the `kokonada:consent`
-Redis channel (D-07), whether the withdrawal came from this phone, another phone or the web. The event names **one
-grant**, the one withdrawn: a newer grant may stay current (H-25 `newerGrantKept`), and a replaced older grant that
-is withdrawn sends the same event, so the phone compares `grantId` with its current grant before it removes
-anything. `grantId` and `at` may each be `null` (typed so in `src/net/wire.ts`; nothing in the app reads them today). The phone removes the `src:'hr'` rows and dashed lines from the screen, closes any
-offer and stops screen-off offers. Steer rows stay.
+`{ "v": 3, "grantId": "…", "at": "…" }` — emitted on every instance through the `kokonada:consent` Redis channel
+(D-07), whether the withdrawal came from this phone, another phone or the web. The phone removes the `src:'hr'`
+rows and dashed lines from the screen, closes any offer and stops screen-off offers. Steer rows stay.
 
 ## S-17 · `auth_revoked` (server → client) — NEW · track 6
 
@@ -286,9 +227,7 @@ sweep (P-28) is the fallback. Replaces nothing: `auth_expired` (`sockets/index.j
 
 ## S-18 · `wire_error` (server → client) — NEW · track 6 (loader) · all
 
-`{ "v": 3, "event": "set_playback", "code": "BAD_PAYLOAD" | "UNSUPPORTED_VERSION" | "SET_NOT_FOUND" | "SET_NOT_PLAYING" | "RATE_LIMITED" | "SERVER_ERROR" }`
-for an un-acked event that was refused. `set_playback` (S-04) is the only un-acked v3 client event, so `event` is always
-`set_playback` today (`handlers.d/set.js`); every other request is acked and refuses in its ack.
+`{ "v": 3, "event": "steer_set", "code": "BAD_PAYLOAD" | "UNSUPPORTED_VERSION" }` for an un-acked event that was refused.
 
 ## Handshake — CHANGED · track 6 · BE-124
 

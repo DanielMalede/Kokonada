@@ -10,14 +10,12 @@
 // only (http.md § Conventions). `NETWORK` is a call that could not reach the server.
 import type { AuthRevokedReason, Lang } from '../../net/wire';
 import type { OnPhoneExport } from '../../storage/wordsStore';
-import type { LegalVersions } from './legalVersions';
 
 export type AccountKind = 'google' | 'email';
 
 /** `newPhoneUntil`: the instant the 24 h window after a new installation ends (spec r12), or null. `name`: what the
- *  server calls the person (GET /me); absent or null while it is not known. `legal`: the versions of the terms and the policy
- *  it names; absent while it names none. */
-export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null; legal?: LegalVersions };
+ *  server calls the person (GET /me); absent or null while it is not known. */
+export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null };
 
 export type PortFail = { ok: false; code: string; retryAfterSec?: number; triesLeft?: number };
 export type PortResult<T> = { ok: true; data: T } | PortFail;
@@ -80,8 +78,7 @@ export interface AccountPort {
 }
 
 /** The phone's own side doors the account screens use (mail app, clipboard, settings, the export's files). */
-/** 'gone': the waiting copy of the export was removed (24 hours). 'failed': the file was not written, or the share sheet did not open. 'left_behind': not saved, and a part of a file may have stayed where the person chose. */
-export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space' | 'gone' | 'failed' | 'left_behind';
+export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space';
 export interface DevicePort {
   /** Opens the mail app with the address, subject and body; false when there is none. */
   openMail(to: string, subject: string, body: string): Promise<boolean>;
@@ -124,8 +121,4 @@ export interface OutboxPort {
   cancel?(kind: 'account_delete'): Promise<void>;
   /** N-02 forgetAccount: the account is gone, so its erase token on this phone goes too (kept while a withdrawal waits). */
   forget?(accountId: string): Promise<unknown>;
-  /** MB-428: a queue (or the token it is sent with) that could not be read was set aside: the accounts, `*` for all of them. */
-  onUnreadable?(cb: (accountIds: string[]) => void): () => void;
-  /** Asks the server for a new erase token when this phone holds none that lasts. Never rejects. */
-  renewToken?(accountId: string): Promise<void>;
 }

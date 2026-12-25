@@ -82,7 +82,7 @@ export function createIgnition(d: IgnitionDeps): PebbleIgnition {
     const epoch = d.session.sessionEpoch();
     for (let i = 0; ; i += 1) {
       await d.openStore().catch(() => undefined);
-      try { await d.session.bootstrap(); break; } catch { await wait(READ_RETRY_MS[Math.min(i, READ_RETRY_MS.length - 1)]); }
+      try { await d.session.bootstrap(); break; } catch { break; }
       if (d.session.sessionEpoch() !== epoch) return; // a sign-in came meanwhile: the session is its own
     }
     if (d.session.sessionEpoch() !== epoch) return;

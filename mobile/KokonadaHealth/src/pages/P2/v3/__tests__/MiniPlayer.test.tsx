@@ -5,7 +5,6 @@ import { StyleSheet } from 'react-native';
 import { act, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PEBBLE } from '../../../../design/pg/tokens/pebble.generated';
-import { SystemInsetsContext } from '../../../../design/v2/insets/systemInsets';
 import { MiniPlayer } from '../MiniPlayer';
 
 const host = (root: any, id: string) => root.findAll((n: any) => n.props.testID === id && typeof n.type === 'string');
@@ -30,15 +29,6 @@ describe('the mini player', () => {
     expect({ bottom: s.bottom, start: s.start, end: s.end, minHeight: s.minHeight }).toEqual({ bottom: m.bottomDp, start: m.insetXDp, end: m.insetXDp, minHeight: m.heightDp });
     expect(texts(r.root)).toContain('Slow Water');
     expect(texts(r.root)).toContain('Mira Lund');
-  });
-  it('on a three-button phone it rises 40 with the tab bar (prototype :192); a gesture bar lifts nothing', async () => {
-    for (const [nav, bottom] of [[48, 94 + 40], [24, 94]] as const) {
-      const h = await harness();
-      const st = h.s();
-      h.store.setState({ set: { ...st.set, phase: 'playing' }, tracks: [{ uri: 'u1', title: 'Slow Water', artist: 'Mira Lund', art: null }], player: { ...st.player, index: 0, playing: true } });
-      const r = await h.mount(<SystemInsetsContext.Provider value={{ top: 24, bottom: nav, start: 0, end: 0, keyboard: 0 }}><MiniPlayer /></SystemInsetsContext.Provider>);
-      expect(StyleSheet.flatten(host(r.root, 'mini')[0].props.style).bottom).toBe(bottom);
-    }
   });
   it('a tap on it goes back to the player', async () => {
     const { h, r } = await playing(true);

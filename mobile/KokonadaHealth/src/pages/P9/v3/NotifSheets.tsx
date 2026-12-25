@@ -25,7 +25,7 @@ export function NtfSysSheet() {
   const a = useActions();
   const { c } = useUi();
   return (
-    <Sheet onClose={() => a.ntfNo()} testID="ntfsys-sheet">
+    <Sheet onClose={() => { void a.ntfAnswer('deny'); }} testID="ntfsys-sheet">
       <Txt v="caption" tone={3}>{tr('ntfsys.note')}</Txt>
       <View style={{ gap: spacing.sheet.gap, padding: spacing.dialog.gap, borderRadius: radius.note, borderWidth: stroke.hairline, borderColor: rgba(c.hairline) }}>
         <Txt v="voiceS">{tr('ntfsys.title')}</Txt>
@@ -42,7 +42,7 @@ export function BgIntroSheet() {
   const tr = useT();
   const a = useActions();
   return (
-    <Sheet onClose={() => { void a.bgNo(); }} testID="bgintro-sheet">
+    <Sheet onClose={() => a.closeSheet()} testID="bgintro-sheet">
       <Txt v="voiceS">{tr('bgi.title')}</Txt>
       <Txt v="body" tone={2}>{tr('bgi.body1')}</Txt>
       <Txt v="body" tone={2}>{tr('bgi.body2')}</Txt>

@@ -124,53 +124,37 @@ describe('starting the service', () => {
     expect(env.bg.mod.startSetService).not.toHaveBeenCalled();
   });
 
-  it('does not start without a grant', async () => {
-    const env = setup();
-    await env.s().boot();
-    ready(env);
-    env.store.setState({ grantId: null });
-    mount(env);
-    await playing(env);
+  it('does not start without a grant, without the server\'s token or while the app is not visible', async () => {
+    const noGrant = setup();
+    await noGrant.s().boot();
+    ready(noGrant);
+    noGrant.store.setState({ grantId: null });
+    mount(noGrant);
+    await playing(noGrant);
     await flush();
-    expect(env.bg.mod.startSetService).not.toHaveBeenCalled();
-  });
+    expect(noGrant.bg.mod.startSetService).not.toHaveBeenCalled();
 
-  it('does not start for a set the server gave no token, with offers on and everything else in place', async () => {
-    const env = setup();
-    env.srv.noOfferToken = true; // the grant came after the set was planned
-    await env.s().boot();
-    ready(env);
-    mount(env);
-    await playing(env);
+    uninstallAll();
+    const noToken = setup({ hrOffers: false });
+    await noToken.s().boot();
+    ready(noToken);
+    mount(noToken);
+    await playing(noToken);
     await flush();
-    // Nothing else holds it back: the flag, the grant, the setting, the strap and the visible app are all there.
-    expect([env.s().features.hrOffers, env.s().grantId, env.s().device.prefs.bgOffers, env.s().device.strap.name, env.vis.current(), env.s().player.playing])
-      .toEqual([true, 'g1', true, 'HRM-Pro', 'active', true]);
-    expect(env.bg.mod.startSetService).not.toHaveBeenCalled();
-  });
+    expect(noToken.bg.mod.startSetService).not.toHaveBeenCalled();
 
-  it('does not start while the server\'s offers flag is off', async () => {
-    const env = setup({ hrOffers: false });
-    await env.s().boot();
-    ready(env);
-    mount(env);
-    await playing(env);
+    uninstallAll();
+    const behind = setup();
+    await behind.s().boot();
+    ready(behind);
+    behind.vis.set('background');
+    mount(behind);
+    await playing(behind);
     await flush();
-    expect(env.bg.mod.startSetService).not.toHaveBeenCalled();
-  });
-
-  it('does not start while the app is not visible, and starts once on the return', async () => {
-    const env = setup();
-    await env.s().boot();
-    ready(env);
-    env.vis.set('background');
-    mount(env);
-    await playing(env);
+    expect(behind.bg.mod.startSetService).not.toHaveBeenCalled();
+    behind.vis.set('active');
     await flush();
-    expect(env.bg.mod.startSetService).not.toHaveBeenCalled();
-    env.vis.set('active');
-    await flush();
-    expect(env.bg.mod.startSetService).toHaveBeenCalledTimes(1);
+    expect(behind.bg.mod.startSetService).toHaveBeenCalledTimes(1);
   });
 
   it('a refused start is not retried in a loop; the next return to the app tries again', async () => {

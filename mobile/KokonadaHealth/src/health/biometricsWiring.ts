@@ -2,7 +2,6 @@ import { startLiveHr, createLiveHrLane, type LiveHrSession, type StartLiveHrOpti
 import type { LiveHrCallbacks } from './bleHeartRate';
 import { monotonicNow, type WarmStore } from '../state/warm/warmStore';
 import { freshLiveHr } from './liveHrLimits';
-import { publishStrapSample } from './hrSampleTap';
 
 // Missing feeder for the warm lane. startLiveHr streams HR to the backend but never
 // touched warmStore, so PulseScreen showed a value nothing set (QA4 Suspect #3). This
@@ -33,8 +32,6 @@ export async function startBiometrics(deps: BiometricsWiringDeps): Promise<LiveH
     const session = await start(
       {
         onHr: (hr) => { if (active()) deps.warm.getState().setLiveHr(hr); }, // plausibility-gated in the store
-        // MB-625: each strap reading as measured, for the v3 sender, only while the lane keeps this feed.
-        onSample: (s) => { if (active()) publishStrapSample(s); },
         // RA-62: a feed error leaves no reading behind that could pass for a live one.
         onError: () => { if (active()) deps.warm.getState().clearLiveHr(); },
       },

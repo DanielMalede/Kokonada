@@ -17,7 +17,6 @@ import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.android.appremote.api.error.CouldNotFindSpotifyApp
 import com.spotify.android.appremote.api.error.NotLoggedInException
-import com.spotify.android.appremote.api.error.SpotifyConnectionTerminatedException
 import com.spotify.android.appremote.api.error.UserNotAuthorizedException
 import com.spotify.protocol.types.Image
 import com.spotify.protocol.types.ImageUri
@@ -200,12 +199,6 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
       }
       override fun onFailure(error: Throwable) {
         Log.w(NAME, "onFailure attempt=$attempt ${error.javaClass.simpleName}: ${error.message}")
-        // The SDK reports this after onConnected, and only from ServiceConnection.onServiceDisconnected: the process that
-        // hosts Spotify's service is gone (closed, killed, crashed). A lost subscription (remoteDisconnected) is not that.
-        if (error is SpotifyConnectionTerminatedException) {
-          appRemote = null
-          emit("spotifyClosed")
-        }
         val code = when (error) {
           is CouldNotFindSpotifyApp -> "SPOTIFY_NOT_INSTALLED"
           // Both mean the on-device grant is missing/insufficient → the JS adapter must run the
@@ -311,31 +304,8 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
         val map = Arguments.createMap()
         map.putBoolean("isPaused", state.isPaused)
         map.putString("trackUri", state.track?.uri)
-        map.putDouble("positionMs", state.playbackPosition.toDouble())
         promise.resolve(map)
       }
-      .setErrorCallback { promise.reject("CONNECTION_FAILED", it.message, it) }
-  }
-
-  /** Whether this Spotify account can play a chosen song in full (Premium), as Spotify itself says. */
-  override fun getCapabilities(promise: Promise) {
-    val remote = appRemote?.takeIf { it.isConnected }
-      ?: return promise.reject("CONNECTION_FAILED", "not connected")
-    remote.userApi.capabilities
-      .setResultCallback { c ->
-        val map = Arguments.createMap()
-        map.putBoolean("canPlayOnDemand", c.canPlayOnDemand)
-        promise.resolve(map)
-      }
-      .setErrorCallback { promise.reject("CONNECTION_FAILED", it.message, it) }
-  }
-
-  /** Moves Spotify's playback from another device to this phone. */
-  override fun switchToLocalDevice(promise: Promise) {
-    val remote = appRemote?.takeIf { it.isConnected }
-      ?: return promise.reject("CONNECTION_FAILED", "not connected")
-    remote.connectApi.connectSwitchToLocalDevice()
-      .setResultCallback { promise.resolve(null) }
       .setErrorCallback { promise.reject("CONNECTION_FAILED", it.message, it) }
   }
 

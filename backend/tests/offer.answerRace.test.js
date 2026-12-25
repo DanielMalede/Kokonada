@@ -97,7 +97,6 @@ async function shownOffer(w, a, sock) {
   await feed(w, a, 70 + HR_TRIGGER.k + 10, 3);
   const cand = sock.got.filter((g) => g.event === 'offer_candidate').at(-1).payload;
   await a.shown({ userId: U, setId: SET, offerId: cand.offerId, surface: 'card' });
-  w.momentRepo.rows = []; // the set's own hr_live row (MB-603), lawful until the withdrawal: only a late row may show below
   return cand;
 }
 
@@ -158,7 +157,6 @@ describe('matchBodyNow(): a withdrawal between the grant read and the lock', () 
     await a.onSetPlaying({ userId: U, setId: SET, plan: { consentGrantId: G1, setLenMin: 40, dir: 'auto' } });
     await a.onPlayback({ userId: U, setId: SET, state: 'playing' });
     await feed(w, a, 105, 3); // a brisk body: the match moves the music
-    w.momentRepo.rows = []; // as in shownOffer
     w.hooks.afterSample = withdrawVia(w, b); // after the grant and sample reads, before the lock
 
     const r = await a.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'm1' });

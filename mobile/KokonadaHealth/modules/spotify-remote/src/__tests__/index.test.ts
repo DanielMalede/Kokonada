@@ -13,8 +13,6 @@ jest.mock('../NativeSpotifyRemote', () => ({
     isSpotifyInstalled: jest.fn().mockResolvedValue(true),
     connect: jest.fn().mockResolvedValue(undefined),
     playUri: jest.fn().mockResolvedValue(undefined),
-    getCapabilities: jest.fn().mockResolvedValue({ canPlayOnDemand: false }),
-    switchToLocalDevice: jest.fn().mockResolvedValue(undefined),
     getTrackImage: jest.fn().mockResolvedValue('file:///cache/cover.jpg'),
   },
 }));
@@ -51,17 +49,4 @@ test('onPlayerStateChanged forwards the current track imageUri to the callback',
   SpotifyRemote.onPlayerStateChanged((s) => seen.push(s));
   captured({ trackUri: 'spotify:track:z', isPaused: false, imageUri: 'spotify:image:zz' });
   expect(seen[0].imageUri).toBe('spotify:image:zz');
-});
-
-test('onSpotifyClosed subscribes to the event of a Spotify service that went away', () => {
-  const off = SpotifyRemote.onSpotifyClosed(() => {});
-  expect(mockAddListener).toHaveBeenCalledWith('spotifyClosed', expect.any(Function));
-  expect(typeof off).toBe('function');
-});
-
-test('canPlayOnDemand answers only a yes or a no that Spotify gave', async () => {
-  await expect(SpotifyRemote.canPlayOnDemand()).resolves.toBe(false);
-  const native = jest.requireMock('../NativeSpotifyRemote').default;
-  native.getCapabilities.mockResolvedValueOnce({});
-  await expect(SpotifyRemote.canPlayOnDemand()).rejects.toThrow();
 });

@@ -20,18 +20,7 @@ const production: EraseTokenDeps = {
   supported: Outbox.isSupported, heldUntil: Outbox.eraseTokenExpiry, refresh: accountApi.refreshEraseToken, now: Date.now,
 };
 
-/** One question at a time: a second token replaces the first at the server, so two that cross could keep the dead one here. */
-type Asking = { accountId: string; d: EraseTokenDeps; p: Promise<void> };
-let asking: Asking | null = null;
-
-export function keepEraseToken(accountId: string, d: EraseTokenDeps = production): Promise<void> {
-  if (asking && asking.accountId === accountId && asking.d === d) return asking.p;
-  const mine: Asking = { accountId, d, p: ask(accountId, d).finally(() => { if (asking === mine) asking = null; }) };
-  asking = mine;
-  return mine.p;
-}
-
-async function ask(accountId: string, d: EraseTokenDeps): Promise<void> {
+export async function keepEraseToken(accountId: string, d: EraseTokenDeps = production): Promise<void> {
   if (!d.supported()) return;
   try {
     const until = await d.heldUntil(accountId);

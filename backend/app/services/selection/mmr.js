@@ -123,7 +123,9 @@ function _featureSim(fa, fb) {
   return legacySimilarity() ? _featureSimV1(fa, fb) : _featureSimV2(fa, fb);
 }
 
-function _similarity(a, b, artistA, artistB) {
+function defaultSimilarity(a, b) {
+  const artistA = String(a.artist ?? '').toLowerCase().trim();
+  const artistB = String(b.artist ?? '').toLowerCase().trim();
   if (artistA && artistA === artistB) return 1;
 
   // Embedding cosine (Phase 7) is the strongest signal when both sides have one.
@@ -135,18 +137,6 @@ function _similarity(a, b, artistA, artistB) {
   const genre = _jaccardSets(_genreSet(a), _genreSet(b));
   if (feat != null) return clamp01(0.6 * feat + 0.3 * genre);
   return clamp01(0.3 * genre);
-}
-
-function defaultSimilarity(a, b) {
-  return _similarity(a, b, String(a.artist ?? '').toLowerCase().trim(), String(b.artist ?? '').toLowerCase().trim());
-}
-
-// A track in Spotify's own shape (`artists: [{ id, name }]`, no `artist` string) is what the Spotify path hands the selector, and
-// defaultSimilarity cannot read its artist. A set (a non-null "כמה גיוון" step) selects with this: the artist from `artist`, else
-// from the list's first name. A null step keeps defaultSimilarity exactly.
-const _artistName = (t) => String(t.artist ?? t.artists?.[0]?.name ?? '').toLowerCase().trim();
-function similarityByArtistList(a, b) {
-  return _similarity(a, b, _artistName(a), _artistName(b));
 }
 
 /**
@@ -192,4 +182,4 @@ function select(scored = [], { k = 50, lambda = 0.7, similarity = defaultSimilar
   return picked;
 }
 
-module.exports = { select, defaultSimilarity, similarityByArtistList, _jaccardSets, _featureSim };
+module.exports = { select, defaultSimilarity, _jaccardSets, _featureSim };

@@ -36,10 +36,9 @@ export function hhmm(iso: string): string {
 }
 
 /** The board's "set that ended" line (prototype :522 staleSet): when the set the person just left began, once it has ended. Null while a
- *  set plays or with no ended set. The set's own start comes first; one that has none takes its moment's row. */
-export function staleSetAt(s: { set: { phase: string; momentId: string | null; startedAt?: string | null }; lastSetMomentId: string | null; moments: { items: ReadonlyArray<{ momentId: string; createdAt: string }> } }): string | null {
+ *  set plays, with no ended set, or when the set's row is not known yet (the state has no start time of its own: request in requests.md). */
+export function staleSetAt(s: { set: { phase: string; momentId: string | null }; lastSetMomentId: string | null; moments: { items: ReadonlyArray<{ momentId: string; createdAt: string }> } }): string | null {
   if (s.set.phase !== 'ended') return null;
-  if (s.set.startedAt) return hhmm(s.set.startedAt) || null;
   const id = s.set.momentId ?? s.lastSetMomentId;
   const row = id ? s.moments.items.find((m) => m.momentId === id) : undefined;
   const t = row ? hhmm(row.createdAt) : '';

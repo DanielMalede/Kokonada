@@ -58,7 +58,7 @@ describe('what is behind a layer', () => {
 });
 
 describe('the archive\'s layers sit in the root, above the tab bar', () => {
-  it('the moment sheet and its erasure dialog are in the overlays, the forget switch inside the dialog card', async () => {
+  it('the moment sheet and its erasure dialog are in the overlays, the checkbox inside the dialog card', async () => {
     const h = await harness();
     h.s().tapPlate({ x: 0.3, y: 0.2 });
     await act(() => h.s().saveMoment());
@@ -75,9 +75,7 @@ describe('the archive\'s layers sit in the root, above the tab bar', () => {
     await press(r.root, 'מחיקת הרגע');
     const card = overlays.findAllByType(GlassPanel).find((p: any) => p.props.usage === 'dialogs');
     expect(card).toBeTruthy();
-    // L1317: the prototype's forget control is a glass row with a switch (SWR), so the role is switch: it was a tick box before the delete dialog took the switch row.
-    expect(card.findAll((n: any) => n.props.accessibilityRole === 'switch')).not.toHaveLength(0);
-    expect(card.findAll((n: any) => n.props.accessibilityRole === 'checkbox')).toHaveLength(0);
+    expect(card.findAll((n: any) => n.props.accessibilityRole === 'checkbox')).not.toHaveLength(0);
   });
 });
 

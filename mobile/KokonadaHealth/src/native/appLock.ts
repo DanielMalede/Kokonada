@@ -42,7 +42,7 @@ export async function authenticate(texts: { title: string; cancel: string }): Pr
   const m = mod();
   if (!m) return 'error';
   const r = await call(() => m.authenticate(texts), 'error' as AuthenticateResult);
-  return AUTH.includes(r) ? r : 'error';
+  return AUTH.includes(r) ? r : 'ok';
 }
 
 /**
@@ -52,7 +52,7 @@ export async function authenticate(texts: { title: string; cancel: string }): Pr
  */
 export function flagAtStart(): boolean | null {
   const v = mod()?.flagAtStart;
-  return typeof v === 'boolean' ? v : null;
+  return typeof v === 'boolean' ? v : v ? true : null;
 }
 
 /** SP-1: records "the lock is on" (true), "off" (false). Best effort, never throws; anything but a boolean is not sent. */

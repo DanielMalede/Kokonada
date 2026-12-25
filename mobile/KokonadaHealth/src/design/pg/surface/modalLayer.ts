@@ -1,7 +1,7 @@
 // A layer over a screen (a sheet, an erasure dialog): while one is open the screen's own content is hidden from TalkBack
 // (importantForAccessibility "no-hide-descendants" on everything behind it), and the hardware back button closes the layer
 // first. The surface owns two parts, the content and the overlays; a layer is drawn in the overlays, which are never hidden.
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { BackHandler } from 'react-native';
 
 export type ModalLayerOptions = {
@@ -28,19 +28,15 @@ export function useModalLayer(open: boolean, name: string, options: ModalLayerOp
 
 /**
  * The hardware back button while a layer is open: it is always handled (nothing behind the layer sees it), and it asks the
- * layer to close; a busy layer stays, and `onBusy` can say so (prototype :986). The listener is added once per opening, so of two open
- * layers the one that opened last answers, whichever was drawn again since.
+ * layer to close unless the layer is busy.
  */
-export function useBackToClose(open: boolean, onClose: () => void, busy = false, onBusy?: () => void): void {
-  const now = useRef({ onClose, busy, onBusy });
-  now.current = { onClose, busy, onBusy };
+export function useBackToClose(open: boolean, onClose: () => void, busy = false): void {
   useEffect(() => {
     if (!open) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (now.current.busy) now.current.onBusy?.();
-      else now.current.onClose();
+      if (!busy) onClose();
       return true;
     });
     return () => sub.remove();
-  }, [open]);
+  }, [open, onClose, busy]);
 }

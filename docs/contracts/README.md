@@ -49,11 +49,10 @@ outside the list is refused, never coerced.
 | `reason` | `too_soft` `too_lively` `not_style` | "רך מדי / חי מדי / לא הסגנון" |
 | `bodyState` | `quiet` `active` `slowed` `brisk` `steady` | prototype `BODYW` / `BODYM` (שקט, פעיל, מואט, זריז, יציב) |
 | `hrSource` | `ble_strap` `health_connect` | DEC-211 (Garmin Connect never) |
-| `baselineCompare` | `near` `slightly_above` `above` `below` | H-26 |
 | `playback` | `playing` `paused` `ext_paused` | |
 | `boundaryCause` | `natural` `skip` `previous` (never stored) | |
 | `setEndReason` | `completed` `user_stopped` `pause_timeout` (phone) · `other_phone` `session_revoked` `account_deleted` (server) | |
-| `momentRowKind` | `steer` (user) · `offer_accepted` `offer_declined` `offer_unanswered` `start_offer_accepted` `start_offer_declined` `source_lost` `strap_settled` `body_state` (hr) | |
+| `momentRowKind` | `steer` (user) · `offer_accepted` `offer_declined` `offer_unanswered` `start_offer_accepted` `start_offer_declined` `source_lost` `body_state` (hr) | |
 | `outboxKind` | `consent_withdraw` `moment_delete` `account_delete` | |
 | `tokenTyp` | `access` `connect` `oauth_state` `reset` `stepup` `offer` `erase` | |
 
@@ -85,7 +84,7 @@ with the exact signature below and a minimal working body. After it merges, each
 | SM-4 | `backend/app/services/auth/typedTokens.js` and `backend/app/middleware/requireToken.js` | `signTyped(typ, claims, ttlSec)`, `verifyTyped(token, allowedTyps)`, `requireToken(...typs)`; the seam accepts a legacy access JWT without `typ` until track 6 flips it | track 6 |
 | SM-5 | `backend/app/config/features.js` (`HR_OFFERS_ENABLED`, `EMAIL_ACCOUNTS_ENABLED`, both default false); `backend/app/contracts/wire.js` (vocabularies); P-14 to P-16 in `backend/app/config/retention.js` (exists; T5, owner (b)); the two flags in `backend/.env.example` (exists) | frozen constants | features.js, retention.js: track 4 · wire.js: track 3 (changes only by a contract bump) |
 | SM-6 | `mobile/KokonadaHealth/src/native/{index,background,outbox,secure,appLock,strap}.ts` | the N-01 to N-05 signatures with JS fallbacks (`isSupported() === false`) | track 5 |
-| SM-7 | `mobile/KokonadaHealth/src/net/wire.ts` (S- and H-01…H-27 payload types) and `mobile/KokonadaHealth/src/auth/wire.ts` (H-30…H-53) | TypeScript types only | track 2 and track 6 |
+| SM-7 | `mobile/KokonadaHealth/src/net/wire.ts` (S- and H-01…H-26 payload types) and `mobile/KokonadaHealth/src/auth/wire.ts` (H-30…H-53) | TypeScript types only | track 2 and track 6 |
 | SM-8 | `backend/app/services/account/ageBand.js` | `isMinorAt(userId, date) → Promise<boolean>`; the seam returns `false` (OPEN-23) | track 6 |
 
 Interfaces a track ships for another (merge order already puts the provider first):
@@ -167,7 +166,7 @@ first. **#368** (`fix/be377-spotify-marked-disconnect`: `biometricHandler.js`, `
 **#373** (`fix/biometric-tap-to-change`: `biometricHandler.js`, `mix_offer`, `BIOMETRIC_AUTO_SWAP`) — **around**:
 do not merge it; R-02 removes the serve it switches off (OPEN-14). **#366** — around (no owned file).
 
-### Track 4 · offers and privacy (backend) — DEC-207, 210, 211, 212, 213 (withdrawal side), 214, 215 (guard) · ADR-0021 · S-09…S-13, S-15, S-16, S-19, H-20…H-27, D-07 (offer keys), D-08, D-09, D-16 (sleep), D-17, R-07, R-10…R-12, R-16, R-18, R-26
+### Track 4 · offers and privacy (backend) — DEC-207, 210, 211, 212, 213 (withdrawal side), 214, 215 (guard) · ADR-0021 · S-09…S-13, S-15, S-16, H-20…H-26, D-07 (offer keys), D-08, D-09, D-16 (sleep), D-17, R-07, R-10…R-12, R-16, R-18, R-26
 
 | Owns | Exists? |
 |---|---|

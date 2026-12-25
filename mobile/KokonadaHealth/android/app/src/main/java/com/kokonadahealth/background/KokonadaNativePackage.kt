@@ -13,12 +13,11 @@ import com.kokonadahealth.security.AppLockModule
 import com.kokonadahealth.security.SecureModule
 import com.kokonadahealth.share.ExportModule
 import com.kokonadahealth.share.ShareModule
-import com.kokonadahealth.signals.SignalsModule
 import com.kokonadahealth.strap.StrapModule
 
 /**
  * The five track-5 modules (docs/contracts/native.md N-01 to N-05) and the share, installation and export modules (N-09 to
- * N-11) and the music's signals (N-12), registered in MainApplication. Legacy (non-Turbo) modules, served on the new architecture through its interop layer; created on first use.
+ * N-11), registered in MainApplication. Legacy (non-Turbo) modules, served on the new architecture through its interop layer; created on first use.
  */
 class KokonadaNativePackage : BaseReactPackage() {
   override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? = when (name) {
@@ -32,7 +31,6 @@ class KokonadaNativePackage : BaseReactPackage() {
     ExportModule.NAME -> ExportModule(reactContext)
     ConnectivityModule.NAME -> ConnectivityModule(reactContext)
     PowerModule.NAME -> PowerModule(reactContext)
-    SignalsModule.NAME -> SignalsModule(reactContext)
     else -> null
   }
 
@@ -40,7 +38,6 @@ class KokonadaNativePackage : BaseReactPackage() {
     listOf(
       BackgroundModule.NAME, OutboxModule.NAME, SecureModule.NAME, AppLockModule.NAME, StrapModule.NAME, ShareModule.NAME,
       InstallationModule.NAME, ExportModule.NAME, ConnectivityModule.NAME, PowerModule.NAME,
-      SignalsModule.NAME,
     ).associateWith { name ->
       ReactModuleInfo(name, name, canOverrideExistingModule = false, needsEagerInit = false, isCxxModule = false, isTurboModule = false)
     }

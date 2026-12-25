@@ -1,7 +1,6 @@
 package com.kokonadahealth.outbox
 
 import java.security.GeneralSecurityException
-import javax.crypto.AEADBadTagException
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
@@ -10,9 +9,7 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * AES-256-GCM for the outbox files: a fresh 12-byte IV per write, stored before the ciphertext, a 128-bit tag.
  * The key comes from [key]: an AndroidKeyStore key on the phone (KeystoreKey), never exported; a software key
- * in the JVM tests. A file that fails its tag, or is too short to hold one, is refused (null), never read as some other
- * queue. Nothing else is "unreadable" (RA-B5): a key store that fails for a moment (it cannot give the key, it is busy)
- * throws, so the caller retries and the file stays where it is; only a wrong tag says the file or the key is really lost.
+ * in the JVM tests. A file that fails its tag is refused (null), never read as some other queue.
  */
 class AesGcm(private val key: () -> SecretKey) {
   private val random = SecureRandom()
@@ -33,15 +30,14 @@ class AesGcm(private val key: () -> SecretKey) {
     return iv + body
   }
 
-  /** The plain text, or null for a file that is too short or whose tag fails. Any other failure is thrown, never null. */
   fun open(sealed: ByteArray, aad: ByteArray): ByteArray? {
     if (sealed.size <= IV) return null
-    val c = Cipher.getInstance(TRANSFORM)
-    c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed.copyOfRange(0, IV)))
-    c.updateAAD(aad)
     return try {
+      val c = Cipher.getInstance(TRANSFORM)
+      c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed.copyOfRange(0, IV)))
+      c.updateAAD(aad)
       c.doFinal(sealed, IV, sealed.size - IV)
-    } catch (_: AEADBadTagException) {
+    } catch (_: GeneralSecurityException) {
       null
     }
   }

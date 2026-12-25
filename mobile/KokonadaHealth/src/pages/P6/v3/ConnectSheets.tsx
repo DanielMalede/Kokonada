@@ -133,7 +133,7 @@ export function SpotOffDialog() {
   };
   return (
     <ErasureDialog title={tr('spoff.title')} lines={[tr('spoff.body')]} cannotRestore={tr('spoff.cannot')}
-      confirm={tr('spoff.go')} cancel={tr('spoff.keep')} busy={busy} onBusy={() => a.showToast('saving.wait')} failed={failed ? tr('spoff.failed') : undefined}
+      confirm={tr('spoff.go')} cancel={tr('spoff.keep')} busy={busy} failed={failed ? tr('spoff.failed') : undefined}
       onConfirm={() => { void go(); }} onCancel={() => a.closeSheet()} />
   );
 }

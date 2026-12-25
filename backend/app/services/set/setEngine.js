@@ -24,7 +24,6 @@ const idemClaim = require('./idemClaim');
 const erasing = require('./erasing');
 const setBus = require('./setBus');
 const { buildPlanSnapshot, buildRepeatSnapshot, publicPlan } = require('./planSnapshot');
-const { zoneOf } = require('../../utils/timeZone');
 const { isVocab, VOCAB } = require('../../contracts/wire');
 const nextPlanRepo = require('../../repositories/nextPlanRepo');
 const momentRepo = require('../../repositories/momentRepo');
@@ -182,7 +181,6 @@ async function start({ userId, payload, deps = {} }) {
   if (!from || (from.kind !== 'next' && from.kind !== 'repeat')) return fail('BAD_PAYLOAD');
   if (contextKey !== null && !isVocab('contextKey', contextKey)) return fail('BAD_PAYLOAD');
   if (lang !== 'he' && lang !== 'en') return fail('BAD_PAYLOAD');
-  const tz = zoneOf(payload.tz); // not a known zone: null, and the set still starts (S-01)
 
   return replayOr(idemKey(userId, 'set_start', reqId), P.PENDING_SET_TTL_S, async () => {
     const uid = String(userId);
@@ -227,7 +225,7 @@ async function start({ userId, payload, deps = {} }) {
 
     const setId = new mongoose.Types.ObjectId().toString();
     await live.set(pendingKey(uid, setId), {
-      userId: String(userId), reqId, plan: snapshot, taps, contextKey, tz, provider, built, tracks: null, hrBias,
+      userId: String(userId), reqId, plan: snapshot, taps, contextKey, provider, built, tracks: null, hrBias,
     }, P.PENDING_SET_TTL_S);
     let replaced = null;
     await live.update(curKey(uid), (c) => {
@@ -295,7 +293,7 @@ async function playing({ userId, payload }) {
     let planVersion;
     try {
       made = await momentRepo.createSetMoment({
-        setId, userId: uid, plan, taps: pending.taps, contextKey: pending.contextKey, provider: pending.provider, tz: pending.tz ?? null, createdAt: new Date(),
+        setId, userId: uid, plan, taps: pending.taps, contextKey: pending.contextKey, provider: pending.provider, createdAt: new Date(),
       });
       if (made.moment) {
         ({ consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built));
@@ -386,22 +384,17 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
  */
 // RA-203: `appliesFrom` ('next' | 'after_next'), when the caller already told the user when the change lands (an
 // accepted offer), is used as given; otherwise it is read from msToTrackEnd.
-// RA-204: an offer's change (`offerId`) applies once: a re-send of one already applied changes nothing.
-const MAX_HR_OFFER_IDS = 50;
-async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, appliesFrom: given = null, offerId = null }) {
+async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, appliesFrom: given = null }) {
   let result;
   await live.update(liveKey(uid, setId), (cur) => {
     if (!cur || cur.status !== 'playing') { result = fail('SET_NOT_PLAYING'); return undefined; }
-    if (offerId && (cur.hrOfferIds || []).includes(offerId)) { result = fail('DUPLICATE'); return undefined; }
     const r = line.applySteer(totalShift(cur), dir, step);
     if (!r.ok) { result = r; return undefined; }
     const appliesFrom = given === 'next' || given === 'after_next' ? given : line.appliesFrom(msToTrackEnd);
     const fromIndex = cur.trackIndex + (appliesFrom === 'next' ? 1 : 2);
     const entry = { delta: r.d * step, fromIndex, src };
     result = { ok: true, appliesFrom, shift: r.d, fromIndex, entry };
-    const next = { ...cur, pendingShifts: [...cur.pendingShifts, entry] };
-    if (offerId) next.hrOfferIds = [...(cur.hrOfferIds || []), offerId].slice(-MAX_HR_OFFER_IDS);
-    return next;
+    return { ...cur, pendingShifts: [...cur.pendingShifts, entry] };
   }, liveTtl(setLenMin));
   return result || fail('SET_NOT_PLAYING');
 }
@@ -447,24 +440,20 @@ async function boundary({ userId, payload }) {
   const bad = validV(payload);
   if (bad) return fail(bad);
   const { setId, toIndex, cause } = payload;
-  // `cause` is validated and then dropped: it is never stored and never learned (DEC-213). It decides only whether
-  // the position may move back (RA-213).
+  // `cause` is validated and then dropped: it is never stored and never learned (DEC-213).
   if (!isSetId(setId) || !Number.isSafeInteger(toIndex) || toIndex < 0 || !isVocab('boundaryCause', cause)) return fail('BAD_PAYLOAD');
   const uid = String(userId);
   const { s, err } = await livePlaying(uid, setId);
   if (err) return fail(err);
   let applied = 0;
-  let at = s.trackIndex;
   await live.update(liveKey(uid, setId), (cur) => {
     if (!cur) return undefined;
     const due = cur.pendingShifts.filter((p) => p.fromIndex <= toIndex);
     applied = due.length;
-    // RA-7: a boundary that arrives late (an older one after a newer one) never moves the position back. RA-213: a
-    // "previous" press does, so the set and the offer engine read the same track.
-    at = cause === 'previous' ? toIndex : Math.max(cur.trackIndex, toIndex);
     return {
       ...cur,
-      trackIndex: at,
+      // RA-7: a boundary that arrives late (an older one after a newer one) never moves the position back.
+      trackIndex: Math.max(cur.trackIndex, toIndex),
       lineShift: round3(cur.lineShift + due.reduce((a, p) => a + p.delta, 0)),
       // BE-567: the heart-rate part of lineShift, so a withdrawal can take it out and leave the user's presses.
       hrFolded: round3((cur.hrFolded ?? 0) + due.filter((p) => p.src === 'hr').reduce((a, p) => a + p.delta, 0)),
@@ -474,8 +463,7 @@ async function boundary({ userId, payload }) {
   // The provider playlist is rewritten two tracks ahead once #371's /items endpoint is on main (blocked; see
   // docs/build-plan/progress/bp-t3-set-learning.md). Until then the shift is held in the live state and H-03.
   await touchCur(uid, setId);
-  // RA-213: the event carries the set's own position after this boundary, so every listener follows the same index.
-  setBus.emit(setBus.EVENTS.SET_BOUNDARY, { userId: uid, setId, toIndex: at, msToEndKnown: false });
+  setBus.emit(setBus.EVENTS.SET_BOUNDARY, { userId: uid, setId, toIndex, msToEndKnown: false });
   return { ok: true, appliedShifts: applied };
 }
 
@@ -634,7 +622,7 @@ setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
     // offer after a withdrawal or a new grant moves nothing; the user's own presses never pass here.
     const built = (await momentRepo.findOwned(String(e.userId), e.setId))?.plan?.consentGrantId ?? null;
     if (!built || (await currentGrantId(String(e.userId))) !== String(built)) return;
-    const r = await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin, appliesFrom: e.appliesFrom, offerId: typeof e.offerId === 'string' && e.offerId ? e.offerId.slice(0, 100) : null });
+    const r = await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin, appliesFrom: e.appliesFrom });
     // SEC-379-T3-6: a withdrawal (and its erasure) can land between the check above and the write. Read the grant
     // again; if it moved, the set's heart-rate shifts go, as the withdrawal's own erasure takes them (RA-10's rule).
     // RA-31: a failed read counts as moved (currentGrantId answers null), so it takes them too.

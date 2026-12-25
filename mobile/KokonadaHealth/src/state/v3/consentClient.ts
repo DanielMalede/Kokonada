@@ -14,7 +14,7 @@ export const HEALTH_CONSENT_PURPOSE = 'health_biometric_processing';
 export class ConsentClient {
   constructor(
     private readonly http: HttpPort,
-    private readonly deviceId: () => string | Promise<string>,
+    private readonly deviceId: () => string,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -23,8 +23,8 @@ export class ConsentClient {
   }
 
   /** H-25: revokes that grant only; erasure 'pending' is never reported as done (spec r15). */
-  async withdraw(grantId: string): Promise<HttpResult<WithdrawConsentResponse>> {
-    const body = { purpose: HEALTH_CONSENT_PURPOSE, grantId, clientAt: this.now().toISOString(), deviceId: await this.deviceId() };
+  withdraw(grantId: string): Promise<HttpResult<WithdrawConsentResponse>> {
+    const body = { purpose: HEALTH_CONSENT_PURPOSE, grantId, clientAt: this.now().toISOString(), deviceId: this.deviceId() };
     return this.http.request<WithdrawConsentResponse>('POST', '/api/consent/withdraw', body, { 'Idempotency-Key': newId() });
   }
 }

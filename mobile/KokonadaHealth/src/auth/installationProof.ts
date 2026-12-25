@@ -22,5 +22,5 @@ export async function installationProof(d: InstallationProofDeps): Promise<Insta
     const r = await d.nonce();
     return r.ok && typeof r.data?.nonce === 'string' && r.data.nonce ? d.sign(r.data.nonce) : null;
   })().catch(() => null);
-  try { return await Promise.race([proof, late]); } finally { clearTimeout(timer); }
+  try { return await proof; } finally { clearTimeout(timer); }
 }

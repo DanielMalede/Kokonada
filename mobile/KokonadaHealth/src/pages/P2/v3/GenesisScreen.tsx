@@ -17,7 +17,6 @@ import { usePG } from '../../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { useInkGenesis } from '../../../design/pg/ink/inkSignals';
 import { placementFor } from '../../../design/pg/surface/screens';
-import { useSurfaceFrame } from '../../../design/pg/surface/ScreenSurface';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import type { BuildFailure } from '../../../state/v3/setMachine';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -43,11 +42,8 @@ const DOT = { size: 7, gap: GEN_DOT_GAP, top: 12, fadeMs: 400 } as const;
 
 /** The empty room between the pebble and `y` (a y of the prototype's 844 high frame), so the words sit where the prototype has them. */
 function DownTo({ y }: { y: number }) {
-  // The surface's own frame, which on Android includes the navigation bar the window leaves out; the window only without one.
-  const win = useWindowDimensions();
-  const f = useSurfaceFrame();
-  const height = f?.height ?? win.height;
-  const p = f?.place ?? placementFor('genesis', win.width, win.height);
+  const { width, height } = useWindowDimensions();
+  const p = placementFor('genesis', width, height);
   const under = p.cy + p.r + layout.gap; // where PebbleSpace ends
   return <View testID="genesis-room" style={{ height: Math.max(0, Math.round((y / PEBBLE.layout.baseScreen.heightDp) * height - under - 2 * layout.gap)) }} />;
 }
