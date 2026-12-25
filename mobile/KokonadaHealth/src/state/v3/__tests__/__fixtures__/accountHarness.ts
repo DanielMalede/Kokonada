@@ -62,14 +62,32 @@ export class FakeLiveHr implements NonNullable<AppServices['liveHr']> {
   listeners() { return this.subs.size; }
 }
 
+/** The strap's settling, as the health side tells it with each reading. */
+export class FakeStrapWarming {
+  private subs = new Set<(warming: boolean) => void>();
+  readonly subscribe = (cb: (warming: boolean) => void) => { this.subs.add(cb); return () => { this.subs.delete(cb); }; };
+  tell(warming: boolean) { this.subs.forEach((cb) => cb(warming)); }
+  listeners() { return this.subs.size; }
+}
+
 export class FakeOutbox implements OutboxPort {
   allow = true;
-  items: Array<{ kind: string; id: string }> = [];
+  items: Array<{ kind: string; id: string; accountId?: string; clientAt?: string }> = [];
   async enqueue(item: { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string }) {
     if (!this.allow) return { queued: false as const, reason: 'not_allowed' as const };
-    this.items.push({ kind: item.kind, id: item.id });
+    // Like the native store: an item with the same id already queued is kept as it is.
+    if (!this.items.some((i) => i.id === item.id)) this.items.push({ kind: item.kind, id: item.id, accountId: item.accountId, clientAt: item.clientAt });
     return { queued: true as const };
   }
+  private heard = new Set<(ids: string[]) => void>();
+  onUnreadable(cb: (ids: string[]) => void) { this.heard.add(cb); return () => { this.heard.delete(cb); }; }
+  /** The queue file cannot be decrypted: it is set aside (the queue is empty) and reported. `tokenToo`: the erase token's file as well. */
+  loseQueue(ids: string[], tokenToo = false) { this.items = []; if (tokenToo) this.allow = false; this.heard.forEach((cb) => cb(ids)); }
+  listening() { return this.heard.size; }
+  /** Whether the server gives a new erase token when asked (it does with a connection). */
+  tokenComes = true;
+  renewed: string[] = [];
+  async renewToken(accountId: string) { this.renewed.push(accountId); if (this.tokenComes) this.allow = true; }
   forgotten: string[] = [];
   async forget(accountId: string) { this.forgotten.push(accountId); }
   async cancel(kind: 'account_delete') { this.items = this.items.filter((i) => i.kind !== kind); }
@@ -89,6 +107,7 @@ export async function accountHarness(opts: FakeOptions & {
   boot?: boolean; emailAccounts?: boolean; signedIn?: boolean | string; srv?: FakeServer; local?: LocalStore; device?: AppServices['device'];
   systemLang?: string; returnTo?: AppServices['returnTo'];
   /** The lock's mark the last run left on the phone. */ lockFlag?: boolean | null;
+  /** Why the last run ended with a set playing, as Android tells it. */ lastExit?: 'system' | 'user' | 'crash' | null;
 } = {}) {
   const srv = opts.srv ?? new FakeServer(opts);
   const account = new FakeAccount();
@@ -101,6 +120,7 @@ export async function accountHarness(opts: FakeOptions & {
   const recents: boolean[] = [];
   const live = new FakeLiveHr();
   const net = new FakeConnectivity();
+  const warming = new FakeStrapWarming();
   const player = new FakePlayer();
   if (opts.signedIn) account.current = { id: typeof opts.signedIn === 'string' ? opts.signedIn : 'u1', kind: 'google', email: 'g@example.com', newPhoneUntil: null };
   const svc: AppServices = {
@@ -110,7 +130,7 @@ export async function accountHarness(opts: FakeOptions & {
     player, account, phone, appLock: lock, outbox, emailAccounts: !!opts.emailAccounts,
     now: () => new Date(account.clock),
     local: opts.local, device: opts.device, close: () => { closed.count += 1; },
-    foreground: fg.subscribe, hideRecents: (on) => { recents.push(on); }, liveHr: live, returnTo: opts.returnTo,
+    foreground: fg.subscribe, hideRecents: (on) => { recents.push(on); }, liveHr: live, strapWarming: warming.subscribe, lastExit: async () => opts.lastExit ?? null, returnTo: opts.returnTo,
     ...(opts.systemLang ? { systemLang: () => opts.systemLang! } : {}),
   };
   const store: AppStore = createAppStore(svc);
@@ -118,5 +138,5 @@ export async function accountHarness(opts: FakeOptions & {
   const s = () => store.getState();
   /** Signs the fake account in and tells the store (a session that exists before the app opens). */
   const signIn = (session: NonNullable<FakeAccount['current']>) => { account.current = session; store.setState({ session }); };
-  return { srv, account, phone, fg, recents, live, net, svc, lock, outbox, player, store, s, signIn, closed };
+  return { srv, account, phone, fg, recents, live, warming, net, svc, lock, outbox, player, store, s, signIn, closed };
 }

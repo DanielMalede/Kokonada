@@ -22,16 +22,16 @@ import { useSurfaceFrame } from '../../../design/pg/surface/ScreenSurface';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { boardLayout, type RimKey } from './boardLayout';
-import { boardGreeting, pillText, staleSetAt } from './boardStatus';
-import { navLift } from '../../../design/pg/components/metrics';
+import { boardGreeting, staleSetAt } from './boardStatus';
+import { BoardPill } from './BoardPill';
 import { WORD_SUB_OPACITY, WORD_TRACKING } from './boardWords';
 import { WELL, spotifyReady, wellOf } from './boardSpotify';
-import { coachStep, greetingKey, lastSetOf, pillOf, type Pill } from '../../../state/v3/boardHeader';
+import { coachStep, greetingKey, lastSetOf } from '../../../state/v3/boardHeader';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { CoachMark } from '../../../design/pg/components/Moments';
 import { MiniPlayer } from './MiniPlayer';
 import { AvatarButton } from '../../P3/v3/PageAvatar';
-import { CTA_NOTE_TOP, CTX_ROW_GAP, PILL_DOT_GAP, PILL_PAD_X } from './boardMetrics';
+import { CTA_NOTE_TOP, CTX_ROW_GAP } from './boardMetrics';
 import { INK, WHITE } from '../../../design/pg/components/paint';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { radius, space } from '../../../app/theme/pebble';
@@ -62,11 +62,10 @@ export function SessionScreen() {
   const a = useActions();
   const { theme } = useUi();
   const { palette } = usePG();
-  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, pillKey, strapName, coach, well, staleAt, contextKey, spotifyOk, saveBlocked, lastAnchor } = useApp(useShallow((s) => ({
+  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, coach, well, staleAt, contextKey, spotifyOk, saveBlocked, lastAnchor, bgKilled } = useApp(useShallow((s) => ({
     taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, online: s.online, serverDown: s.serverDown,
     nextPlan: s.nextPlan, phase: s.set.phase, firstRun: s.firstRun,
-    pillKey: JSON.stringify(pillOf(s, Date.now())), strapName: s.device.strap.name,
-    coach: coachStep(s), well: wellOf(s.device), staleAt: staleSetAt(s), contextKey: s.contextKey, spotifyOk: spotifyReady(s.device), saveBlocked: s.saveBlocked, lastAnchor: lastAnchorOf(s),
+    coach: coachStep(s), well: wellOf(s.device), staleAt: staleSetAt(s), contextKey: s.contextKey, spotifyOk: spotifyReady(s.device), saveBlocked: s.saveBlocked, bgKilled: s.bgKilled, lastAnchor: lastAnchorOf(s),
   })));
   useInkBeads(taps);
   const win = useWindowDimensions();
@@ -76,6 +75,7 @@ export function SessionScreen() {
   const rootBar = useContext(BannerContext);
   const [ctxHeight, setCtxHeight] = useState<number>(layout.touchTargetMin);
   const [ctaHeight, setCtaHeight] = useState<number>(layout.ctaMinHeight);
+  const [miniHeight, setMiniHeight] = useState<number>(layout.touchTargetMin);
   const [headBottom, setHeadBottom] = useState<number | undefined>(undefined);
 
   const face = pebbleFace({ taps, bodyState, afterMode });
@@ -85,22 +85,20 @@ export function SessionScreen() {
   const greet = !firstRun && !afterMode && !taps.length && !stale && face.kind !== 'body' ? boardGreeting(tr, greetingKey(new Date())) : null;
   const title = stale ? tr('session.title.stale', { t: stale }) : greet ? greet.title : tr(afterMode ? 'session.title.after' : taps.length ? 'session.title.now' : face.kind === 'body' ? 'session.title.body' : 'session.title.how');
   const sentence: string | null = afterMode && !taps.length ? tr('session.hint.after') : last ? tr(`sect.${sectorOf(last)}` as StrKey) : stale ? tr('session.hint.stale') : greet ? greet.ask : face.kind === 'body' ? tr('session.hint.body') : tr('session.hint.empty');
-  // The pill as one string (zustand compares a selector's output by value; the reading inside is a fresh object each call).
-  const status = pillText(JSON.parse(pillKey) as Pill, tr, strapName);
   const reachable = online && !serverDown;
   const canBuild = spotifyOk && reachable && !!nextPlan && phase !== 'building' && phase !== 'playing';
   const mini = phase === 'playing';
-  // Three-button navigation with the mini player up: the row under the pebble is gone and the pill rides in the top row (prototype :192, :524).
-  const ctxUp = mini && navLift(insets?.bottom ?? 0) > 0;
   const ctxPill = (
     <GlassButton size="pill" testID="session-context" label={`${tr('session.context')} ${contextKey ? `· ${tr(`ctx.${contextKey}` as StrKey)}` : tr('session.contextOptional')}`} accessibilityLabel={tr('session.context')} onPress={() => a.openSheet({ kind: 'context' })} />
   );
   // Offline or with the server down the board says so in a banner at the top (prototype .offl :693); the rest moves down under it
   // and the head gives its room to the banner (.isoff .shead).
   // Online, a moment the phone had no room for comes first, with its retry (BNR :929).
-  const banner: StrKey | null = !online ? null : saveBlocked ? 'save.noSpace' : serverDown ? 'banner.serverDownSession' : null;
+  const banner: StrKey | null = !online ? null : saveBlocked ? 'save.noSpace' : serverDown ? 'banner.serverDownSession' : bgKilled ? `banner.cut.${bgKilled}` : null;
   const barUp = banner !== null || rootBar;
-  const l = boardLayout({ width: frame.width, height: frame.height, insetTop: (insets?.top ?? 0) + (barUp ? BANNER_ROOM : 0), pebble: frame.place, mini, ctxHeight, ctaHeight, headBottom });
+  const l = boardLayout({ width: frame.width, height: frame.height, insetTop: (insets?.top ?? 0) + (barUp ? BANNER_ROOM : 0), pebble: frame.place, mini, miniHeight, ctxHeight, ctaHeight, headBottom, navBottom: insets?.bottom ?? 0 });
+  // Three buttons with a set on, or no room under the plate: the row is gone and its pill rides in the top row (prototype :192, :524).
+  const ctxUp = l.ctxInTop;
   const bannerTop = Math.max(BANNER_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR);
 
   // A returning user before a tap may continue the last set (:532), by its archive name.
@@ -125,17 +123,13 @@ export function SessionScreen() {
     <EnterView testID="session" style={StyleSheet.absoluteFill}>
       {banner ? (
         <View testID="board-banner" style={{ position: 'absolute', top: bannerTop, start: BANNER_SIDE, end: BANNER_SIDE }}>
-          <StatusBarNote action={banner === 'save.noSpace' ? <QuietButton testID="board-retry-save" label={tr('common.tryAgain')} onPress={() => { void a.retrySave(); }} /> : undefined}>{tr(banner)}</StatusBarNote>
+          <StatusBarNote action={banner === 'save.noSpace' ? <QuietButton testID="board-retry-save" label={tr('common.tryAgain')} onPress={() => { void a.retrySave(); }} />
+            : banner === 'banner.cut.system' ? <QuietButton testID="board-battery" label={tr('banner.cut.battery')} onPress={() => { void a.openPhoneSettings(); }} /> : undefined}>{tr(banner)}</StatusBarNote>
         </View>
       ) : null}
       {/* The top row, under the status bar (MB-482): the reading's pill at the start, the avatar at the end. */}
       <View testID="board-top" style={{ position: 'absolute', top: l.topRow, start: SIDE, end: SIDE, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <GlassPanel usage="secondaryCta" radius={radius.pill} testID="status-pill" style={styles.pill}>
-          <View accessible accessibilityLabel={status.text} style={styles.pillRow}>
-            {status.dot ? <Txt v="caption" medium style={{ color: palette.a }}>●</Txt> : null}
-            <Txt v="caption" medium>{status.text}</Txt>
-          </View>
-        </GlassPanel>
+        <BoardPill />
         {ctxUp && !afterMode ? ctxPill : null}
         <AvatarButton />
       </View>
@@ -193,7 +187,12 @@ export function SessionScreen() {
           {well ? (
             <GlassPanel usage="tiles" radius={WELL.radius} testID="spotify-well" style={styles.well}>
               <Txt v="caption" tone={2} style={styles.wellText}>{tr(well.text)}</Txt>
-              <QuietButton testID="spotify-well-btn" label={tr(well.button)} onPress={() => { if (well.action === 'getApp') void a.spotifyOpenApp(); else a.spotifyOpen(); }} />
+              <QuietButton testID="spotify-well-btn" label={tr(well.button)} onPress={() => { 
+                if (well.action === 'getApp') void a.spotifyOpenApp();
+                else if (well.action === 'options') a.openSheet({ kind: 'nopremium' });
+                else if (well.action === 'playHere') void a.playHere();
+                else a.spotifyOpen();
+              }} />
             </GlassPanel>
           ) : null}
         </View>
@@ -216,7 +215,7 @@ export function SessionScreen() {
           {!afterMode && spotifyOk && online && serverDown ? <Txt v="caption" tone={2} style={[styles.centre, styles.note]}>{tr('session.serverNote')}</Txt> : null}
         </View>
       ) : null}
-      {!afterMode ? <MiniPlayer /> : null}
+      {!afterMode ? <MiniPlayer onHeight={setMiniHeight} /> : null}
       {coach ? (
         <CoachMark key={coach} testID="coach" title={coachTitle} body={coach === 1 ? tr('coach.1.body') : undefined} step={coach} steps={3}
           stepsLabel={tr('coach.steps', { n: coach })} arrow={coach < 3 ? 'down' : 'none'}
@@ -263,8 +262,6 @@ const styles = StyleSheet.create({
   wordSub: { letterSpacing: WORD_TRACKING, opacity: WORD_SUB_OPACITY },
   cancel: { alignItems: 'center', marginTop: space.s4 },
   note: { marginTop: CTA_NOTE_TOP },
-  pill: { minHeight: 34, justifyContent: 'center', paddingHorizontal: PILL_PAD_X },
   well: { flexGrow: 1, flexBasis: WELL.basis, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: WELL.gap, minHeight: WELL.minHeight, paddingVertical: WELL.padY, paddingHorizontal: WELL.padX },
   wellText: { flex: 1, lineHeight: WELL.textSize * WELL.textLine },
-  pillRow: { flexDirection: 'row', alignItems: 'center', gap: PILL_DOT_GAP },
 });

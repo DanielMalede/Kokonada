@@ -4,12 +4,13 @@
 // the phase is grown by the frame callback and the image rebuilt by a derived value, so no React state ticks at 30 fps.
 // The derived value reads only the phase, a number the frame callback assigns on the 30 fps steps alone; the time left over
 // between steps lives in a shared value the derived value never reads, so a 60 Hz display wakes it 30 times a second, not 60.
-// One offscreen surface, made on the first draw, serves every frame.
+// One offscreen surface, made by the first draw on the UI thread, serves every frame. The derived value's very first run is on
+// the JS thread, while the component renders; it draws a still picture in memory and touches no GPU (UI-954).
 import React, { useCallback, useEffect, useMemo } from 'react';
-import { FilterMode, Group, Image, MipmapMode, Skia, type SkRuntimeEffect, type SkSurface } from '@shopify/react-native-skia';
+import { FilterMode, Group, Image, MipmapMode, Skia, type SkImage, type SkRuntimeEffect, type SkSurface } from '@shopify/react-native-skia';
 import { useDerivedValue, useFrameCallback, useSharedValue, type FrameInfo } from 'react-native-reanimated';
 import type { Palette, Theme } from '../color/mood';
-import { cellBlur, renderInkImage, type InkSkia, type SurfaceHolder } from './inkEffect';
+import { cellBlur, onUIThread, renderInkImage, renderInkStill, type InkSkia, type SurfaceHolder } from './inkEffect';
 import { advanceInkPhase } from './inkPhase';
 import type { Live } from './PebbleShapes';
 import { INK_CELLS, inkUniforms, packInkUniforms } from './inkShader';
@@ -49,6 +50,7 @@ export function InkField({ effect, width, height, theme, palette, pebble, opacit
   const phase = useSharedValue(0);
   const pendingMs = useSharedValue(0);
   const surface = useSharedValue<SkSurface | null>(null);
+  const drawn = useSharedValue<SkImage[]>([]);
   const speedValue = useSharedValue(speed);
   const { p, s, a } = palette;
   useEffect(() => {
@@ -78,7 +80,8 @@ export function InkField({ effect, width, height, theme, palette, pebble, opacit
       u = params.value.slice();
       u[TT_INDEX] = phase.value;
     }
-    return renderInkImage(skia, effect, u, INK_CELLS.width, INK_CELLS.height, surface as SurfaceHolder, soften);
+    if (!onUIThread()) return renderInkStill(skia, effect, u, INK_CELLS.width, INK_CELLS.height, soften);
+    return renderInkImage(skia, effect, u, INK_CELLS.width, INK_CELLS.height, surface as SurfaceHolder, soften, drawn);
   });
   const strength = live ? live.opacity : opacity;
   const frameOfField = (key: string, at: Live<number>) => <Image key={key} image={image} x={0} y={0} width={width} height={height} fit="fill" sampling={SAMPLING} blendMode={dark ? 'plus' : 'srcOver'} opacity={at} />;

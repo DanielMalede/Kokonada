@@ -16,9 +16,11 @@ const moment = (momentId: string, taps = [{ x: 0.7, y: 0.6 }]) =>
 function fakePhone() {
   const p = {
     drawFails: false, saves: true, saveAnswer: 'ok' as 'ok' | 'denied' | 'failed' | 'unsupported', shareAnswer: 'ok' as 'ok' | 'failed' | 'unsupported',
-    held: false, photos: [] as string[], sent: [] as string[], release: () => {},
+    held: false, photos: [] as string[], sent: [] as string[], waiting: [] as Array<() => void>,
+    /** Every request that waits is answered, so a second one that slipped through is seen. */
+    release: () => { p.waiting.splice(0).forEach((r) => r()); },
   };
-  const wait = () => (p.held ? new Promise<void>((r) => { p.release = r; }) : Promise.resolve());
+  const wait = () => (p.held ? new Promise<void>((r) => { p.waiting.push(r); }) : Promise.resolve());
   const io: ShareIo = {
     draw: async (card) => (p.drawFails ? null : JSON.stringify(card)),
     canSave: () => p.saves,
@@ -113,6 +115,7 @@ describe('sharing a moment', () => {
     const { root, p } = await open(undefined, (x) => { x.held = true; });
     const save = button(root, he('share.save')).props.onPress;
     await act(() => { save(); save(); });
+    expect(p.waiting).toHaveLength(1); // the second press asked the phone for nothing
     expect(texts(root)).toContain(he('share.saving'));
     expect(off(root, he('share.go'))).toBe(true);
     await act(() => p.release());

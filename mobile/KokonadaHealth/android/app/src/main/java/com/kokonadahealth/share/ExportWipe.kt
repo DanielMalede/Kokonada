@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 class ExportWipe(context: Context, params: WorkerParameters) : Worker(context, params) {
   override fun doWork(): Result {
     ExportFiles(applicationContext.noBackupFilesDir, applicationContext.cacheDir).wipeStale()
+    PickedFolder.saving(applicationContext).recover()
     return Result.success()
   }
 

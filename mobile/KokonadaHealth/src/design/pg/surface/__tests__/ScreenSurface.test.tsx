@@ -336,8 +336,8 @@ describe('B11 the palette moves with the contract\'s time constants, inside the 
     const f = fakeTicker();
     const m = mount(surface(f, 'session', { point: { valence: -0.5, arousal: -0.5 }, recency: 1 }));
     rerender(m, surface(f, 'session', { point: { valence: 0.5, arousal: 0.5 }, recency: 1 }));
-    f.advance(1250);
-    const k = 1 - Math.exp(-1);
+    f.advance(1200); // React hears of the colour on ticks of 100 ms (UI-955): a moment on a tick, held to the same limit
+    const k = 1 - Math.exp(-1.2 * 0.8);
     const v = -0.5 + k;
     const got = pal(m.root);
     const want = moodPalette(v, v, 1, 'night');

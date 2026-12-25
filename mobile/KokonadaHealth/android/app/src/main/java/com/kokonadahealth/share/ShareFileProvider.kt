@@ -27,6 +27,7 @@ class ShareFileProvider : FileProvider() {
       thread(name = "kokonada-share-wipe", isDaemon = true) {
         runCatching { ShareFiles(app.cacheDir).wipeStale() }
         runCatching { ExportFiles(app.noBackupFilesDir, app.cacheDir).wipeStale() }
+        runCatching { PickedFolder.saving(app).recover() }
       }
     }
 

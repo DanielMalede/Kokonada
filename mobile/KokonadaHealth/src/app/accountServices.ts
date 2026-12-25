@@ -13,6 +13,7 @@ import { APP_VERSION } from '../appVersion';
 import { EMAIL_ACCOUNTS_ENABLED } from './flags';
 import { googleAccountPort } from './accountPort';
 import { exportDoors } from './exportFiles';
+import { keepEraseToken } from './eraseToken';
 import type { Lang } from '../i18n/v3/t';
 import type { AccountSession, DevicePort } from '../state/v3/accountPort';
 import type { AppServices } from '../state/v3/appStore';
@@ -55,6 +56,19 @@ export function accountServices(known?: () => AccountSession | null, beforeShown
       // The outbox takes no item without the id of this phone, and the store has none to give (MB-413).
       enqueue: async (item) => Outbox.enqueue(item.deviceId ? item : { ...item, deviceId: (await Installation.installationId()) ?? '' }),
       forget: (accountId) => Outbox.forgetAccount(accountId),
+      renewToken: (accountId) => keepEraseToken(accountId),
+      // MB-428: the reports kept while nobody could hear them, then each one as it comes. The event's own id counts too:
+      // a phone that could not keep the report still tells it.
+      onUnreadable: (cb) => {
+        let on = true;
+        const read = async (told: string[]) => {
+          const ids = [...new Set([...told, ...(await Outbox.takeUnreadable())])];
+          if (on && ids.length) cb(ids);
+        };
+        const sub = Outbox.addListener('outboxUnreadable', (e) => { void read([e.accountId]); });
+        void read([]);
+        return () => { on = false; sub.remove(); };
+      },
     },
     emailAccounts: EMAIL_ACCOUNTS_ENABLED,
   };

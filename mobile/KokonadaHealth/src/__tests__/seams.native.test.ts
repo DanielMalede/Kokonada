@@ -121,6 +121,6 @@ describe('N-05 Strap fallback', () => {
   it('associate cancels, there are no associations, disassociate resolves', async () => {
     await expect(Strap.associate()).resolves.toEqual({ cancelled: true });
     await expect(Strap.associations()).resolves.toEqual([]);
-    await expect(Strap.disassociate(7)).resolves.toBeUndefined();
+    await expect(Strap.disassociate(7)).resolves.toBe(false);
   });
 });

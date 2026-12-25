@@ -80,8 +80,8 @@ export interface AccountPort {
 }
 
 /** The phone's own side doors the account screens use (mail app, clipboard, settings, the export's files). */
-/** 'gone': the waiting copy of the export was removed (24 hours). 'failed': the file was not written, or the share sheet did not open. */
-export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space' | 'gone' | 'failed';
+/** 'gone': the waiting copy of the export was removed (24 hours). 'failed': the file was not written, or the share sheet did not open. 'left_behind': not saved, and a part of a file may have stayed where the person chose. */
+export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space' | 'gone' | 'failed' | 'left_behind';
 export interface DevicePort {
   /** Opens the mail app with the address, subject and body; false when there is none. */
   openMail(to: string, subject: string, body: string): Promise<boolean>;
@@ -124,4 +124,8 @@ export interface OutboxPort {
   cancel?(kind: 'account_delete'): Promise<void>;
   /** N-02 forgetAccount: the account is gone, so its erase token on this phone goes too (kept while a withdrawal waits). */
   forget?(accountId: string): Promise<unknown>;
+  /** MB-428: a queue (or the token it is sent with) that could not be read was set aside: the accounts, `*` for all of them. */
+  onUnreadable?(cb: (accountIds: string[]) => void): () => void;
+  /** Asks the server for a new erase token when this phone holds none that lasts. Never rejects. */
+  renewToken?(accountId: string): Promise<void>;
 }

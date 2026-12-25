@@ -219,6 +219,12 @@ describe('export and sharing', () => {
     await press(r.root, he('exp.save'));
     await flushAll();
     for (const k of ['exp.saveFailed', 'exp.ready'] as const) expect(texts(r.root)).toContain(he(k));
+    // The folder's owner refused to delete a part of the file: the person is told to do it, and nothing says "saved".
+    h.phone.exportAnswer = 'left_behind';
+    await press(r.root, he('exp.save'));
+    await flushAll();
+    for (const k of ['exp.saveLeft', 'exp.ready'] as const) expect(texts(r.root)).toContain(he(k));
+    expect(h.s().toast?.key).not.toBe('exp.savedWhere');
     h.phone.exportAnswer = 'gone';
     await press(r.root, he('exp.save'));
     await flushAll();

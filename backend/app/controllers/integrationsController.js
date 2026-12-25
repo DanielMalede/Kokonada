@@ -13,6 +13,7 @@ const garminIngest = require('../services/wearable/garminIngest');
 const { resolveGarminUser } = require('../services/wearable/garminUserLookup');
 // W4-D10: the ingest receipt log names the metrics a batch touched, never their values.
 const { summarizeMetricKeys } = require('../utils/biometricAudit');
+const { userLogId } = require('../services/privacy/logId');
 const { PROFILE_SCALAR_METRICS } = require('../services/medicalProfileService');
 const { isPhysiologicalHR, HR_MIN, HR_MAX } = require('../services/wearable/hrRange');
 const suunto      = require('../services/wearable/suunto');
@@ -542,7 +543,7 @@ exports.garminCallback = async (req, res) => {
         catch (e) { console.error('[garmin] backfill kickoff failed:', e.message); }
       });
     } else {
-      console.info(`[garmin] backfill skipped — no current Art.9 consent for user ${user._id}`);
+      console.info(`[garmin] backfill skipped — no current Art.9 consent for user ${userLogId(user._id)}`);
     }
 
     oauthRedirect(res, target, 'biometric=garmin');
@@ -693,7 +694,7 @@ exports.healthBatchIngest = async (req, res, next) => {
   // shows the full path — did the batch reach the server, and did it persist? The device
   // reads the data fine; the gap was an invisible upload boundary.
   const n = Array.isArray(req.body?.samples) ? req.body.samples.length : 'none';
-  console.warn(`[healthBatch] recv platform=${req.body?.platform} samples=${n} user=${req.user?._id}`);
+  console.warn(`[healthBatch] recv platform=${req.body?.platform} samples=${n} user=${userLogId(req.user?._id)}`);
   try {
     const batch = parseHealthBatchRequest(req.body);
     const provider = batch.platform === 'healthkit' ? 'apple_health' : 'health_connect';
@@ -744,7 +745,7 @@ exports.healthBatchIngest = async (req, res, next) => {
       return res.status(err.statusCode).json({ error });
     }
     if (req.body?.schemaVersion === 2) console.warn('[healthBatch] FAILED v2');
-    else console.warn(`[healthBatch] FAILED user=${req.user?._id}: ${err.message}`);
+    else console.warn(`[healthBatch] FAILED user=${userLogId(req.user?._id)}: ${err.message}`);
     next(err);
   }
 };

@@ -395,9 +395,11 @@ describe('RA-4: the waiting run starts without the ending run awaiting it', () =
     let releaseUser;
     User.findById.mockReturnValueOnce(new Promise((r) => { releaseUser = r; }));
     let profileReads = 0;
+    let releaseProfile;
+    const hung = new Promise((r) => { releaseProfile = r; });
     MusicProfile.findOne.mockImplementation(() => {
       profileReads += 1;
-      return profileReads === 1 ? profileQuery(profile()) : { lean: () => new Promise(() => {}) };
+      return profileReads === 1 ? profileQuery(profile()) : { lean: () => hung };
     });
     const socket = makeSocket();
     const state = makeState({ lastEmotionTaps: [TAP_A], lastReqId: 1 });
@@ -415,6 +417,10 @@ describe('RA-4: the waiting run starts without the ending run awaiting it', () =
     for (let i = 0; i < 20 && !firstSettled; i += 1) await flush();
     expect(firstSettled).toBe(true);
     expect(state.generating).toBe(true); // the waiting run holds the lock
+
+    // The waiting run is ended here, so its 30 s wall clock does not fire inside a later suite.
+    releaseProfile(profile());
+    await settled(state);
   });
 });
 

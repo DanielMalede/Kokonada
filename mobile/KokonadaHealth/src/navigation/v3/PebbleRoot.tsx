@@ -97,21 +97,26 @@ export function toastPlace(screen: Screen, sheetOpen: boolean, offline: boolean,
 function ToastView() {
   const tr = useT();
   const a = useActions();
-  const { toast, screen, sheetOpen, online } = useApp(useShallow((s) => ({ toast: s.toast, screen: s.screen, sheetOpen: s.sheet !== null, online: s.online })));
+  const { toast: said, owner, screen, sheetOpen, online } = useApp(useShallow((s) => ({ toast: s.toast, owner: s.session?.id ?? null, screen: s.screen, sheetOpen: s.sheet !== null, online: s.online })));
+  // What was on the screen when the account changed (a sign-out, a remote end, another sign-in) was said to the person before:
+  // neither that toast nor its way out is drawn for whoever is here now. What the change itself says comes after it, and is.
+  const [whose, setWhose] = useState<{ owner: string | null; past: typeof said }>({ owner, past: null });
+  const toast = said === whose.past ? null : said;
   const text = toast ? tr(toast.key, toast.vars) : '';
   const navBottom = useContext(SystemInsetsContext)?.bottom ?? 0;
   const place = toastPlace(screen, sheetOpen, !online, navBottom);
   // The last toast stays for the .24 s it takes to go, in its own words and place; a new one takes its place at once.
-  const [shown, setShown] = useState<{ id: string | number; text: string; place: typeof place } | null>(null);
-  if (toast && (shown?.id !== toast.id || shown.text !== text)) setShown({ id: toast.id, text, place });
+  const [shown, setShown] = useState<{ of: typeof said; id: string | number; text: string; place: typeof place } | null>(null);
+  if (whose.owner !== owner) { setWhose({ owner, past: shown?.of ?? null }); setShown(null); }
+  else if (toast && (shown?.id !== toast.id || shown.text !== text)) setShown({ of: toast, id: toast.id, text, place });
   useEffect(() => {
-    if (!toast) return undefined;
-    const id = setTimeout(() => a.clearToast(toast.id), toastMs(text));
-    return () => clearTimeout(id);
-  }, [toast, text, a]);
+    if (toast) { const id = setTimeout(() => a.clearToast(toast.id), toastMs(text)); return () => clearTimeout(id); }
+    if (said) a.clearToast(said.id); // the person before's: the store lets it go too
+    return undefined;
+  }, [toast, said, text, a]);
   return (
     <>
-      <LayerExitHost enabled={!GATE_SCREENS.includes(screen)} />
+      <LayerExitHost enabled={!GATE_SCREENS.includes(screen)} owner={owner} />
       {shown ? <Toast key={shown.id} text={shown.text} place={toast ? place : shown.place} leaving={!toast} onGone={() => setShown((s) => (s?.id === shown.id ? null : s))} /> : null}
     </>
   );

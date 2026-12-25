@@ -379,14 +379,17 @@ describe('P9 lock surfaces: always neutral', () => {
 
   it('a cancelled prompt keeps it locked; a failing prompt opens the help sheet', async () => {
     const h = await accountMount();
-    h.s().go('applock');
+    h.store.setState({ locked: true, screen: 'applock' }); // the real lock, not only its screen
     const r = await h.mount(<AppLockScreen />);
     h.lock.answer = 'cancel';
     await press(r.root, he('applock.open'));
-    expect(h.s().screen).toBe('applock');
+    await flushAll();
+    expect([h.lock.asked.length, h.s().locked, h.s().screen]).toEqual([1, true, 'applock']);
     expect(h.s().sheet).toBeNull();
     h.lock.answer = 'error';
     await press(r.root, he('applock.open'));
+    await flushAll();
+    expect([h.lock.asked.length, h.s().locked, h.s().screen]).toEqual([2, true, 'applock']);
     expect(h.s().sheet).toEqual({ kind: 'bio', for: 'unlock' });
   });
 });

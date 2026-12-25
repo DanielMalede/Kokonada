@@ -36,8 +36,13 @@ export function FrostLayer({ source, panel, dimmed, corners }: FrostLayerProps) 
     let live = true;
     capture(source)
       .then((image) => {
-        if (!live || !image) return;
-        setFrost(makeFrost(Skia, image, { pixelRatio: PixelRatio.get(), ground: t.ground, scrim: dimmed ? t.scrim : null }));
+        if (!image) return;
+        // The capture is the whole screen at its full size, some ten megabytes: it is let go as soon as it has been read.
+        try {
+          if (live) setFrost(makeFrost(Skia, image, { pixelRatio: PixelRatio.get(), ground: t.ground, scrim: dimmed ? t.scrim : null }));
+        } finally {
+          image.dispose();
+        }
       })
       // A phone that cannot picture the screen keeps the solid fill, which is a finished look of its own.
       .catch(() => { if (live) setFrost(null); });

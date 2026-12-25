@@ -13,7 +13,7 @@
 //   • the socket is connected. A sample that cannot go out is dropped, never buffered: socket.io would hold an emit
 //     made while disconnected and send it on the reconnect, which would replay a stale body (BE-619, BE-671).
 // `sampleAt` is when the sample was measured (the strap's notification, the Health Connect record), never when it was
-// sent. The rate is what the readers use: at most one strap sample a second (the learning tap holds a 1 Hz window, the
+// sent. The rate is what the readers use: about one strap sample a second (the learning tap holds a 1 Hz window, the
 // offer engine's strap freshness is 10 s); a Health Connect record once, while it is fresh for the server (P-05), read
 // every HC_POLL_MS while a set plays and no strap spoke lately. Garmin Connect's records never come here: the Health
 // Connect reader drops them (R-09). No heart rate is logged, thrown or reported from here.
@@ -28,15 +28,16 @@ import type { BiometricPushPayload } from '../net/wire';
 import type { PlayerPort } from './ports/player';
 import type { StrapSample } from '../health/hrSampleTap';
 import type { HealthReadKind } from '../health/healthReadGate';
-import { STRAP_WARMUP_S } from '../health/liveHrLimits';
+import { strapWarming } from '../health/liveHrLimits';
 
 export type HcSample = { bpm: number; at: number };
 export type PlayingState = 'playing' | 'paused' | 'off';
 
 /** Health Connect is read this often while a set plays (its records come every few minutes at best). */
 export const HC_POLL_MS = 30_000;
-/** At most one strap sample a second. */
-export const STRAP_MIN_GAP_MS = 1_000;
+/** The least time between two strap samples sent. A strap speaks about once a second, a little early or late: a limit
+ *  of a full second would drop a reading that comes after 990 ms (MB-633). */
+export const STRAP_MIN_GAP_MS = 800;
 /** P-05 (HC_FRESH_S on the server): a Health Connect record older than this is not the body now. */
 export const HC_FRESH_MS = 120_000;
 /** P-04 (STRAP_FRESH_S on the server): while the strap spoke this recently, it is the live source. */
@@ -88,6 +89,9 @@ export function createHrSend(d: HrSendDeps): HrSend {
   let stopped = false;
   /** Samples measured before this are not sent: the end of the last pause (0 before any). */
   let cutoff = 0;
+  /** The same for the strap. It moves back with a phone clock that was set back (MB-632): a strap reading is heard as
+   *  it is measured. Health Connect's keeps `cutoff`: a record of the pause can be read long after it. */
+  let strapCutoff = 0;
   let was: PlayingState = d.playing.current();
   let lastStrapSentAt = -Infinity;
   let lastHcAt = -Infinity;
@@ -110,26 +114,30 @@ export function createHrSend(d: HrSendDeps): HrSend {
       d.socket.emit('biometric_push', { source, raw: { bpm, sampleAt: new Date(at).toISOString(), settled } });
     } catch { /* a refused emit is a dropped sample; nothing of it is reported */ }
   };
-  const measuredNow = (at: number) => Number.isFinite(at) && at >= cutoff && at <= now() + AHEAD_MS;
+  const measuredNow = (at: number, from = cutoff) => Number.isFinite(at) && at >= from && at <= now() + AHEAD_MS;
+  /** Less than `ms` since `at`. A time that lies ahead is from before the clock was set back: it holds nothing back. */
+  const within = (at: number, ms: number) => { const gap = now() - at; return gap >= 0 && gap < ms; };
 
   const onStrap = (s: StrapSample) => {
     // The signal check follows every reading of the link, sent or not.
     if (s.linkedAt !== link) { link = s.linkedAt; prevAt = null; }
     const steady = prevAt === null || (s.at >= prevAt && s.at - prevAt <= STRAP_SIGNAL_GAP_MS);
     prevAt = s.at;
-    if (!open() || !measuredNow(s.at)) return;
     const t = now();
-    if (t - lastStrapSentAt < STRAP_MIN_GAP_MS) return;
+    if (t < strapCutoff) strapCutoff = t - AHEAD_MS;
+    if (!open() || !measuredNow(s.at, strapCutoff)) return;
+    if (within(lastStrapSentAt, STRAP_MIN_GAP_MS)) return;
     lastStrapSentAt = t;
-    emit('ble_strap', s.bpm, s.at, steady && s.at - s.linkedAt >= STRAP_WARMUP_S * 1000);
+    emit('ble_strap', s.bpm, s.at, steady && !strapWarming(s));
   };
 
   const readHc = async () => {
     if (!openHc() || !safe(() => d.readAllowed('healthConnect'))) return;
-    if (now() - lastStrapSentAt < STRAP_FRESH_MS) return; // the strap is the live source
+    if (within(lastStrapSentAt, STRAP_FRESH_MS)) return; // the strap is the live source
     let r: HcSample | null = null;
     try { r = await d.latestHc(); } catch { r = null; }
     if (!r || !openHc() || !safe(() => d.readAllowed('healthConnect'))) return;
+    if (lastHcAt > now() + AHEAD_MS) lastHcAt = -Infinity; // sent before the clock was set back
     if (!(r.at > lastHcAt) || !measuredNow(r.at) || now() - r.at > HC_FRESH_MS) return;
     lastHcAt = r.at;
     // `settled` is the strap's warm-up and signal check (P-03); a Health Connect record has neither, and the server
@@ -148,7 +156,7 @@ export function createHrSend(d: HrSendDeps): HrSend {
   };
   const onPlaying = () => {
     const next = d.playing.current();
-    if (was === 'paused' && next !== 'paused') cutoff = now(); // nothing measured during the pause goes
+    if (was === 'paused' && next !== 'paused') cutoff = strapCutoff = now(); // nothing measured during the pause goes
     was = next;
     arm();
   };

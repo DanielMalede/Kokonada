@@ -47,6 +47,8 @@ export class FakeServer {
   /** `stale`: the latest grant is of an older wording, so it is not a current one (consentState.js statusOf). */
   consent: { grantId: string | null; stale?: boolean } = { grantId: null };
   online = true;
+  /** The set was planned without the grant that stands now: the flag is on and set_playing still answers no token (setEngine.js mintOfferToken). */
+  noOfferToken = false;
   /** H-25 answers erasure:'pending' (a step failed; the sweep owes it). */
   erasurePending = false;
   /** The server no longer knows the grant a withdrawal names: 404 GRANT_NOT_FOUND (consentController.js withdraw). */
@@ -84,6 +86,7 @@ export class FakeServer {
   holdAck = new Map<string, Promise<void>>();
   opts: FakeOptions;
   log: Array<{ event: string; payload: any }> = [];
+  private noteIds = new Map<string, string>();
   private startAcks = new Map<number, ClientAcksV3['set_start']>();
   private listeners = new Map<string, Set<Listener>>();
   private seq = 0;
@@ -204,7 +207,7 @@ export class FakeServer {
       momentId, kind: 'set', createdAt: p.startedAt, endedAt: null, taps: s.taps, contextKey: null,
       plan: s.plan, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0,
     });
-    return { ok: true, momentId, planVersion: this.nextPlan.planVersion, consumed, offerToken: this.opts.hrOffers ? 'tok' : null, offerTokenExp: null };
+    return { ok: true, momentId, planVersion: this.nextPlan.planVersion, consumed, offerToken: this.opts.hrOffers && !this.noOfferToken ? 'tok' : null, offerTokenExp: null };
   }
 
   private setBoundary(p: ClientToServerV3['set_boundary']): ClientAcksV3['set_boundary'] {
@@ -324,10 +327,16 @@ export class FakeServer {
     if (method === 'GET' && path === '/api/pulse/state') return this.failPulse ? fail(500, 'INTERNAL') : ok(this.pulse);
     if (method === 'GET' && path === '/api/features') return ok({ hrOffers: !!this.opts.hrOffers });
     if (method === 'GET' && path.startsWith('/api/moments?')) {
-      const items: MomentSummary[] = this.moments.map(({ trail: _t, tracks: _k, tracksExpired: _e, learnRows: _l, plan, ...m }) => ({
+      // H-05 (momentRepo.list): newest first, before `before`, at most `limit`; `next` is the last one's time when the page is full.
+      const q = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+      const before = q.get('before');
+      const limit = Number(q.get('limit') ?? 20);
+      const page = this.moments.filter((m) => !before || Date.parse(m.createdAt) < Date.parse(before))
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, limit);
+      const items: MomentSummary[] = page.map(({ trail: _t, tracks: _k, tracksExpired: _e, learnRows: _l, plan, ...m }) => ({
         ...m, plan: plan ? { setLenMin: plan.setLenMin, dir: plan.dir, styles: plan.styles } : null,
       }));
-      return ok({ items, next: null });
+      return ok({ items, next: page.length === limit ? page[page.length - 1].createdAt : null });
     }
     const mt = path.match(/^\/api\/moments\/([^/?]+)\/tracks\?offset=(\d+)&limit=(\d+)$/);
     if (method === 'GET' && mt) {
@@ -364,8 +373,12 @@ export class FakeServer {
       }
     }
     if (method === 'POST' && path === '/api/moments') {
+      // momentRepo.createNote: a repeat of a client id answers with the moment it made.
+      const made = this.noteIds.get(body.clientId);
+      if (made && this.moments.some((m) => m.momentId === made)) return ok({ momentId: made });
       const momentId = this.id('m');
-      this.moments.unshift({ momentId, kind: 'note', createdAt: body.clientAt, endedAt: null, taps: body.taps, contextKey: body.contextKey, plan: null, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0 });
+      if (body.clientId) this.noteIds.set(body.clientId, momentId);
+      this.moments.unshift({ momentId, kind: 'note', createdAt: body.clientAt, endedAt: null, taps: body.taps, contextKey: body.contextKey, tz: body.tz ?? null, plan: null, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0 });
       return ok({ momentId }, 201);
     }
     if (method === 'GET' && path === '/api/learned') return ok(this.learned);

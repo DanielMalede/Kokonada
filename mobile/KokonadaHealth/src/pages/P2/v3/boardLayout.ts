@@ -17,6 +17,8 @@ export type BoardInput = {
   pebble: { cx: number; cy: number; r: number };
   /** A set is on: the mini player stands between the button and the tab bar. */
   mini: boolean;
+  /** The mini player's height where the text made it taller than its 58. */
+  miniHeight?: number;
   /** The context row's measured height (48 at 100% text). */
   ctxHeight: number;
   /** The primary button's measured height (50 at 100% text). */
@@ -62,13 +64,16 @@ const ACTION_PAD = 10;
 /** body.nav3 :192: an element placed from the bottom rises 48 (.ab[style*=bottom]); the tab bar and the mini player rise 40 (navLift). */
 const NAV3_AB_LIFT = 48;
 
+/** How much taller than its 58 the text made the mini player: what stands on it rises by as much. */
+export const miniExtra = (height: number): number => Math.max(0, height - L.miniPlayer.heightDp);
+
 /** The mini player's bottom: 94 over the frame's bottom, raised with the tab bar on a three-button phone (:192). */
 export function miniBottomOf(navBottom: number): number {
   return L.miniPlayer.bottomDp + navLift(navBottom);
 }
 
 export function boardLayout(input: BoardInput): BoardLayout {
-  const { width, height, insetTop, pebble, mini, ctxHeight, ctaHeight, headBottom, navBottom = 0 } = input;
+  const { width, height, insetTop, pebble, mini, ctxHeight, ctaHeight, headBottom, navBottom = 0, miniHeight = L.miniPlayer.heightDp } = input;
   const nav3 = navLift(navBottom) > 0;
   const ro = pebble.r * RING;
   const rim: Record<RimKey, Point> = {
@@ -77,7 +82,7 @@ export function boardLayout(input: BoardInput): BoardLayout {
     right: { x: pebble.cx + ro + RIM_SIDE, y: pebble.cy },
     left: { x: pebble.cx - ro - RIM_SIDE, y: pebble.cy },
   };
-  const ctaBottom = L.tabBar.bottomDp + L.tabBar.heightDp + CTA_OVER_TAB + (mini ? MINI_LIFT : 0) + (nav3 ? NAV3_AB_LIFT : 0);
+  const ctaBottom = L.tabBar.bottomDp + L.tabBar.heightDp + CTA_OVER_TAB + (mini ? MINI_LIFT + miniExtra(miniHeight) : 0) + (nav3 ? NAV3_AB_LIFT : 0);
   const ctaTop = height - ctaBottom - ctaHeight;
   let ctxTop = pebble.cy + ro + CTX_UNDER_RING;
   const limit = ctaTop - ROW_GAP;

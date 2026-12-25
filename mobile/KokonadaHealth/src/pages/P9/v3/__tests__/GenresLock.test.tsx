@@ -6,7 +6,7 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { rgbaString } from '../../../../design/pg/color/colour';
 import { PEBBLE } from '../../../../design/pg/tokens/pebble.generated';
-import { act, byTestId, press, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, byTestId, flat, press, pressables, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { accountMount, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { FakeLocal } from '../../../../state/v3/__tests__/__fixtures__/accountHarness';
@@ -92,13 +92,26 @@ describe('the styles sheet', () => {
     const h = await harness();
     const r = await open(h, 'music');
     await tap(r, 'music-styles');
-    expect(byTestId(r.root, 'genre-like.pop')[0].props.style).toBeDefined();
+    const allChips48 = () => {
+      const chips = pressables(r.root).filter((n) => /^genre-(like|no)\./.test(String(n.props.testID)));
+      expect(chips).toHaveLength(30); // both lists, every style
+      for (const c of chips) {
+        const id = c.props.testID;
+        expect([id, Number(flat(c).minHeight) >= 48, Number(flat(c).minWidth) >= 48]).toEqual([id, true, true]);
+        // and the chip that is drawn is 48 high too (.chip), not a small shape in a large press
+        const shape = c.findAll((n) => typeof n.type === 'string' && StyleSheet.flatten(n.props.style)?.paddingHorizontal !== undefined)[0];
+        expect([id, StyleSheet.flatten(shape.props.style).minHeight]).toEqual([id, 48]);
+      }
+    };
+    allChips48();
     await act(() => h.s().setLang('en'));
     await flush();
+    allChips48();
     expect(texts(r.root)).toContain(en('genres.more'));
     expect(texts(r.root)).toContain(en('genres.disclosure'));
     await press(r.root, en('genres.done'));
-    expect(texts(r.root)).not.toContain(en('genres.intro'));
+    // The sheet itself is gone; the picture of it that falls (LayerExitHost) may still hold its words for a moment.
+    expect([h.s().sheet, r.root.findAll((n) => n.props.testID === 'genres-sheet').length]).toEqual([null, 0]);
   });
 
   it('offline: the chips are unavailable and nothing is written', async () => {

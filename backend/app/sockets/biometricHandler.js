@@ -47,6 +47,8 @@ const { undoRunWrites } = require('../services/privacy/sessionHealthErasure');
 const { Types: { ObjectId } } = require('mongoose');
 const setBus = require('../services/set/setBus');
 const setEngine = require('../services/set/setEngine');
+const setParams = require('../services/set/params');
+const { socketGate } = require('../services/set/rateLimit');
 const features = require('../config/features');
 const { publicPlan } = require('../services/set/planSnapshot');
 const { isVocab } = require('../contracts/wire');
@@ -131,6 +133,7 @@ const DISCOVERY_STALL_PAUSE_MS = 5 * 60_000;
 // One Spotify call's own timeout (services/spotify.js): a request pending this long when the budget ends
 // is Spotify not answering, and shorter than that is not.
 const SPOTIFY_CALL_TIMEOUT_MS = 8_000;
+const SPOTIFY_TIMEOUT_SLACK_MS = 100; // a timer may fire a hair early; a request that ended this close to the call timeout ended by it
 function log(...args) { if (DEBUG) console.log(...args); }
 
 // W4-D03 — the projection a trace line may carry in place of a heart rate. §0.2.2 and ADR-0005
@@ -448,7 +451,15 @@ async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, excl
     : undefined;
   // RA-206: the stall clock is stamped per request (the adapter calls the probe around each one), not once for the pass.
   const stamp = (at) => { if (run) run.spotifyStartedAt = at; };
-  const probe = run ? { start: () => stamp(Date.now()), end: () => stamp(null) } : null;
+  // RA-301: each request ends by its OWN timeout and the adapter moves on, so at the budget the pending one is young even
+  // when Spotify answers nothing. A request that lasted the whole call timeout marks the run; a faster end clears the mark.
+  const probe = run ? {
+    start: () => stamp(Date.now()),
+    end: () => {
+      run.spotifyTimedOut = run.spotifyStartedAt !== null && Date.now() - run.spotifyStartedAt >= SPOTIFY_CALL_TIMEOUT_MS - SPOTIFY_TIMEOUT_SLACK_MS;
+      stamp(null);
+    },
+  } : null;
   try {
     const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}) });
     if (signal?.aborted) return []; // the pass was cut: what it gathered is not tagged, and nothing more is asked
@@ -1162,7 +1173,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // RA-22 / RA-25 / RA-26 / RA-102: this run's discovery state: when its Spotify request started (null when
     // none is out), whether the run has missed its budget (after which it sends nothing more), and the abort
     // that stops a pass already in flight between its calls.
-    const discoveryRun = { budgetMissed: false, spotifyStartedAt: null, abort: new AbortController() };
+    const discoveryRun = { budgetMissed: false, spotifyStartedAt: null, spotifyTimedOut: false, abort: new AbortController() };
     // The ONE policy for a cut discovery pass, the first fetch's and the refresh's (SEC-DR-5): the run sends
     // nothing more, and Spotify is blamed only when a request of its own is STILL pending and has been for at
     // least one call's timeout; an LLM or a late start that left Spotify less proves nothing about it (RA-25).
@@ -1170,7 +1181,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       const pendingMs = discoveryRun.spotifyStartedAt === null ? 0 : Date.now() - discoveryRun.spotifyStartedAt;
       discoveryRun.budgetMissed = true;
       discoveryRun.abort.abort();
-      if (pendingMs >= SPOTIFY_CALL_TIMEOUT_MS) {
+      if (pendingMs >= SPOTIFY_CALL_TIMEOUT_MS || discoveryRun.spotifyTimedOut) {
         spotify.markDiscoveryUnavailable(DISCOVERY_STALL_PAUSE_MS);
         console.warn(`[generate] ${what} — Spotify request pending ${Math.round(pendingMs / 1000)}s; discovery paused ${DISCOVERY_STALL_PAUSE_MS / 60_000} min reqId=${reqId}`);
       } else {
@@ -1413,6 +1424,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           live: { activity: effectiveActivity },
           targets: selectionTargets,
           crossPlatform: false, // no Spotify sink to translate onto
+          variety,              // RA-215: a set's "כמה גיוון" shapes the library-only pick too (null with no set)
         });
         const built = toServedTracks(familiarPlaylist?.merged, provider, {
           trigger, params: {}, hrDriven, shapedByReadings: shapedByReadings(), activitySource,
@@ -2115,10 +2127,16 @@ function registerBiometricHandler(socket) {
   // authenticated, a reading must not be processed without a CURRENT consent grant on the socket's
   // user — the SAME definition every ingest route enforces (healthConsentGate). A missing/stale
   // grant, or a consent-store error, DROPS the reading (fail closed) without ever crashing the socket.
+  // SEC-BP-6 (BE-781): the reading is not read at all when this socket or this user is over the bucket: the consent read
+  // below is a Mongo primary read per packet. A refused reading is dropped without a word and without touching any state
+  // (a withdrawal cleans the socket's held state itself, withholdSocketBiometrics, and a denied reading below still does).
+  // The user key carries a prefix: the set doors' per-user bucket is a different budget.
+  const pushGate = socketGate({ socketRate: setParams.BIOMETRIC_PUSH_SOCKET_RATE, userRate: setParams.BIOMETRIC_PUSH_USER_RATE });
   socket.on('biometric_push', async (payload) => {
-    const { source, raw } = _payloadOf(payload);
     const uid = socket?.data?.user?._id;
     if (!uid) return;
+    if (!pushGate.take(`bio:${uid}`)) return;
+    const { source, raw } = _payloadOf(payload);
     if (!(await admitHealthProcessing(uid))) {
       // H3a (Q-A): nothing sensed stays in memory without a current grant. Only state that ALREADY
       // exists is withheld — a denied push must never create state for this socket.
@@ -2167,7 +2185,7 @@ function registerBiometricHandler(socket) {
     if (reqId !== undefined) state.lastReqId = reqId;
     // Always-on: confirms the app's Generate request actually reached the server (vs an
     // automatic biometric trigger) so request delivery is visible in prod.
-    console.warn(`[gen] recv request_playlist reqId=${reqId} sid=${socketId} user=${socket?.data?.user?._id ?? ''}`);
+    console.warn(`[gen] recv request_playlist reqId=${reqId} sid=${socketId} user=${userLogId(socket?.data?.user?._id)}`);
     // The generation answers and reports its own faults (its catch); this second layer keeps a
     // fault in that report from becoming the unhandled rejection it exists to prevent.
     generateAndEmitPlaylist(socket, 'emotion', state)

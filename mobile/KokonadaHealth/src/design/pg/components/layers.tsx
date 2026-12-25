@@ -206,42 +206,57 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
 // ---- the way out of a layer that is already gone ----
 // The v3 store closes a sheet or a dialog by forgetting it, so it leaves the tree in one commit, whichever button closed it. What it
 // showed last is handed to the host, which lets it fall for motion.sheet.fallMs: untouchable, unread, and only if nothing
-// else has opened in its place.
+// else has opened in its place. A picture holds a person's words, so it is never kept for later: the host forgets it the moment it
+// may not be drawn (another layer opens, the host goes off, another account or none is signed in).
 
-type Leaving = { id: number; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall'> };
-export type ExitRegistry = { open: number; host: ((l: Omit<Leaving, 'id'>) => void) | null };
+type Leaving = { id: number; /** Who was signed in when the layer opened. */ owner: string | null; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall'> };
+type Picture = Omit<Leaving, 'id' | 'owner'>;
+export type ExitRegistry = { open: number; /** Whose app it is now (LayerExitHost). */ owner: string | null; /** A picture to let fall, or null: forget the one there is. */ host: ((l: Omit<Leaving, 'id'> | null) => void) | null };
 const ExitContext = createContext<ExitRegistry | null>(null);
 export function LayerExitProvider({ children }: { children?: React.ReactNode }) {
-  const registry = useRef<ExitRegistry>({ open: 0, host: null }).current;
+  const registry = useRef<ExitRegistry>({ open: 0, owner: null, host: null }).current;
   return <ExitContext.Provider value={registry}>{children}</ExitContext.Provider>;
 }
 
 /** Counts the open layers, and on the way out of a sheet leaves its last picture with the host. */
-export function useLeaving(picture?: () => Omit<Leaving, 'id'>): void {
+export function useLeaving(picture?: () => Picture): void {
   const registry = useContext(ExitContext);
   const last = useRef(picture);
   last.current = picture;
   useLayoutEffect(() => {
     if (!registry) return undefined;
     registry.open += 1;
-    return () => { registry.open -= 1; if (last.current) registry.host?.(last.current()); };
+    registry.host?.(null);
+    const { owner } = registry;
+    return () => { registry.open -= 1; registry.host?.(last.current ? { ...last.current(), owner } : null); };
   }, [registry]);
 }
 
-/** Mounted once, over the screens' layers. `enabled` false drops what would fall (a lock or an ended session shows at once). */
-export function LayerExitHost({ enabled = true }: { enabled?: boolean }) {
+/**
+ * Mounted once, over the screens' layers. `enabled` false drops what would fall (a lock or an ended session shows at once), and so
+ * does a change of `owner`, the account that is signed in: a layer opened under one account never falls under another.
+ */
+export function LayerExitHost({ enabled = true, owner = null }: { enabled?: boolean; owner?: string | null }) {
   const registry = useContext(ExitContext);
   const { motion } = usePG();
   const [leaving, setLeaving] = useState<Leaving | null>(null);
-  const plan = useRef({ enabled, fallMs: motion.sheet.fallMs });
-  plan.current = { enabled, fallMs: motion.sheet.fallMs };
+  const plan = useRef({ enabled, owner, fallMs: motion.sheet.fallMs });
+  plan.current = { enabled, owner, fallMs: motion.sheet.fallMs };
+  if (registry) registry.owner = owner; // read by a layer as it opens, after this render
   const n = useRef(0);
   useLayoutEffect(() => {
     if (!registry) return undefined;
-    registry.host = (l) => { if (plan.current.enabled && plan.current.fallMs > 0) { n.current += 1; setLeaving({ ...l, id: n.current }); } };
+    registry.host = (l) => {
+      const now = plan.current;
+      if (!l || !now.enabled || now.fallMs <= 0 || l.owner !== now.owner) { setLeaving(null); return; }
+      n.current += 1;
+      setLeaving({ ...l, id: n.current });
+    };
     return () => { registry.host = null; };
   }, [registry]);
-  if (!leaving || !enabled || (registry?.open ?? 0) > 0) return null;
+  if (!leaving) return null;
+  // Forgotten, not only hidden: a hidden picture would fall later, over whatever screen and whoever is there then.
+  if (!enabled || leaving.owner !== owner || (registry?.open ?? 0) > 0) { setLeaving(null); return null; }
   const Out = leaving.dialog ? GoingDialog : FallingSheet;
   return <Out key={leaving.id} leaving={leaving} onGone={() => setLeaving((l) => (l?.id === leaving.id ? null : l))} />;
 }

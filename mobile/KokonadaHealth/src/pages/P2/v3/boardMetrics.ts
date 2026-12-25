@@ -11,6 +11,8 @@ export const PILL_DOT_GAP = 6;
 /** The mini player's row (.mini :124): 14 before the words, 5 after the button. */
 export const MINI_PAD_START = 14;
 export const MINI_PAD_END = 5;
+/** The title and the line under it (MINI :440): line-height 1.25. */
+export const MINI_LINE = 1.25;
 /** Genesis's progress dots (:534 .dots i): 9 apart. */
 export const GEN_DOT_GAP = 9;
 /** "הסט מוכן." stands at y 580 of the 844 frame (L981). */

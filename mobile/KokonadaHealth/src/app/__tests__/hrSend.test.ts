@@ -192,6 +192,7 @@ describe('MB-625: the v3 heart-rate sender (S-14)', () => {
     c.world.gate.hc = false;
     c.world.hc = [hcRecord(STRAP_APP, Date.now() - 10_000, 70)];
     c.beat(74);
+    c.speak(74); // past the lane's feed: the sender's own gate
     await c.pass(HC_POLL_MS);
     expect(c.sent()).toEqual([]);
     expect(mockReadRecords).not.toHaveBeenCalled();

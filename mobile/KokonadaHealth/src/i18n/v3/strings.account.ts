@@ -521,6 +521,7 @@ export const ACCOUNT_STRINGS = {
   'vault.c.pendingTries': { he: 'ביטול ההסכמה עוד לא הגיע לשרת. ניסינו {n} פעמים מאז {since}. הקריאות במכשיר עצורות, וננסה שוב לבד.', en: 'The withdrawal has not reached the server yet. We have tried {n} times since {since}. Reading on the device is stopped, and we will keep trying on our own.', enStatus: D },
   'vault.c.pendingLogin': { he: 'כדי לשלוח את ביטול ההסכמה צריך להיכנס שוב לחשבון. הקריאות במכשיר עצורות.', en: 'To send the withdrawal, you need to sign in to the account again. Reading on the device is stopped.', enStatus: D },
   'vault.c.finished': { he: 'ביטול ההסכמה הושלם בשרת ב־{at}. קריאות הגוף נמחקו.', en: 'The withdrawal was completed on the server on {at}. Body readings were deleted.', enStatus: D },
+  'exp.saveLeft': { he: 'הקובץ לא נשמר, ובתיקייה שבחרת נשאר קובץ ריק או חלקי שלא הצלחנו למחוק. כדאי למחוק אותו משם.', en: 'The file was not saved, and an empty or partial file that we could not delete stayed in the folder you chose. It is best to delete it there.', enStatus: D },
   'exp.noSave': { he: 'אי אפשר לשמור או לשתף כאן עדיין.', en: 'Saving or sharing is not available here yet.', enStatus: D },
   'expauth.title': { he: 'אישור הייצוא', en: 'Confirm the export' },
   'expauth.deleteTitle': { he: 'אישור המחיקה', en: 'Confirm the deletion', enStatus: D },

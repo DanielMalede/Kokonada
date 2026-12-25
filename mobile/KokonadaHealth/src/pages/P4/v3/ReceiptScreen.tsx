@@ -264,10 +264,10 @@ function Goes() {
 export function ReceiptScreen() {
   const tr = useT();
   const a = useActions();
-  const { receipt, detail, online, liveMoment, phase } = useApp(useShallow((s) => ({ receipt: s.receipt, detail: s.momentDetail, online: s.online, liveMoment: s.set.momentId, phase: s.set.phase })));
+  const { bleWarm, receipt, detail, online, liveMoment, phase } = useApp(useShallow((s) => ({ bleWarm: s.bleWarm, receipt: s.receipt, detail: s.momentDetail, online: s.online, liveMoment: s.set.momentId, phase: s.set.phase })));
   const ready = receipt.state === 'ready' && detail;
   const head: StrKey | null = detail
-    ? ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
+    ? bleWarm && phase === 'playing' && liveMoment === detail.momentId ? 'rcpt.head.bleWarm' : ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
     : null;
   return (
     <ScreenFrame testID="receipt">

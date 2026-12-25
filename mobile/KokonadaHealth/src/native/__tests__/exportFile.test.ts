@@ -39,7 +39,7 @@ describe('ExportFile', () => {
     await expect(ExportFile.save('h1', '[1]', '<li>')).resolves.toBe('gone');
   });
 
-  it.each(['cancelled', 'no_space', 'failed'])('hands over %s from the picker', async (a) => {
+  it.each(['cancelled', 'no_space', 'failed', 'left_behind'])('hands over %s from the picker', async (a) => {
     const { mod, s } = fakeExport();
     install(mod);
     s.answer = a;

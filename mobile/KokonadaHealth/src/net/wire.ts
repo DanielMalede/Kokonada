@@ -17,13 +17,14 @@ export type Fit = 'yes' | 'partial' | 'no';
 export type Reason = 'too_soft' | 'too_lively' | 'not_style';
 export type BodyState = 'quiet' | 'active' | 'slowed' | 'brisk' | 'steady';
 export type HrSource = 'ble_strap' | 'health_connect';
+export type BaselineCompare = 'near' | 'slightly_above' | 'above' | 'below';
 export type Playback = 'playing' | 'paused' | 'ext_paused';
 export type BoundaryCause = 'natural' | 'skip' | 'previous';
 export type SetEndReasonPhone = 'completed' | 'user_stopped' | 'pause_timeout';
 export type SetEndReasonServer = 'other_phone' | 'session_revoked' | 'account_deleted';
 export type SetEndReason = SetEndReasonPhone | SetEndReasonServer;
 export type MomentRowKindUser = 'steer';
-export type MomentRowKindHr = 'offer_accepted' | 'offer_declined' | 'offer_unanswered' | 'start_offer_accepted' | 'start_offer_declined' | 'source_lost' | 'body_state';
+export type MomentRowKindHr = 'offer_accepted' | 'offer_declined' | 'offer_unanswered' | 'start_offer_accepted' | 'start_offer_declined' | 'source_lost' | 'strap_settled' | 'body_state';
 export type MomentRowKind = MomentRowKindUser | MomentRowKindHr;
 export type OutboxKind = 'consent_withdraw' | 'moment_delete' | 'account_delete';
 export type TokenTyp = 'access' | 'connect' | 'oauth_state' | 'reset' | 'stepup' | 'offer' | 'erase';
@@ -62,7 +63,8 @@ type Dup = { duplicate?: boolean };
 export type SocketAuth = { token: string; wire: WireVersion };
 
 // S-01 set_start (client → server, acked)
-type SetStartBase = { v: WireVersion; reqId: number; contextKey: ContextKey | null; lang: Lang };
+/** `tz`: the IANA zone the phone is in (D-01); absent when it cannot tell. */
+type SetStartBase = { v: WireVersion; reqId: number; contextKey: ContextKey | null; lang: Lang; tz?: string };
 export type SetStartPayload =
   | (SetStartBase & { from: { kind: 'next'; planVersion: number }; taps: Tap[] })
   | (SetStartBase & { from: { kind: 'repeat'; momentId: string }; taps?: Tap[] });
@@ -205,7 +207,7 @@ export type SetState = {
 };
 
 // H-04 POST /api/moments — no journal words, ever.
-export type PostMomentBody = { clientId: string; clientAt: IsoTime; taps: Tap[]; contextKey: ContextKey | null };
+export type PostMomentBody = { clientId: string; clientAt: IsoTime; taps: Tap[]; contextKey: ContextKey | null; tz?: string };
 export type PostMomentResponse = { momentId: string };
 export type PostMomentError = 'CONSENT_WITHDRAW_PENDING';
 
@@ -221,6 +223,12 @@ export type MomentSummary = {
   contextKey: ContextKey | null;
   plan: { setLenMin: SetLenMin; dir: PlanDir; styles: StyleKey[] } | null;
   answers: MomentAnswers;
+  /** The IANA zone the moment was made in; null when unknown. Absent (like the two below) from an older server. */
+  tz?: string | null;
+  /** The device its heart rate came from; null with none, after 30 days, or without a current health grant. */
+  hrSource?: HrSource | null;
+  /** `hrSource !== null`: the archive's "taps and heart rate". */
+  hrUsed?: boolean;
 };
 export type MomentsPage = { items: MomentSummary[]; next: IsoTime | null };
 /** A D-03 row as the trail shows it. `src:'hr'` rows appear only while they exist. */
@@ -294,4 +302,6 @@ export type WithdrawConsentResponse = { status: 'withdrawn'; grantId: string; ne
 export type PulseStateV3 = {
   body: { bodyState: BodyState | null; estimate: true; source: HrSource | null; sampleAt: IsoTime | null };
   restingHr: { bpm: number; source: 'garmin_connect' | 'health_connect'; at: IsoTime | null } | null;
+  /** The person's own resting baseline; null until there are readings on 5 days. `compare` is null with no fresh sample. */
+  baseline?: { bpm: number; days: number; compare: BaselineCompare | null } | null;
 };

@@ -37,6 +37,7 @@ export function ExpSheet() {
     const r = await (how === 'save' ? a.saveExport() : a.shareExport());
     if (r === 'unsupported') setNote('exp.noSave');
     else if (r === 'gone') setNote('exp.gone'); // the store went back to the start of the sheet
+    else if (r === 'left_behind') setNote('exp.saveLeft');
     else if (r === 'failed') setNote(how === 'save' ? 'exp.saveFailed' : 'share.shareFailed');
     else if (r === 'ok') setNote(null); // the store closes the sheet and says where it was saved; 'no_space' is its toast
   };

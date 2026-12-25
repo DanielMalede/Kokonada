@@ -27,6 +27,7 @@ afterAll(async () => {
 const MedicalProfile = require('../app/models/MedicalProfile');
 const VitalSample = require('../app/models/VitalSample');
 const MorningState = require('../app/models/MorningState');
+const { userLogId } = require('../app/services/privacy/logId');
 const User = require('../app/models/User');
 const { process: runDailyAnalysis } = require('../app/workers/dailyAnalysis.worker');
 const baselinesService = require('../app/services/biosonic/baselines');
@@ -179,7 +180,7 @@ describe('S1: a profile whose account is gone is skipped (BE-094)', () => {
     expect(await MorningState.countDocuments({})).toBe(0); // R-16: for nobody, the real user included
     expect(cached).toEqual([String(real)]);
     // Not vacuous: the real user's lines are there (its baseline read and the analysis' own).
-    expect(lines.filter((l) => l.startsWith(`[biometric-access] user=${real} purpose=daily-analysis `))).toHaveLength(1);
+    expect(lines.filter((l) => l.startsWith(`[biometric-access] user=${userLogId(real)} purpose=daily-analysis `))).toHaveLength(1);
     expect(lines.join('\n')).not.toContain(String(gone));
     expect(await MedicalProfile.countDocuments({ userId: gone })).toBe(1); // left for the sweep, never deleted here
   });

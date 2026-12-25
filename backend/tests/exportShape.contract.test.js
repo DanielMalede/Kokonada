@@ -39,8 +39,8 @@ const GIVEN = {
   medicalprofiles: { 'stateVector.status': 'resting', 'stateVector.stateId': 'rest' },
   playlistsessions: { contextPrompt: 'after work', moodKey: 'calm' },
   unclassifiedtracks: { track: { id: 't1', name: 'Song', artist: 'Artist' } },
-  moments: { taps: [{ x: 0.25, y: -0.5 }, { x: 0.5, y: 0.1 }], 'answers.howNow': { x: 0.4, y: -0.2 } },
-  momentrows: { src: 'hr', kind: 'body_state', bodyState: 'brisk', d: 1 },
+  moments: { taps: [{ x: 0.25, y: -0.5 }, { x: 0.5, y: 0.1 }], 'answers.howNow': { x: 0.4, y: -0.2 }, tz: 'Asia/Jerusalem' },
+  momentrows: { src: 'hr', kind: 'body_state', bodyState: 'brisk', d: 1, source: 'ble_strap' },
   learningrows: { facetKey: keyedPseudonym('kokonada:learning-facet:v1', `${ME}:tap.neg_low.energy`), value: 0.5 },
   authcodes: { emailHash: emailHash('me@example.test') },
 };

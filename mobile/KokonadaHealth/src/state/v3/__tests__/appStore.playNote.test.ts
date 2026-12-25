@@ -68,7 +68,7 @@ it('a song on its way: loading; one that could not start: stopped here, and "con
   await h.s().next();
   expect(h.note()).toEqual(['fail', null]);
   await h.s().resume();
-  expect([h.note(), h.reports()]).toEqual([['fail', null], []]);
+  expect([h.note(), h.reports()]).toEqual([['fail', null], ['ext_paused']]); // MB-624: the silence is told once, not as the set playing on
   h.player.songFails = false;
   await h.s().resume();
   expect([h.note(), h.player.playing]).toEqual([[null, null], true]);

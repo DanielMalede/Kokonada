@@ -2,7 +2,7 @@ const axios = require('axios');
 const { URLSearchParams } = require('url');
 const { withRetry, parseRetryAfterMs } = require('../utils/retry');
 const { toDiscoveryQuery } = require('./discovery/discoveryQuery');
-const { planFor, genreQuotas, shapePool } = require('./discovery/varietyPlan');
+const { planFor, genreQuotas, shapePool, distinctCount } = require('./discovery/varietyPlan');
 const { pickArtUrl } = require('../utils/trackArt');
 const User = require('../models/User');
 
@@ -1008,7 +1008,8 @@ async function fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip
     }
   }
   const pool = shapePool(lists, plan, limit);
-  if (pool.length >= limit || _aborted(signal)) return pool;
+  // Full is judged before the artist cap: a pool the cap trimmed is still a full playlist (RA-303).
+  if (distinctCount(lists) >= limit || _aborted(signal)) return pool;
 
   // The top-up spends the same six pages of ten whatever the number of genres, and never more than nine search pages.
   let topUp = [];

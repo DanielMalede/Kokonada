@@ -70,6 +70,8 @@ export type SetEvent =
   | { type: 'consent_withdrawn' }
   | { type: 'ended'; fitAsk: boolean }
   | { type: 'ended_by_server'; reason: SetEndReasonServer }
+  /** RA-A1: the end's own answer came late (its first send was lost): the question it carries is asked now. */
+  | { type: 'fit_due'; setId: string }
   | { type: 'fit_volunteer' }
   | { type: 'fit'; fit: Fit; volunteered: boolean }
   | { type: 'reason_toggle'; reason: Reason }
@@ -203,6 +205,8 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
         ...s, phase: 'ended', offer: null, endedBy: e.reason,
         end: { fitAsk: false, noLearn: !!s.plan?.noLearn, fit: null, volunteered: false, reasons: [], reasonsDone: false, afterTaps: null, saved: null },
       };
+    case 'fit_due':
+      return s.phase === 'ended' && s.setId === e.setId && s.end && !s.end.noLearn && !s.end.fit && !s.endedBy ? { ...s, end: { ...s.end, fitAsk: true } } : s;
     case 'fit_volunteer':
       return s.end && !s.end.noLearn ? { ...s, end: { ...s.end, fitAsk: true, volunteered: true } } : s;
     case 'fit':

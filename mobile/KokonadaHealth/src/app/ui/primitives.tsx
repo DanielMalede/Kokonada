@@ -206,12 +206,13 @@ export const DIALOG_MAX_WIDTH = PEBBLE.layout.contentMaxWidth.dialogsMaxDp;
  *  (.enter: it fades in and rises 10 dp). What scrolls fades out under the status bar and above the tab bar (:103-107), and
  *  tells the glass tiles in it where they are. `footer` (a screen's one primary button) is pinned outside the scroll, above the
  *  tab bar, so it shows the moment it appears. `covered`: a dialog of the screen is open over it, so TalkBack does not read what
- *  is behind the dialog. `miniShown`: the mini player floats over the tab bar, so the list ends over it (:104-105). */
-export function ScreenFrame({ children, testID, scroll = true, footer, covered = false, miniShown = false }: { children: React.ReactNode; testID?: string; scroll?: boolean; footer?: React.ReactNode; covered?: boolean; miniShown?: boolean }) {
+ *  is behind the dialog. `miniShown`: the mini player floats over the tab bar, so the list ends over it (:104-105);
+ *  `miniExtra`: how much taller than its 58 the text made it. */
+export function ScreenFrame({ children, testID, scroll = true, footer, covered = false, miniShown = false, miniExtra = 0 }: { children: React.ReactNode; testID?: string; scroll?: boolean; footer?: React.ReactNode; covered?: boolean; miniShown?: boolean; miniExtra?: number }) {
   const { insets } = usePG();
   const keyboard = useKeyboardLift();
   const screenTop = useContext(BannerContext) ? UNDER_BANNER_DP : layout.screenTop;
-  const lift = navLift(insets.bottom);
+  const lift = navLift(insets.bottom) + (miniShown ? miniExtra : 0);
   const clear = (miniShown ? MINI_CLEARANCE_DP : tabBarClearance) + lift;
   // Where the list itself stops: what is under the masks' clear ends is not drawn at all.
   const top = scroll ? MASK.topClearDp : 0;

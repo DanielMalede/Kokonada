@@ -3,6 +3,7 @@ import Native from './NativeSpotifyRemote';
 
 const REMOTE_DISCONNECTED = 'remoteDisconnected';
 const PLAYER_STATE_CHANGED = 'playerStateChanged';
+const SPOTIFY_CLOSED = 'spotifyClosed';
 
 // positionMs/durationMs are present on current native builds and drive track-mode
 // auto-advance (D-7/D-8); optional so a legacy build (which emits only trackUri+isPaused)
@@ -34,13 +35,26 @@ export const SpotifyRemote = {
   skipToIndex: (contextUri: string, index: number): Promise<void> => Native.skipToIndex(contextUri, index),
   setShuffle: (enabled: boolean): Promise<void> => Native.setShuffle(enabled),
   setRepeat: (mode: number): Promise<void> => Native.setRepeat(mode),
-  getPlayerState: (): Promise<{ isPaused: boolean; trackUri: string | null }> =>
+  // positionMs is absent on a native build older than this one.
+  getPlayerState: (): Promise<{ isPaused: boolean; trackUri: string | null; positionMs?: number }> =>
     Native.getPlayerState(),
+  /** Premium, as Spotify says it; rejects when Spotify gave no yes or no. */
+  canPlayOnDemand: async (): Promise<boolean> => {
+    const v = (await Native.getCapabilities())?.canPlayOnDemand;
+    if (typeof v !== 'boolean') throw new Error('no capabilities');
+    return v;
+  },
+  switchToLocalDevice: (): Promise<void> => Native.switchToLocalDevice(),
   // Client-side album art for the CURRENT track (App Remote imagesApi → local file path),
   // exactly like the web read cover art off the Playback SDK — no Web API / no 403.
   getTrackImage: (imageUri: string): Promise<string> => Native.getTrackImage(imageUri),
   onRemoteDisconnected: (cb: () => void): (() => void) => {
     const sub = getEmitter().addListener(REMOTE_DISCONNECTED, cb);
+    return () => sub.remove();
+  },
+  // The Spotify app's own process went away (closed or killed), which a lost link alone is not.
+  onSpotifyClosed: (cb: () => void): (() => void) => {
+    const sub = getEmitter().addListener(SPOTIFY_CLOSED, cb);
     return () => sub.remove();
   },
   // Every native PlayerState change: track auto-advance, pause/resume, in-Spotify jumps.

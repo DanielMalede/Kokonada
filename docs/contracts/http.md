@@ -91,20 +91,28 @@ switch (socket rule 1).
 
 ### H-04 · `POST /api/moments` — NEW · access · DEC-209
 A note moment saved without music ("לשמור בלי מוזיקה"; also sent from the outbox when it was saved offline).
-Body `{ "clientId": "uuid", "clientAt": "…", "taps": [ { "x": 0, "y": 0 } ], "contextKey": null }`.
+Body `{ "clientId": "uuid", "clientAt": "…", "taps": [ { "x": 0, "y": 0 } ], "contextKey": null, "tz": "Asia/Jerusalem" }`.
+`tz` is optional: the zone the phone was in at `clientAt` (D-01). A value that is not a known IANA zone is kept as null.
 201 → `{ "momentId": "…" }`; 200 with the same body on a repeat `clientId`. No journal words in the body, ever.
 409 `CONSENT_WITHDRAW_PENDING` if this phone's outbox has an unsent withdrawal (the phone checks first; spec r20).
 
 ### H-05 · `GET /api/moments?before=<iso>&limit=<1..50>` — NEW · access · DEC-209, DEC-213
 200 → `{ "items": [ MomentSummary ], "next": "<iso>|null" }`, where
-`MomentSummary = { momentId, kind, createdAt, endedAt, taps, contextKey, plan: { setLenMin, dir, styles } | null, answers: { fit, reasons, howNow } }`.
+`MomentSummary = { momentId, kind, createdAt, endedAt, taps, contextKey, plan: { setLenMin, dir, styles } | null, answers: { fit, reasons, howNow }, tz, hrSource, hrUsed }`.
+- `tz`: the moment's IANA zone or null (a moment made before the field, or by an older phone). The phone computes the
+  home-clock note; the server sends no note.
+- `hrSource`: `ble_strap` | `health_connect` | null, from the newest `hr_live` row (D-03): the device the set's heart rate
+  came from. Null with no heart rate, after 30 days, after a withdrawal, and for every moment while there is no
+  current grant.
+- `hrUsed`: `hrSource !== null`; derived, stored nowhere.
+
 Replaces `GET /api/sessions` for v3 clients; `GET /api/sessions` stays for the legacy app (OPEN-21).
 
 ### H-06 · `GET /api/moments/:momentId` — NEW · access · DEC-209, DEC-213
 200 → `MomentSummary` plus `{ plan: PlanSnapshot, trail: [MomentRow view], tracks: [ { id } ] | null, tracksExpired: boolean }`.
 A track here is `{ id }` **only**: no `title`, no `artist`, no `art`. A moment stores track ids only (owner ruling 2026-12-22,
 BE-571; BE-717: the cover URL of `playlist_ready` is never written to a moment); titles and covers come from H-12.
-`trail` holds `src:'hr'` rows only while they exist (30 days, erased at withdrawal).
+`trail` holds `src:'hr'` rows only while they exist (30 days, erased at withdrawal) and the health grant is current; `hr_live` is never in it.
 
 ### H-07 · `PUT /api/moments/:momentId/answers` — NEW · access · DEC-213
 Body `{ "fit": "yes" | "partial" | "no", "reasons": ["too_soft"], "howNow": { "x": 0.2, "y": 0.1 } | null, "mode": "asked" | "volunteered" }`
@@ -207,7 +215,11 @@ Body `{ "grantId": "…", "clientAt": "…", "deviceId": "…" }` + `Idempotency
   withdraw the latest grant, as today.
 
 ### H-26 · `GET /api/pulse/state` — CHANGED · access · DEC-207
-The body block becomes `{ "body": { "bodyState": "quiet" | … | null, "estimate": true, "source": "ble_strap" | "health_connect" | null, "sampleAt": "…" | null }, "restingHr": { "bpm": 58, "source": "garmin_connect" | "health_connect", "at": "…" } | null }`.
+The body block becomes `{ "body": { "bodyState": "quiet" | … | null, "estimate": true, "source": "ble_strap" | "health_connect" | null, "sampleAt": "…" | null }, "restingHr": { "bpm": 58, "source": "garmin_connect" | "health_connect", "at": "…" } | null, "baseline": { "bpm": 58, "days": 12, "compare": "near" | "slightly_above" | "above" | "below" | null } | null }`.
+`baseline` is the person's own: the median of the daily resting heart rates from Health Connect in the last 30 days
+(never Garmin Connect, DEC-211), sent only with a current grant and readings on at least 5 different days; else null,
+never a general value in its place. `compare` sets the live heart rate against it; null with no fresh sample. The live
+heart rate itself is never sent.
 `domain`, `band`, the taxonomy state and its confidence leave the response (`pulseController.js:95-130`). Garmin
 Connect appears only as `restingHr.source` (display only, DEC-211).
 

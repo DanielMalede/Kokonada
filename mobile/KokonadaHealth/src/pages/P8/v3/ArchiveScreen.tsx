@@ -20,7 +20,7 @@ import { AvatarButton, pointsOf } from '../../P3/v3/PageAvatar';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { groupByDay, isFirstWeek, timeOf, weekDays, weekPoints, weekSetCount, weekSummary, type DayGroup } from './archiveModel';
 import { pm } from '../../pageMetrics';
-import { MiniLayer, useMiniShown } from '../../MiniOver';
+import { MiniLayer, useMiniExtra, useMiniShown } from '../../MiniOver';
 
 export { MomentSheet } from './MomentSheet';
 
@@ -244,6 +244,7 @@ function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lan
 
 export function ArchiveScreen({ now }: { now?: Date }) {
   const miniShown = useMiniShown();
+  const [miniExtra, setMiniHeight] = useMiniExtra();
   const tr = useT();
   const a = useActions();
   const { lang } = useUi();
@@ -276,7 +277,7 @@ export function ArchiveScreen({ now }: { now?: Date }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenFrame testID="archive" miniShown={miniShown}>
+      <ScreenFrame testID="archive" miniShown={miniShown} miniExtra={miniExtra}>
         <View testID="archive-title" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.s4 }}>
           <Txt v="voiceM">{tr('archive.tab')}</Txt>
           <AvatarButton />
@@ -286,7 +287,7 @@ export function ArchiveScreen({ now }: { now?: Date }) {
         ) : null}
         <EnterView key={`${state}-${tab}`} style={{ flex: 0 }}>{body}</EnterView>
       </ScreenFrame>
-      <MiniLayer />
+      <MiniLayer onHeight={setMiniHeight} />
     </View>
   );
 }

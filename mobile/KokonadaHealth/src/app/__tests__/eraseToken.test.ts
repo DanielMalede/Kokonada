@@ -27,4 +27,13 @@ describe('keepEraseToken', () => {
     const boom = async () => { throw new Error('x'); };
     await expect(keepEraseToken('a', { supported: () => true, heldUntil: boom, refresh: boom, now: () => NOW })).resolves.toBeUndefined();
   });
+
+  it('asked twice at once: the server is asked for one token (a second would replace the one just kept)', async () => {
+    const refresh = jest.fn(async () => undefined);
+    const d = { supported: () => true, heldUntil: async () => null, refresh, now: () => NOW };
+    await Promise.all([keepEraseToken('acc-1', d), keepEraseToken('acc-1', d)]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await keepEraseToken('acc-1', d);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
 });

@@ -2,6 +2,7 @@
 // Spotify (with every way back), Health Connect (behind the consent; heart rate and resting heart rate only,
 // DEC-212) and the strap (any Bluetooth heart-rate device, DEC-211). One primary; every control 48dp.
 import React from 'react';
+import { Animated } from 'react-native';
 import { act, press, texts, byTestId, flat } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
@@ -171,6 +172,11 @@ describe('connect — the rows', () => {
     const why = flat(byTestId(r.root, 'connect-why')[0]);
     expect(why.marginVertical).toBe(-12);
     expect(why.marginHorizontal).toBe(-M.rowPadX);
+    const timing = jest.spyOn(Animated, 'timing');
+    try {
+      await act(() => byTestId(r.root, 'connect-why')[0].props.onPressIn());
+      expect(timing.mock.calls.map((c) => { const how = c[1] as { toValue: number; duration: number }; return [how.toValue, how.duration]; })).toEqual([[1, 200]]); // the wash alone, no .98
+    } finally { timing.mockRestore(); }
   });
 
   it('with Spotify connected the primary is "להמשיך" and it goes to the board', async () => {

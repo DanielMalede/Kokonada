@@ -1,5 +1,7 @@
 // UI-820: the version gate's phone side, over the REAL REST client with a stubbed `fetch` (what goes out, what a bad answer
 // does), the Play listing and the native outbox's facts. The decision itself is versionGate.test.ts's.
+import * as fs from 'fs';
+import * as path from 'path';
 import { Linking } from 'react-native';
 import { APP_VERSION_CODE } from '../../appVersion';
 import type { LocalStore } from '../../state/v3/appStore';
@@ -99,8 +101,9 @@ describe('the request', () => {
 });
 
 describe('the Play listing', () => {
-  it('names this app, with the market address first and the web page second', () => {
-    expect(PLAY_APP_ID).toBe('com.kokonadahealth');
+  it('names the app that is built: its two addresses carry the applicationId of build.gradle', () => {
+    const gradle = fs.readFileSync(path.resolve(__dirname, '../../../android/app/build.gradle'), 'utf8');
+    expect([...gradle.matchAll(/^\s*applicationId\s+"([^"]+)"/gm)].map((m) => m[1])).toEqual([PLAY_APP_ID]);
     expect(PLAY_MARKET_URL).toBe('market://details?id=com.kokonadahealth');
     expect(PLAY_WEB_URL).toBe('https://play.google.com/store/apps/details?id=com.kokonadahealth');
   });

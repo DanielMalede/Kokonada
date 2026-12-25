@@ -335,6 +335,16 @@ describe('MB-480: Health Connect bound to the phone (heart rate and resting hear
       expect(healthReadAllowed('u-a')).toBe(false);
     });
 
+    it('RA-A14: reads that are off are not shown as a connection, though the grant is still there; a new grant is', async () => {
+      const { hc, e } = setup();
+      hc.revokeFails = true;
+      expect(await e.d.healthConnect.granted()).toBe('all');
+      await e.d.healthConnect.disconnect();
+      expect([hc.granted.size, await e.d.healthConnect.granted()]).toEqual([2, 'none']);
+      await e.d.healthConnect.request();
+      expect(await e.d.healthConnect.granted()).toBe('all');
+    });
+
     it('only a new grant turns them on again; a refusal or a failed request does not', async () => {
       const { hc, deps, e } = setup();
       await e.d.healthConnect.disconnect();

@@ -7,7 +7,7 @@ import type {
   SetStartPayload, SetStartAck, PlanSnapshot, SetPlayingAck, SteerSetPayload, SteerSetAck, SetEndPayload,
   SetEndedEvent, OfferCandidateEvent, OfferShownPayload, OfferAnswerPayload, OfferAnswerAck, OfferWithdrawnEvent,
   BiometricPushPayload, BodyStateEvent, AuthRevokedEvent, WireErrorEvent, SocketAuth, NextPlan, PutNextPlanBody,
-  SetState, MomentSummary, MomentDetail, PutAnswersBody, Learned, Features, WithdrawConsentBody,
+  SetState, MomentSummary, MomentDetail, MomentRowView, PutAnswersBody, Learned, Features, WithdrawConsentBody,
   WithdrawConsentResponse, PulseStateV3, ServerToClientV3, ClientToServerV3, ClientAcksV3, ApiError, NextPlanError, ConsentWithdrawnEvent,
 } from '../net/wire';
 import type {
@@ -97,6 +97,12 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const withdrawn: ConsentWithdrawnEvent = { v: 3, grantId: null, at: null };
     expect([over.trackIndex, withdrawn.grantId, withdrawn.at]).toEqual([null, null, null]);
     const summary: MomentSummary = { momentId: 'm', kind: 'note', createdAt: 't', endedAt: null, taps: [{ x: 0, y: 0 }], contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null } };
+    const withHeart: MomentSummary = { ...summary, tz: 'Asia/Jerusalem', hrSource: 'ble_strap', hrUsed: true };
+    // @ts-expect-error Garmin Connect is never the source of a set's heart rate (DEC-211)
+    const garmin: MomentSummary = { ...summary, hrSource: 'garmin_connect' };
+    const settledRow: MomentRowView = { src: 'hr', kind: 'strap_settled', d: null, bodyState: null, at: 't', atTrack: 0 };
+    const baseline: NonNullable<PulseStateV3['baseline']> = { bpm: 58, days: 9, compare: 'slightly_above' };
+    expect([withHeart, garmin, settledRow, baseline]).toHaveLength(4);
     const detail: MomentDetail = { ...summary, plan: null, trail: [], tracks: null, tracksExpired: true };
     const answers: PutAnswersBody = { fit: 'partial', reasons: ['too_soft'], howNow: { x: 0.2, y: 0.1 }, mode: 'asked' };
     // BE-583 (owner D, 2026-12-22): a facet a heart-rate row informs says so.

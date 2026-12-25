@@ -32,39 +32,58 @@ export type Frost = {
 
 export type FrostOptions = { pixelRatio: number; ground: Colour; scrim: Colour | null };
 
-export function makeFrost(skia: FrostSkia, source: SkImage, { pixelRatio, ground, scrim }: FrostOptions): Frost | null {
+/**
+ * Runs on the JS thread from start to end: the surfaces are made, drawn, read and released there, in that thread's own Skia
+ * context, and what comes out is bytes. Everything native is released at once and not left to the collector (UI-957).
+ */
+export function makeFrost(skia: FrostSkia, source: SkImage, options: FrostOptions): Frost | null {
+  const made: { dispose(): void }[] = [];
+  try {
+    return drawFrost(skia, source, options, (native) => { made.push(native); return native; });
+  } finally {
+    for (const native of made.reverse()) native.dispose();
+  }
+}
+
+type Own = <T extends { dispose(): void }>(native: T) => T;
+
+function drawFrost(skia: FrostSkia, source: SkImage, { pixelRatio, ground, scrim }: FrostOptions, own: Own): Frost | null {
   const width = source.width() / pixelRatio;
   const height = source.height() / pixelRatio;
   const cols = Math.max(1, Math.round(width / FROST_CELL_DP));
   const rows = Math.max(1, Math.round(height / FROST_CELL_DP));
   const surface = skia.Surface.MakeOffscreen(cols, rows);
   if (!surface) return null;
+  own(surface);
   const canvas = surface.getCanvas();
   const all = skia.XYWHRect(0, 0, cols, rows);
   canvas.drawColor(skia.Color(rgbaString(ground)));
   canvas.drawImageRectOptions(source, skia.XYWHRect(0, 0, source.width(), source.height()), all, FilterMode.Linear, MipmapMode.None);
   if (scrim) {
-    const shade = skia.Paint();
+    const shade = own(skia.Paint());
     shade.setColor(skia.Color(rgbaString(scrim)));
     canvas.drawRect(all, shade);
   }
   surface.flush();
-  const sharp = surface.makeImageSnapshot();
+  const sharp = own(surface.makeImageSnapshot());
 
   const { radiusDp, saturate } = PEBBLE.elevation.glassBlur;
   const sigma = (radiusDp * cols) / width;
-  const paint = skia.Paint();
+  const paint = own(skia.Paint());
   // A clamped shader fills the blur's margin with the edge's own colour, so the picture does not fade toward the screen's edges.
-  paint.setShader(sharp.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Nearest, MipmapMode.None));
-  paint.setImageFilter(skia.ImageFilter.MakeBlur(sigma, sigma, TileMode.Clamp, null));
-  paint.setColorFilter(skia.ColorFilter.MakeMatrix(saturateMatrix(saturate)));
+  paint.setShader(own(sharp.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Nearest, MipmapMode.None)));
+  paint.setImageFilter(own(skia.ImageFilter.MakeBlur(sigma, sigma, TileMode.Clamp, null)));
+  paint.setColorFilter(own(skia.ColorFilter.MakeMatrix(saturateMatrix(saturate))));
   const target = skia.Surface.MakeOffscreen(cols, rows);
   if (!target) return null;
+  own(target);
   target.getCanvas().drawPaint(paint);
   target.flush();
-  const small = target.makeImageSnapshot().makeNonTextureImage();
-  const pixels = small?.readPixels(0, 0, { width: cols, height: rows, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul });
-  if (!small || !pixels) return null;
+  const small = own(target.makeImageSnapshot()).makeNonTextureImage();
+  if (!small) return null;
+  own(small);
+  const pixels = small.readPixels(0, 0, { width: cols, height: rows, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul });
+  if (!pixels) return null;
   return { uri: `${OWN_PICTURE}${small.encodeToBase64()}`, width, height, cols, rows, pixels: pixels as Uint8Array };
 }
 

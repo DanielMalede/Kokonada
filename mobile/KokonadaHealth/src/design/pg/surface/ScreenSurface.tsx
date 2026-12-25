@@ -174,6 +174,7 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
                   <View ref={behind} testID={`${testID}.behind`} collapsable={false} style={StyleSheet.absoluteFill} pointerEvents="box-none">
                     <InkCanvas
                       scene={{ place: target, mood: moodTarget }}
+                      fieldOn={liveField}
                       saver={env.lowPower}
                       width={size.width}
                       height={size.height}

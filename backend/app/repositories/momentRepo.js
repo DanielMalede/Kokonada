@@ -18,7 +18,7 @@ const isId = (v) => mongoose.isValidObjectId(v) && String(new mongoose.Types.Obj
  * the owner (SEC-379-10): a setId that is another user's moment yields { moment: null }, never their document.
  */
 // The write doors (create*, appendRow, saveTracks, setAnswers) refuse while the account is being erased (RA-4).
-async function createSetMoment({ setId, userId, plan, taps, contextKey, provider, createdAt = new Date() }) {
+async function createSetMoment({ setId, userId, plan, taps, contextKey, provider, tz = null, createdAt = new Date() }) {
   await assertNotErasing(userId);
   const existing = await Moment.findOne({ _id: setId, userId });
   if (existing) return { moment: existing, created: false };
@@ -26,7 +26,7 @@ async function createSetMoment({ setId, userId, plan, taps, contextKey, provider
     const moment = await Moment.create({
       _id: setId, userId, kind: 'set', createdAt, status: 'playing', taps, contextKey: contextKey ?? null,
       plan: { ...plan, consentGrantId: plan.consentGrantId ?? null, builtAt: new Date(plan.builtAt) },
-      provider: provider === 'spotify' ? 'spotify' : null,
+      provider: provider === 'spotify' ? 'spotify' : null, tz,
     });
     await recheckAfterWrite(userId, () => Moment.deleteOne({ _id: moment._id, userId }));
     return { moment, created: true };
@@ -37,7 +37,7 @@ async function createSetMoment({ setId, userId, plan, taps, contextKey, provider
 }
 
 /** H-04: a note saved without music; idempotent by the phone's clientId. */
-async function createNote({ userId, clientId, clientAt, taps, contextKey }) {
+async function createNote({ userId, clientId, clientAt, taps, contextKey, tz = null }) {
   await assertNotErasing(userId);
   const found = await Moment.findOne({ userId, clientId });
   if (found) return { moment: found, created: false };
@@ -46,7 +46,7 @@ async function createNote({ userId, clientId, clientAt, taps, contextKey }) {
   const DAY = 86400000;
   const createdAt = new Date(Number.isFinite(at) ? Math.min(now + DAY, Math.max(now - DAY, at)) : now);
   try {
-    const moment = await Moment.create({ userId, kind: 'note', clientId, createdAt, endedAt: createdAt, status: 'ended', taps, contextKey: contextKey ?? null });
+    const moment = await Moment.create({ userId, kind: 'note', clientId, createdAt, endedAt: createdAt, status: 'ended', taps, contextKey: contextKey ?? null, tz });
     await recheckAfterWrite(userId, () => Moment.deleteOne({ _id: moment._id, userId }));
     return { moment, created: true };
   } catch (err) {
@@ -68,10 +68,10 @@ async function endMoment(userId, momentId, endedAt = new Date()) {
 
 /**
  * The change rows of a moment, oldest first, decrypted. Hydrated, never .lean(): bodyState and d are ciphertext
- * at rest and only the model's getters decrypt them (SEC-379-6).
+ * at rest and only the model's getters decrypt them (SEC-379-6). `hr_live` is not a change: hrSourcesOf reads it.
  */
 async function rowsOf(userId, momentId) {
-  const docs = await MomentRow.find({ userId, momentId }).sort({ at: 1, _id: 1 });
+  const docs = await MomentRow.find({ userId, momentId, kind: { $ne: MomentRow.HR_LIVE } }).sort({ at: 1, _id: 1 });
   return docs.map((r) => ({
     _id: r._id, userId: r.userId, momentId: r.momentId, src: r.src, kind: r.kind,
     d: r.d ?? null, bodyState: r.bodyState ?? null, at: r.at, atTrack: r.atTrack,
@@ -79,14 +79,25 @@ async function rowsOf(userId, momentId) {
 }
 
 /**
+ * MB-603: the device each moment's heart rate came from, as a Map of momentId to `hrSource` (its newest `hr_live` row);
+ * a moment with none is absent. One owner-scoped query for a whole page, on { userId, momentId, at }. The caller holds
+ * the current-grant check (momentsController).
+ */
+async function hrSourcesOf(userId, momentIds) {
+  if (!momentIds.length) return new Map();
+  const docs = await MomentRow.find({ userId, momentId: { $in: momentIds }, src: 'hr', kind: MomentRow.HR_LIVE }).sort({ at: 1, _id: 1 });
+  return new Map(docs.map((r) => [String(r.momentId), r.source]));
+}
+
+/**
  * One row of "מה השתנה בדרך". A src:'hr' row needs a current grant, re-read at write; without one nothing is
  * written ({ ok:false, code:'CONSENT_WITHDRAWN' }). The moment must be the user's.
  */
-async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyState = null, at = new Date() }) {
+async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyState = null, source = null, at = new Date() }) {
   await assertNotErasing(userId);
   if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return { ok: false, code: 'NOT_FOUND' };
   if (src === 'hr' && !(await admitHealthProcessing(userId))) return { ok: false, code: 'CONSENT_WITHDRAWN' };
-  const row = await MomentRow.create({ userId, momentId, src, kind, d, bodyState, at, atTrack });
+  const row = await MomentRow.create({ userId, momentId, src, kind, d, bodyState, source, at, atTrack });
   await recheckAfterWrite(userId, () => MomentRow.deleteOne({ _id: row._id, userId }));
   return { ok: true, rowId: String(row._id) };
 }
@@ -168,6 +179,6 @@ async function list(userId, { before = null, limit = 20 } = {}) {
 }
 
 module.exports = {
-  createSetMoment, createNote, findOwned, endMoment, rowsOf, appendRow, eraseHrRows, mirrorOffers,
+  createSetMoment, createNote, findOwned, endMoment, rowsOf, hrSourcesOf, appendRow, eraseHrRows, mirrorOffers,
   saveTracks, tracksOf, setAnswers, deleteMoment, list, isId,
 };

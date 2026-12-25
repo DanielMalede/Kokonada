@@ -49,10 +49,11 @@ outside the list is refused, never coerced.
 | `reason` | `too_soft` `too_lively` `not_style` | "רך מדי / חי מדי / לא הסגנון" |
 | `bodyState` | `quiet` `active` `slowed` `brisk` `steady` | prototype `BODYW` / `BODYM` (שקט, פעיל, מואט, זריז, יציב) |
 | `hrSource` | `ble_strap` `health_connect` | DEC-211 (Garmin Connect never) |
+| `baselineCompare` | `near` `slightly_above` `above` `below` | H-26 |
 | `playback` | `playing` `paused` `ext_paused` | |
 | `boundaryCause` | `natural` `skip` `previous` (never stored) | |
 | `setEndReason` | `completed` `user_stopped` `pause_timeout` (phone) · `other_phone` `session_revoked` `account_deleted` (server) | |
-| `momentRowKind` | `steer` (user) · `offer_accepted` `offer_declined` `offer_unanswered` `start_offer_accepted` `start_offer_declined` `source_lost` `body_state` (hr) | |
+| `momentRowKind` | `steer` (user) · `offer_accepted` `offer_declined` `offer_unanswered` `start_offer_accepted` `start_offer_declined` `source_lost` `strap_settled` `body_state` (hr) | |
 | `outboxKind` | `consent_withdraw` `moment_delete` `account_delete` | |
 | `tokenTyp` | `access` `connect` `oauth_state` `reset` `stepup` `offer` `erase` | |
 

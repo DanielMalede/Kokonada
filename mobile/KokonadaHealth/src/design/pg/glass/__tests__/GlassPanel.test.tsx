@@ -235,9 +235,11 @@ describe('an overlay frosts the screen behind it', () => {
   const { dialog, sheetTop } = PEBBLE.radius;
   const square = 0;
   const surface = { name: 'surface' };
+  const shot = { id: 'shot', dispose: jest.fn() };
   const frosted = { uri: 'data:image/png;base64,AAAA', width: 390, height: 844, cols: 1, rows: 1, pixels: new Uint8Array([0, 0, 0, 255]) };
   beforeEach(() => {
-    mockCapture.mockReset().mockResolvedValue({ id: 'shot' });
+    shot.dispose.mockClear();
+    mockCapture.mockReset().mockResolvedValue(shot);
     mockMakeFrost.mockReset().mockReturnValue(frosted);
   });
   const open = async (props: Partial<React.ComponentProps<typeof GlassPanel>> = {}, env = {}, sinkOver: Partial<GlassSink> = {}) => {
@@ -276,6 +278,13 @@ describe('an overlay frosts the screen behind it', () => {
     expect(mockMakeFrost.mock.calls[0][2]).toMatchObject({ scrim: PEBBLE.themes.night.scrim });
     await open({ dimmed: false });
     expect(mockMakeFrost.mock.calls[1][2]).toMatchObject({ scrim: null });
+  });
+  it('lets go of the full-size capture once, whether or not a picture came of it (UI-957)', async () => {
+    await open();
+    expect(shot.dispose).toHaveBeenCalledTimes(1);
+    mockMakeFrost.mockReturnValueOnce(null);
+    await open();
+    expect(shot.dispose).toHaveBeenCalledTimes(2);
   });
   it('keeps the corners its style squares', async () => {
     const { root } = await open({ usage: 'sheets', radius: sheetTop, style: { borderBottomLeftRadius: square, borderBottomRightRadius: square } });

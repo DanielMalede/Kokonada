@@ -14,7 +14,7 @@ const { createMemoryStore, createRedisStore } = require('./offerStore');
 const { createMemoryBus, createRedisBus } = require('./instanceBus');
 const { createOfferEngine } = require('./offerEngine');
 const { attachToSetBus } = require('./wiring');
-const { restingBpmFor } = require('./restingHr');
+const { restingBpmFor, restingBaselineFor } = require('./restingHr');
 const momentPort = require('./momentPort');
 const { SOURCE_SWEEP_S } = require('./params');
 
@@ -63,6 +63,7 @@ function getOfferEngine() {
     momentRepo: momentPort,
     consent: { currentGrantId },
     restingBpm: (userId) => restingBpmFor(userId),
+    restingBaseline: (userId) => restingBaselineFor(userId),
     flags: { hrOffersEnabled },
     deliverLocal,
     emitLineShift: (p) => setBus.emit(setBus.EVENTS.LINE_SHIFT, p),

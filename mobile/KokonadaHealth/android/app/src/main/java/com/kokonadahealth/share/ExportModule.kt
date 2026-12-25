@@ -3,12 +3,6 @@ package com.kokonadahealth.share
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
-import android.os.ParcelFileDescriptor
-import android.provider.DocumentsContract
-import android.system.ErrnoException
-import android.system.Os
-import android.system.OsConstants
 import androidx.core.content.FileProvider
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.BaseActivityEventListener
@@ -17,14 +11,14 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.UiThreadUtil
-import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
 /**
  * N-11 for JS ("KokonadaExport", src/native/exportFile.ts): the copy of the person's data, saved in the folder they pick in the
- * system's own picker, or handed to the share sheet. No storage permission, and none is kept on the folder. Nothing here is
- * logged or sent by the app.
+ * system's own picker ([ExportSaving]), or handed to the share sheet. No storage permission, and none is kept on the folder once
+ * the save ended. The picker makes no file: one that is open when the process ends leaves nothing
+ * behind. Nothing here is logged or sent by the app.
  */
 class ExportModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx) {
   private val files = ExportFiles(ctx.noBackupFilesDir, ctx.cacheDir)
@@ -42,7 +36,7 @@ class ExportModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
       saving = null
       val folder = data?.data
       if (resultCode != Activity.RESULT_OK || folder == null) s.promise.resolve("cancelled")
-      else work(s.promise) { files.whole(s.handle, s.journal, s.rows)?.let { writeTo(folder, it) } ?: "gone" }
+      else work(s.promise) { files.whole(s.handle, s.journal, s.rows)?.let { PickedFolder.saving(ctx).save(folder.toString(), it) } ?: "gone" }
     }
   }
 
@@ -66,7 +60,7 @@ class ExportModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
     }
   }
 
-  /** "ok", "cancelled", "no_space", "gone" (the waiting copy was removed) or "failed". */
+  /** "ok", "cancelled", "no_space", "gone" (the waiting copy was removed), "failed" or "left_behind" ([ExportSaving.save]). */
   @ReactMethod
   fun save(handle: String, journal: String, rows: String, promise: Promise) = work(promise) {
     if (files.whole(handle, journal, rows) == null) {
@@ -106,58 +100,17 @@ class ExportModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
     }
   }
 
-  /** Writes both files in the folder, or leaves neither: half a file, or one file of two, would look like the export. */
-  private fun writeTo(tree: Uri, parts: List<ExportFiles.Part>): String {
-    val resolver = ctx.contentResolver
-    val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-    val made = ArrayList<Uri>()
-    var whole = false
-    try {
-      var left = parts.sumOf { it.bytes.size.toLong() }
-      for (part in parts) {
-        val place = DocumentsContract.createDocument(resolver, folder, part.mime, part.name) ?: return "failed"
-        made += place
-        val opened = resolver.openFileDescriptor(place, "w") ?: return "failed"
-        ParcelFileDescriptor.AutoCloseOutputStream(opened).use {
-          if (freeAt(opened) < left) return "no_space"
-          it.write(part.bytes)
-        }
-        left -= part.bytes.size
-      }
-      whole = true
-      return "ok"
-    } finally {
-      if (!whole) made.forEach { remove(it) }
-    }
-  }
-
-  /** The room where the file lies. A folder that is not on a disk of this phone does not say, and then the write finds out. */
-  private fun freeAt(opened: ParcelFileDescriptor): Long = try {
-    Os.fstatvfs(opened.fileDescriptor).let { if (it.f_blocks > 0) it.f_bavail * it.f_frsize else Long.MAX_VALUE }
-  } catch (e: ErrnoException) {
-    Long.MAX_VALUE
-  }
-
-  /** Deletes the document; where the folder's owner refuses that, at least empties it. */
-  private fun remove(place: Uri) {
-    val gone = runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, place) }.getOrDefault(false)
-    if (!gone) runCatching { ctx.contentResolver.openOutputStream(place, "wt")?.close() }
-  }
-
   /** Runs off the caller's thread and answers with what [run] returns; [LATER] means the promise is answered elsewhere. */
   private fun work(promise: Promise, run: () -> Any?) {
     try {
       worker.execute {
-        val answer = try { run() } catch (e: Exception) { if (noRoom(e)) "no_space" else "failed" }
+        val answer = try { run() } catch (e: Exception) { if (PickedFolder.noRoom(e)) "no_space" else "failed" }
         if (answer !== LATER) promise.resolve(answer)
       }
     } catch (e: RejectedExecutionException) {
       promise.resolve("failed")
     }
   }
-
-  private fun noRoom(e: Throwable): Boolean = e is IOException &&
-    generateSequence<Throwable>(e) { it.cause }.take(8).any { it is ErrnoException && (it.errno == OsConstants.ENOSPC || it.errno == OsConstants.EDQUOT) }
 
   override fun invalidate() {
     ctx.removeActivityEventListener(results)

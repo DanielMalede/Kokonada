@@ -5,7 +5,10 @@
 // What happens on each call, report, answer and timeout is decided by one pure state machine (spotifyPlayerMachine.ts,
 // #378 track 2 round 7); this file only runs its effects against App Remote and feeds their outcomes back as events.
 import type { PlayerPort, PlayerState, BoundaryCauseOrNull, PlayerLink, PlayerSound } from './ports/player';
-import { initialState, soundOf, step, type Effect, type MachineEvent } from './spotifyPlayerMachine';
+import type { PauseCause } from '../native';
+import { soundPlace } from './soundPlace';
+import { within } from './within';
+import { initialState, live, soundOf, step, type Effect, type MachineEvent } from './spotifyPlayerMachine';
 
 export type RemoteState = { trackUri: string | null; isPaused: boolean; positionMs?: number; durationMs?: number };
 
@@ -23,10 +26,30 @@ export interface RemoteLike {
   isInstalled?(): Promise<boolean>;
   /** RA-27: one read of the player's state, when no report of the started track came. */
   getPlayerState?(): Promise<RemoteState>;
+  /** MB-596: the Spotify app's own process went away. */
+  onClosed?(cb: () => void): () => void;
+  /** Premium, as Spotify says it; rejects when it did not say. */
+  canPlayOnDemand?(): Promise<boolean>;
+  switchToLocalDevice?(): Promise<void>;
+  /** What the phone knows of its own sound (src/native/signals.ts); every answer may be null: not known. */
+  phone?: PhoneSound;
 }
+
+export interface PhoneSound {
+  watch(on: boolean): void;
+  sounding(): Promise<boolean | null>;
+  onSound(cb: (on: boolean) => void): () => void;
+  pauseCause(agoMs: number): Promise<PauseCause | null>;
+}
+
+/** MB-596: the waits before the phone is asked for its silence after Spotify went; Android drops a dead app's player a moment later. */
+export const CLOSED_CHECKS_MS: readonly number[] = [0, 500, 1_500];
 
 /** RA-27: how long a started track has to be heard playing before the start counts as failed. */
 export const START_HEARD_MS = 8_000;
+
+/** RA-A6: App Remote calls can hang. A pause, a resume or a read with no answer after this long counts as failed. */
+const ANSWER_MS = 5_000;
 
 const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? '');
 
@@ -65,6 +88,14 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
     return linking;
   };
 
+  // Premium: Spotify's word, read each time the link was opened for a command, and when the store asks.
+  const demands = new Set<(v: boolean | null) => void>();
+  const askOnDemand = () => {
+    if (!remote.canPlayOnDemand) return;
+    const read = async (): Promise<boolean | null> => { try { return await remote.canPlayOnDemand!(); } catch { return null; } };
+    void read().then((v) => { if (!state.disposed) demands.forEach((cb) => cb(v)); });
+  };
+
   // Events are handled one at a time, in order: an event raised while effects run (a subscriber calling back, a
   // module answering synchronously) waits for the current one to finish.
   const queue: MachineEvent[] = [];
@@ -84,12 +115,28 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
     } finally {
       running = false;
     }
+    follow();
+  };
+
+  /** The phone's own signals are read only while a set is on (docs/contracts/native.md N-12). */
+  let watching = false;
+  const follow = () => {
+    const on = live(state) || !!state.start;
+    if (on !== watching) {
+      watching = on;
+      if (!on) place.reset();
+      remote.phone?.watch(on);
+    }
+    if (on) place.changed();
   };
 
   const run = (f: Effect) => {
     switch (f.kind) {
       case 'link':
-        void link().then((r) => dispatch({ type: 'linked', startId: f.startId, ref: f.ref, ok: r === 'connected' }));
+        void link().then((r) => {
+          if (r === 'connected') askOnDemand();
+          dispatch({ type: 'linked', startId: f.startId, ref: f.ref, ok: r === 'connected' });
+        });
         break;
       case 'playUri':
         attempt(() => remote.playUri(f.uri)).then(
@@ -100,9 +147,11 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
       case 'pause':
       case 'resume': {
         const ref = f.ref;
-        attempt(() => (f.kind === 'pause' ? remote.pause() : remote.resume())).then(
-          () => { if (ref !== undefined) dispatch({ type: 'answer', ref, ok: true }); },
-          (error) => { if (ref !== undefined) dispatch({ type: 'answer', ref, ok: false, error }); },
+        const asked = attempt(() => (f.kind === 'pause' ? remote.pause() : remote.resume()));
+        if (ref === undefined) { asked.catch(() => undefined); break; } // nobody waits for it
+        within(asked, ANSWER_MS, () => Promise.reject(new Error('no answer from Spotify'))).then(
+          () => dispatch({ type: 'answer', ref, ok: true }),
+          (error) => dispatch({ type: 'answer', ref, ok: false, error }),
         );
         break;
       }
@@ -137,7 +186,7 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
     }
   };
   const attemptRead = (): Promise<RemoteState | null> => {
-    try { return Promise.resolve(remote.getPlayerState!()).catch(() => null); } catch { return Promise.resolve(null); }
+    try { return within(Promise.resolve(remote.getPlayerState!()).catch(() => null), ANSWER_MS, () => null); } catch { return Promise.resolve(null); }
   };
 
   const call = <T>(make: (ref: number) => MachineEvent): Promise<T> =>
@@ -148,6 +197,27 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
       dispatch(make(ref));
     });
 
+  const place = soundPlace({
+    playing: () => state.playing && !state.start,
+    read: () => (remote.getPlayerState ? attemptRead() : Promise.resolve(null)),
+    tell: (on) => dispatch({ type: 'elsewhere', on }),
+  });
+  const unSound = remote.phone?.onSound((on) => place.sound(on));
+  /** Spotify's process went. Its music ended with it only if music was playing and this phone is silent now. */
+  const onClosed = async () => {
+    if (state.start) return; // the start's own wait decides
+    if (!state.playing) { dispatch({ type: 'gone' }); return; }
+    const at = state.lastStartId;
+    for (const wait of CLOSED_CHECKS_MS) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      if (state.disposed || state.lastStartId !== at || !state.playing) return; // a song was started since, or Spotify is back and told a pause
+      if ((await remote.phone?.sounding()) === false) {
+        if (state.lastStartId === at && state.playing) dispatch({ type: 'gone' });
+        return;
+      }
+    }
+  };
+  const unClosed = remote.onClosed?.(() => { void onClosed(); });
   const unsubscribe = remote.onPlayerStateChanged((st) => dispatch({ type: 'report', st }));
 
   return {
@@ -171,6 +241,16 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
       sounds.add(cb);
       return () => { sounds.delete(cb); };
     },
+    async playHere() {
+      if (!remote.switchToLocalDevice || (await link()) !== 'connected') return false;
+      try { return await within(remote.switchToLocalDevice().then(() => true), ANSWER_MS, () => false); } catch { return false; }
+    },
+    pauseCause: async (agoMs) => (await remote.phone?.pauseCause(agoMs)) ?? null,
+    watchOnDemand(cb) {
+      demands.add(cb);
+      return () => { demands.delete(cb); };
+    },
+    askOnDemand,
     dispose() {
       if (state.disposed) return;
       // RA-7: SpotifyRemote is one module for the whole app; an adapter left behind by a rebuilt store must not act.
@@ -178,6 +258,9 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
       timers.forEach((t) => clearTimeout(t));
       timers.clear();
       unsubscribe();
+      unClosed?.();
+      unSound?.();
+      demands.clear();
       subs.clear();
       sounds.clear();
     },

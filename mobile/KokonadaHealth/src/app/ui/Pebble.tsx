@@ -8,9 +8,10 @@ import React, { useCallback, useContext, useRef, useState } from 'react';
 import { Pressable, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { layout, rgba, stroke } from '../theme/pebble';
 import { useUi } from './primitives';
-import { useSurfaceFrame } from '../../design/pg/surface/ScreenSurface';
 import { placementFor, type PebblePlacement } from '../../design/pg/surface/screens';
 import { SurfaceScreenContext } from './surfaceScreen';
+import { useSurfaceFrame, type SurfaceFrame } from '../../design/pg/surface/ScreenSurface';
+import type { ScreenId } from '../../design/pg/surface/screens';
 import { DOT_GLOW, WHITE } from '../../design/pg/components/paint';
 import type { Tap } from '../../net/wire';
 
@@ -23,6 +24,13 @@ export function pebbleSpaceHeight(top: number, p: PebblePlacement, gap: number):
 }
 
 type Measurable = { measureInWindow?: (cb: (x: number, y: number) => void) => void };
+
+/** Where the surface draws this screen's pebble: its own frame and settled place (which on Android include the navigation bar
+ *  the window leaves out, and honour large text and the small-screen shrink); the window's numbers only outside a surface. */
+export function spacePlacement(frame: SurfaceFrame | null, screen: ScreenId | null, win: { width: number; height: number }): PebblePlacement | null {
+  if (frame) return frame.place;
+  return screen ? placementFor(screen, win.width, win.height) : null;
+}
 
 /**
  * Keeps the band of the surface's pebble clear: an empty spacer from where it sits down to under the pebble. It measures
@@ -40,7 +48,7 @@ export function PebbleSpace({ children, fallback }: { children?: (local: { cx: n
     const node = ref.current as unknown as Measurable | null;
     node?.measureInWindow?.((x, y) => setAt((prev) => (prev && prev.x === x && prev.y === y ? prev : { x, y })));
   }, []);
-  const p = screen ? frame?.place ?? placementFor(screen, win.width, win.height) : null;
+  const p = spacePlacement(frame, screen, win);
   const height = at && p ? pebbleSpaceHeight(at.y, p, layout.gap) : 0;
   const placed = !!(children && at && p && p.r > 0);
   return (

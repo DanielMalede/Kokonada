@@ -284,7 +284,9 @@
     "start_offer_accepted",
     "start_offer_declined",
     "source_lost",
-    "body_state"
+    "strap_settled",
+    "body_state",
+    "hr_live"
    ]
   },
   "momenttracks": {
@@ -893,6 +895,7 @@
       "builtAt": "2026-12-20T18:30:00.000Z"
      },
      "provider": "spotify",
+     "tz": "Asia/Jerusalem",
      "__v": 0,
      "id": "65a000000000000000000022"
     }
@@ -906,6 +909,7 @@
      "kind": "body_state",
      "d": 1,
      "bodyState": "brisk",
+     "source": "ble_strap",
      "at": "2026-12-20T18:30:00.000Z",
      "atTrack": 0.5,
      "expiresAt": "2026-12-20T18:30:00.000Z",

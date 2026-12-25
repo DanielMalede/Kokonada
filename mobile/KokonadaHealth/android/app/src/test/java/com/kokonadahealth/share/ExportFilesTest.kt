@@ -149,6 +149,18 @@ class ExportFilesTest {
     assertEquals(emptyList<File>(), everything())
   }
 
+  /** RA-B7: the screen says 24 hours. */
+  @Test fun after23HoursTheWaitingCopyCanBeSaved_after25ItIsGone() {
+    val kept = files.keep(server, page)
+    now += 23 * hour
+    files.wipeStale()
+    assertEquals(server, texts(kept.handle)["Kokonada-export.json"])
+    now += 2 * hour
+    files.wipeStale()
+    assertEquals(emptyList<File>(), everything())
+    assertNull(files.whole(kept.handle, "[]", ""))
+  }
+
   @Test fun aSignOutRemovesBothAtOnce() {
     keepAndShare()
     files.wipe()

@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
-import { useApp, useActions, useT } from '../../../app/AppContext';
+import { useApp, useAppStore, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { DirectionGlyph } from '../../../design/pg/components/PGGlyph';
@@ -132,6 +132,7 @@ function OwnWords() {
 export function SetPlanSheet() {
   const tr = useT();
   const a = useActions();
+  const store = useAppStore();
   const { nextPlan } = useApp(useShallow((s) => ({ nextPlan: s.nextPlan })));
   const [draft, setDraft] = useState<NextPlan | null>(nextPlan);
   const [saving, setSaving] = useState(false);
@@ -144,6 +145,12 @@ export function SetPlanSheet() {
     setSaving(true);
     const r = await a.editPlan((p) => ({ ...draft, planVersion: p.planVersion }));
     setSaving(false);
+    // The answer may come after this sheet was closed, and another opened: it closes only its own, and a failure nobody can see on
+    // the sheet is said by a toast instead (C-9).
+    if (store.getState().sheet?.kind !== 'setplan') {
+      if (r !== 'ok') a.showToast(r === 'conflict' ? 'plan.conflict' : 'plan.notSaved');
+      return;
+    }
     setFailed(r === 'ok' ? null : r);
     if (r === 'ok') a.closeSheet();
   };

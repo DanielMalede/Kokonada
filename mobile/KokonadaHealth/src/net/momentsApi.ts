@@ -7,7 +7,7 @@ import type {
 import type { HttpPort, HttpResult } from '../app/ports/http';
 import { newId } from '../app/ids';
 import { tapsToWire } from '../state/v3/plate';
-import { admitContextKey } from './closedValues';
+import { admitContextKey, admitTimeZone } from './closedValues';
 import { artUrlOf } from './playlistReady';
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -45,9 +45,10 @@ function pageOf(raw: unknown): MomentTracksPage | null {
 export class MomentsApi {
   constructor(private readonly http: HttpPort, private readonly now: () => Date = () => new Date()) {}
 
-  /** `clientAt`: when the person saved it (RA-10: a note uploaded later keeps its own time); default now. */
-  saveNote(m: { taps: readonly Tap[]; contextKey: ContextKey | null; clientId?: string; clientAt?: string }): Promise<HttpResult<PostMomentResponse>> {
-    const body = { clientId: m.clientId ?? newId(), clientAt: m.clientAt ?? this.now().toISOString(), taps: tapsToWire(m.taps), contextKey: admitContextKey(m.contextKey) };
+  /** `clientAt` and `tz`: when the person saved it and the zone the phone was in then (RA-10: a note uploaded later keeps its own). */
+  saveNote(m: { taps: readonly Tap[]; contextKey: ContextKey | null; clientId?: string; clientAt?: string; tz?: string | null }): Promise<HttpResult<PostMomentResponse>> {
+    const tz = admitTimeZone(m.tz);
+    const body = { clientId: m.clientId ?? newId(), clientAt: m.clientAt ?? this.now().toISOString(), taps: tapsToWire(m.taps), contextKey: admitContextKey(m.contextKey), ...(tz ? { tz } : {}) };
     return this.http.request<PostMomentResponse>('POST', '/api/moments', body);
   }
 

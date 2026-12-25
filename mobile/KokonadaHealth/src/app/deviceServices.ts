@@ -211,6 +211,10 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
       },
       granted: async () => {
         if (!deps.healthConnect) return 'none';
+        // RA-A14: reads this account turned off are not a connection, whatever Android still grants: a revoke that failed
+        // leaves the grant, and one that succeeded is applied only after an app restart (SEC-378-17).
+        const uid = deps.account?.() || deps.me?.() || null;
+        if (uid && (deps.kv.get(hcReadKey(uid)) ?? '1') !== '1') return 'none';
         try { return grantOf(await deps.healthConnect.granted()); } catch { return 'none'; }
       },
       request: async () => {

@@ -15,7 +15,6 @@ const audioFeatureRepo = require('../app/repositories/audioFeatureRepo');
 const svc = require('../app/services/discovery/discoveryVectorService');
 const mmr = require('../app/services/selection/mmr');
 const { VOCAB } = require('../app/contracts/wire');
-const { lambdaFor } = require('../app/services/selection/variety');
 const { withinBand } = require('../app/services/selection/biosonicBand');
 const { featuresOf } = require('../app/services/features/featureProvider');
 
@@ -115,11 +114,14 @@ describe('find({ variety })', () => {
   });
 
   test('the lambda each step uses is the one P-33 names', async () => {
+    // docs/contracts/parameters.md P-33, written out: never read from the table under test
+    const P33 = { very_close: 0.95, close: 0.85, middle: 0.7, varied: 0.5, very_varied: 0.3 };
+    expect(STEPS).toEqual(Object.keys(P33));
     const spy = jest.spyOn(mmr, 'select');
     for (const variety of STEPS) {
       spy.mockClear();
       await call({ variety });
-      expect([variety, spy.mock.calls[0][1].lambda]).toEqual([variety, lambdaFor(variety)]);
+      expect([variety, spy.mock.calls[0][1].lambda]).toEqual([variety, P33[variety]]);
     }
     spy.mockClear();
     await call();

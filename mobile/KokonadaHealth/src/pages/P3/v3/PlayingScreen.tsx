@@ -136,9 +136,10 @@ function EndCard() {
   );
 }
 
-/** The one line of the why row (prototype RROW, L1243): what the person asked just now, else the set's direction. */
-export function rowKey(p: { steerNow: -1 | 0 | 1; dir: PlanDir | null; taps: number }): StrKey {
+/** The one line of the why row (prototype RROW, L1243): what the person asked just now, a strap that still settles, else the direction. */
+export function rowKey(p: { steerNow: -1 | 0 | 1; dir: PlanDir | null; taps: number; bleWarm?: boolean }): StrKey {
   if (p.steerNow !== 0) return p.steerNow < 0 ? 'steer.now.softer' : 'steer.now.livelier';
+  if (p.bleWarm) return 'row.bleWarm';
   switch (p.dir) {
     case 'stay': return 'row.stay';
     case 'down': return 'row.down';
@@ -150,16 +151,16 @@ export function rowKey(p: { steerNow: -1 | 0 | 1; dir: PlanDir | null; taps: num
 export function PlayingScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, steer, tracks, index, playing, online, serverDown, momentId, offerOpen, plan, taps, ended, endTrackIndex, asking, bodyState } = useApp(useShallow((s) => ({
+  const { phase, steer, tracks, index, playing, online, serverDown, momentId, offerOpen, plan, taps, ended, endTrackIndex, asking, bodyState, bleWarm } = useApp(useShallow((s) => ({
     momentId: s.set.momentId, phase: s.set.phase, steer: s.set.steer, tracks: s.tracks, index: s.player.index, playing: s.player.playing,
     online: s.online, serverDown: s.serverDown, offerOpen: !!s.set.offer, plan: s.set.plan, taps: s.taps.length, ended: s.set.phase === 'ended',
-    endTrackIndex: s.set.trackIndex, bodyState: s.bodyState,
+    endTrackIndex: s.set.trackIndex, bodyState: s.bodyState, bleWarm: s.bleWarm,
     // The prototype hides the why row at the end while the "what didn't fit" card is open (L541).
     asking: !!s.set.end && s.set.end.fit !== null && !s.set.end.reasonsDone,
   })));
   const { issue, ext } = usePlayIssue();
   const track = ended ? tracks[Math.max(0, Math.min(tracks.length - 1, endTrackIndex))] : index >= 0 ? tracks[index] : undefined;
-  const sentence = tr(rowKey({ steerNow: steer.now, dir: plan?.dir ?? null, taps }));
+  const sentence = tr(rowKey({ steerNow: steer.now, dir: plan?.dir ?? null, taps, bleWarm }));
   const stopped = isStopped(issue);
   const noteIssue = issue !== null && issue !== 'buffer';
   // The phone's edges (prototype :192, :1427-:1433): three buttons scale the card, large text shrinks it to the room that is left.

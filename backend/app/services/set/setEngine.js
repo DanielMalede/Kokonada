@@ -24,6 +24,7 @@ const idemClaim = require('./idemClaim');
 const erasing = require('./erasing');
 const setBus = require('./setBus');
 const { buildPlanSnapshot, buildRepeatSnapshot, publicPlan } = require('./planSnapshot');
+const { zoneOf } = require('../../utils/timeZone');
 const { isVocab, VOCAB } = require('../../contracts/wire');
 const nextPlanRepo = require('../../repositories/nextPlanRepo');
 const momentRepo = require('../../repositories/momentRepo');
@@ -181,6 +182,7 @@ async function start({ userId, payload, deps = {} }) {
   if (!from || (from.kind !== 'next' && from.kind !== 'repeat')) return fail('BAD_PAYLOAD');
   if (contextKey !== null && !isVocab('contextKey', contextKey)) return fail('BAD_PAYLOAD');
   if (lang !== 'he' && lang !== 'en') return fail('BAD_PAYLOAD');
+  const tz = zoneOf(payload.tz); // not a known zone: null, and the set still starts (S-01)
 
   return replayOr(idemKey(userId, 'set_start', reqId), P.PENDING_SET_TTL_S, async () => {
     const uid = String(userId);
@@ -225,7 +227,7 @@ async function start({ userId, payload, deps = {} }) {
 
     const setId = new mongoose.Types.ObjectId().toString();
     await live.set(pendingKey(uid, setId), {
-      userId: String(userId), reqId, plan: snapshot, taps, contextKey, provider, built, tracks: null, hrBias,
+      userId: String(userId), reqId, plan: snapshot, taps, contextKey, tz, provider, built, tracks: null, hrBias,
     }, P.PENDING_SET_TTL_S);
     let replaced = null;
     await live.update(curKey(uid), (c) => {
@@ -293,7 +295,7 @@ async function playing({ userId, payload }) {
     let planVersion;
     try {
       made = await momentRepo.createSetMoment({
-        setId, userId: uid, plan, taps: pending.taps, contextKey: pending.contextKey, provider: pending.provider, createdAt: new Date(),
+        setId, userId: uid, plan, taps: pending.taps, contextKey: pending.contextKey, provider: pending.provider, tz: pending.tz ?? null, createdAt: new Date(),
       });
       if (made.moment) {
         ({ consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built));

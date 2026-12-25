@@ -7,10 +7,13 @@
 
 import { call, nativeModule } from './nativeModule';
 
-/** 'gone': the kept copy was already removed, so the export has to be asked for again. */
-export type SaveFileResult = 'ok' | 'cancelled' | 'no_space' | 'gone' | 'failed' | 'unsupported';
+/**
+ * 'gone': the kept copy was already removed, so the export has to be asked for again. 'left_behind': not saved, and a file that is
+ * empty or not whole may have stayed in the folder, because its owner refused to delete it.
+ */
+export type SaveFileResult = 'ok' | 'cancelled' | 'no_space' | 'gone' | 'failed' | 'left_behind' | 'unsupported';
 /** 'ok': the system's share sheet opened. The phone does not say whether the person sent the files. */
-export type ShareFileResult = Exclude<SaveFileResult, 'cancelled'>;
+export type ShareFileResult = Exclude<SaveFileResult, 'cancelled' | 'left_behind'>;
 
 type Native = {
   keep(json: string, html: string): Promise<{ handle: string; size: number } | null>;
@@ -19,7 +22,7 @@ type Native = {
 };
 
 const mod = () => nativeModule<Native>('KokonadaExport');
-const SAVE: readonly SaveFileResult[] = ['ok', 'cancelled', 'no_space', 'gone'];
+const SAVE: readonly SaveFileResult[] = ['ok', 'cancelled', 'no_space', 'gone', 'left_behind'];
 const SHARE: readonly ShareFileResult[] = ['ok', 'no_space', 'gone'];
 
 export function isSupported(): boolean {

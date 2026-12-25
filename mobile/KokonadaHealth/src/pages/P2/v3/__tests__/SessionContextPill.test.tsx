@@ -1,6 +1,7 @@
 // The board's context pill (prototype :530, :524): it names the chosen context, and with three-button navigation and a mini
 // player (body.nav3 .ctxrow.hasmini, :192) the row is gone and the pill rides in the top row.
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { SurfaceFrameContext, type SurfaceFrame } from '../../../../design/pg/surface/ScreenSurface';
@@ -11,9 +12,9 @@ const host = (root: any, id: string) => root.findAll((n: any) => n.props.testID 
 const FRAME: SurfaceFrame = { width: 390, height: 844, place: { cx: 195, cy: 400, r: 124, opacity: 1 } };
 const insets = (bottom: number) => ({ top: 35, bottom, start: 0, end: 0, keyboard: 0 });
 
-async function board(bottom: number) {
+async function board(bottom: number, frame: SurfaceFrame = FRAME) {
   const h = await harness();
-  const r = await h.mount(<SystemInsetsContext.Provider value={insets(bottom)}><SurfaceFrameContext.Provider value={FRAME}><SessionScreen /></SurfaceFrameContext.Provider></SystemInsetsContext.Provider>);
+  const r = await h.mount(<SystemInsetsContext.Provider value={insets(bottom)}><SurfaceFrameContext.Provider value={frame}><SessionScreen /></SurfaceFrameContext.Provider></SystemInsetsContext.Provider>);
   return { h, r };
 }
 
@@ -38,5 +39,20 @@ describe('the context pill', () => {
     const { h, r } = await board(24);
     await act(() => h.store.setState({ set: { ...h.s().set, phase: 'playing' } }));
     expect(host(r.root, 'ctx-row')).toHaveLength(1);
+  });
+  it('three-button navigation: the primary button rises 48 over the lifted tab bar (:192), 210 with a set on', async () => {
+    const { h, r } = await board(48);
+    await act(() => h.s().tapPlate({ x: 0.2, y: 0.2 }));
+    const bottomOf = () => StyleSheet.flatten(host(r.root, 'screen-footer')[0].props.style).bottom;
+    expect(bottomOf()).toBe(148);
+    await act(() => h.store.setState({ set: { ...h.s().set, phase: 'playing' } }));
+    expect(bottomOf()).toBe(210);
+  });
+  it('a short phone (360 x 640) with a set on: no room under the plate, so the pill rides in the top row', async () => {
+    const short: SurfaceFrame = { width: 360, height: 640, place: { cx: 180, cy: 400 * 640 / 844, r: 124 * 640 / 844, opacity: 1 } };
+    const { h, r } = await board(24, short);
+    await act(() => h.store.setState({ set: { ...h.s().set, phase: 'playing' } }));
+    expect(host(r.root, 'ctx-row')).toHaveLength(0);
+    expect(host(r.root, 'board-top')[0].findAll((n: any) => n.props.testID === 'session-context')).not.toHaveLength(0);
   });
 });

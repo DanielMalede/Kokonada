@@ -10,6 +10,8 @@ const engine = require('../services/set/setEngine');
 const { publicPlan } = require('../services/set/planSnapshot');
 const { idempotent, dropMomentRecords } = require('../services/set/idem');
 const { isVocab } = require('../contracts/wire');
+const { admitHealthProcessing } = require('../services/privacy/healthConsentGate');
+const { zoneOf } = require('../utils/timeZone');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const bad = (res) => res.status(400).json({ code: 'BAD_REQUEST' });
@@ -27,7 +29,15 @@ function planObj(m) {
   return m.plan.toObject ? m.plan.toObject() : m.plan;
 }
 
-function summary(m) {
+// The heart-rate facts of the caller's moments (MB-603), only under a current health grant: `admitted` false shows none.
+async function heartOf(userId, moments) {
+  const admitted = await admitHealthProcessing(userId);
+  const sources = admitted ? await momentRepo.hrSourcesOf(userId, moments.filter((m) => m.kind === 'set').map((m) => m._id)) : new Map();
+  return { admitted, sources };
+}
+
+function summary(m, sources) {
+  const hrSource = sources.get(String(m._id)) ?? null;
   const plan = planObj(m);
   return {
     momentId: String(m._id),
@@ -38,6 +48,9 @@ function summary(m) {
     contextKey: m.contextKey ?? null,
     plan: plan ? { setLenMin: plan.setLenMin, dir: plan.dir, styles: [...plan.styles] } : null,
     answers: { fit: m.answers?.fit ?? null, reasons: [...(m.answers?.reasons ?? [])], howNow: m.howNowValue() },
+    tz: m.tz ?? null,
+    hrSource,
+    hrUsed: hrSource !== null,
   };
 }
 
@@ -49,7 +62,7 @@ async function createNote(req, res, next) {
     if (typeof clientId !== 'string' || !UUID_RE.test(clientId) || !taps) return bad(res);
     if (contextKey !== null && !isVocab('contextKey', contextKey)) return bad(res);
     if (typeof clientAt !== 'string' || Number.isNaN(Date.parse(clientAt))) return bad(res);
-    const { moment, created } = await momentRepo.createNote({ userId: uid(req), clientId, clientAt, taps, contextKey });
+    const { moment, created } = await momentRepo.createNote({ userId: uid(req), clientId, clientAt, taps, contextKey, tz: zoneOf(req.body.tz) });
     return res.status(created ? 201 : 200).json({ momentId: String(moment._id) });
   } catch (err) {
     return next(err);
@@ -68,7 +81,8 @@ async function list(req, res, next) {
     }
     const items = await momentRepo.list(uid(req), { before, limit });
     const next = items.length === limit ? new Date(items[items.length - 1].createdAt).toISOString() : null;
-    return res.json({ items: items.map(summary), next });
+    const { sources } = await heartOf(uid(req), items);
+    return res.json({ items: items.map((m) => summary(m, sources)), next });
   } catch (err) {
     return next(err);
   }
@@ -79,11 +93,12 @@ async function getOne(req, res, next) {
   try {
     const m = await momentRepo.findOwned(uid(req), req.params.momentId);
     if (!m) return notFound(res);
-    const rows = await momentRepo.rowsOf(uid(req), m._id);
+    const { admitted, sources } = await heartOf(uid(req), [m]);
+    const rows = (await momentRepo.rowsOf(uid(req), m._id)).filter((r) => r.src === 'user' || admitted);
     const t = m.kind === 'set' ? await momentRepo.tracksOf(uid(req), m._id) : null;
     const plan = planObj(m);
     return res.json({
-      ...summary(m),
+      ...summary(m, sources),
       plan: plan ? publicPlan(plan) : null,
       trail: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, bodyState: r.bodyState ?? null, atTrack: r.atTrack, at: r.at })),
       // IDs only (owner ruling 2026-12-22, round 2): the app fetches each title and artist from Spotify by ID.

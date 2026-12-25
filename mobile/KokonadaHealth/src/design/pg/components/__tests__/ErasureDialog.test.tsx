@@ -27,8 +27,8 @@ const visualOf = (root: ReturnType<typeof mount>['root'], id: string) => {
 
 describe('T-05 the seven dialogs', () => {
   it('are the seven the contract lists, in its words', () => {
-    expect(ERASURE_KINDS).toEqual(PEBBLE.components.erasureDialog.appliesTo);
-    expect(ERASURE_KINDS).toHaveLength(7);
+    // Written out here (docs/contracts/tokens/pebble-glass.tokens.json, T-05): the component's list is the token file's own.
+    expect(ERASURE_KINDS).toEqual(['delete account', 'withdraw consent', 'delete moment', 'reset learning', 'disconnect Google', 'sign out with pending items', 'Spotify reconnect']);
   });
 
   describe.each(ERASURE_KINDS.flatMap((k) => THEMES.map((t) => [k, t] as const)))('%s, %s', (kind, theme) => {

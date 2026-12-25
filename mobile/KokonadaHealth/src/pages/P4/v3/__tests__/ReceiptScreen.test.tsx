@@ -91,6 +91,17 @@ describe('receipt', () => {
     expect(all).toContain(he('rcpt.noLearn'));
   });
 
+  it('while the strap settles, the set that plays says there are no offers yet (L1244); an older moment does not', async () => {
+    const h = await harness({ granted: true });
+    await h.toPlaying();
+    const r = await open(h, moment(), 'playing');
+    await act(async () => { h.store.setState({ bleWarm: true }); });
+    expect(texts(r.root)).not.toContain(he('rcpt.head.bleWarm'));
+    await act(async () => { h.store.setState((s) => ({ set: { ...s.set, momentId: 'mx' } })); });
+    expect(texts(r.root)).toContain(he('rcpt.head.bleWarm'));
+    expect(texts(r.root)).not.toContain(he('rcpt.head.auto'));
+  });
+
   it('section 3: the AI disclosure in full — what it gets and what never leaves the phone — and the medical-device line', async () => {
     const h = await harness({ granted: true });
     const r = await open(h, moment());

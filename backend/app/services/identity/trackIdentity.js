@@ -68,7 +68,9 @@ function canonicalKey(track) {
   if (ISRC_SHAPE.test(isrc)) return `isrc:${isrc}`;
 
   let title = track.title ?? track.name;
-  let artist = track.artist;
+  // A raw Spotify track names its artists in a list and has no `artist` string (BE-703): read the first, as the library copy
+  // of the same song does, so two songs with one title by different artists are two songs.
+  let artist = track.artist || (Array.isArray(track.artists) ? track.artists[0]?.name : undefined);
   if (String(track.provider ?? '').startsWith('youtube')) {
     ({ title, artist } = parseYouTubeTitle(title, cleanYouTubeArtist(artist)));
   }
@@ -81,6 +83,43 @@ function canonicalKey(track) {
   return null;
 }
 
+// BE-703 compat. Until the fix a raw Spotify track was keyed without its artist (`at:|title`), and the serve ledger holds rows
+// under that key for as long as its longest window (29 days). legacyKey is that old key, for a track whose key has changed.
+// The ledger is read under both forms (isServed, legacyAliases + expandServed) so a song heard before is not heard again; a
+// song of another artist with the same title is held back by the old row, as it was before the fix. Remove this after 29 days.
+function legacyKey(track) {
+  if (!track || track.artist || !Array.isArray(track.artists)) return null;
+  const now = canonicalKey(track);
+  const old = canonicalKey({ ...track, artists: undefined });
+  return old && old !== now ? old : null;
+}
+
+function isServed(keys, track) {
+  const legacy = legacyKey(track);
+  return keys.has(canonicalKey(track)) || (legacy != null && keys.has(legacy));
+}
+
+// canonicalKey -> legacyKey for the tracks whose key has changed.
+function legacyAliases(tracks = []) {
+  const out = new Map();
+  for (const t of tracks) {
+    const legacy = legacyKey(t);
+    if (legacy && t.canonicalKey) out.set(t.canonicalKey, legacy);
+  }
+  return out;
+}
+
+// A copy of a ledger answer (a Set of keys, or the exposure Map) in which each new key also holds what its old key held.
+function expandServed(stored, aliases) {
+  const out = stored instanceof Map ? new Map(stored) : new Set(stored);
+  for (const [key, old] of aliases) {
+    if (!stored.has(old)) continue;
+    if (out instanceof Map) out.set(key, [...(out.get(key) ?? []), ...stored.get(old)]);
+    else out.add(key);
+  }
+  return out;
+}
+
 function attachCanonicalKeys(tracks = []) {
   for (const track of tracks) {
     if (track) track.canonicalKey = canonicalKey(track);
@@ -88,4 +127,4 @@ function attachCanonicalKeys(tracks = []) {
   return tracks;
 }
 
-module.exports = { canonicalKey, normalizeArtist, normalizeTitle, attachCanonicalKeys };
+module.exports = { canonicalKey, normalizeArtist, normalizeTitle, attachCanonicalKeys, legacyKey, isServed, legacyAliases, expandServed };

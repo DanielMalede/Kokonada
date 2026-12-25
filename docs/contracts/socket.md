@@ -28,10 +28,23 @@ IDs are `S-nn`. Vocabularies: [`README.md` § Vocabularies](README.md#vocabulari
   the HTTP doors (SEC-380-6). The three offer doors share one request budget per socket (`OFFER_SOCKET_RATE`); a
   request over it is `RATE_LIMITED` before anything else is read (SEC-380-4).
 
+## The access token's end (no server change)
+
+The server reads the token at the handshake only and refuses the first packet after its `exp` with `auth_expired` and a
+disconnect; **that packet is lost**. There is no re-authentication on an open socket. So the phone refreshes the token
+ahead of its end and reconnects while no ack and no build result is out; with a token already over, it reconnects
+before it sends (RA-A1, `mobile/KokonadaHealth/src/net/v3SocketAuth.ts`). `playlist_ready` goes to the socket that sent
+`set_start` only: a build whose connection was lost is asked for again with a new `reqId` (RA-A3).
+
 ## Ordering and idempotency (all events)
 
 1. socket.io keeps per-socket order. After a reconnect the server state is authoritative: the phone calls
-   `GET /api/sets/:setId` (H-03) and rebuilds from it before emitting anything for that set.
+   `GET /api/sets/:setId` (H-03) and rebuilds from it before emitting anything for that set. One exception (RA-A1): a
+   `set_end` the server has not answered is **owed**. The phone keeps its `setId` and `reason` per account across
+   restarts and sends it again on every connect, and before any `set_start`, until it is acked or refused with
+   `SET_NOT_FOUND`, `SET_NOT_PLAYING` or `BAD_PAYLOAD`. After H-03 of a playing set the phone sends `set_boundary` with
+   its own index when the server's `trackIndex` differs, and `set_playback` with the current state; both state what is,
+   so a repeat changes nothing. A `steer_set` is never sent again by itself.
 2. A set moves `pending → playing → ended`. `steer_set`, `set_boundary`, `set_playback`, `offer_shown` and
    `offer_answer` for a set that is not `playing` get `SET_NOT_PLAYING`.
 3. **The phone owns the track boundary** (Spotify App Remote `subscribeToPlayerState`), not the server and not
@@ -58,11 +71,14 @@ Replaces `emotion_update` + `request_playlist` for v3 clients.
   "from": { "kind": "next", "planVersion": 12 },
   "taps": [ { "x": 0.4, "y": -0.3 } ],
   "contextKey": "walking",
+  "tz": "Asia/Jerusalem",
   "lang": "he" }
 ```
 - `from`: `{ kind: 'next', planVersion }` (build from `NextPlan`, D-06) or `{ kind: 'repeat', momentId }`
   (copy that moment's `plan`, consuming nothing: "עוד N דק׳ כאלה", "לנגן את הסט האחרון").
 - `taps`: 1–3 points in [-1,1]; optional for `repeat` (default: that moment's taps).
+- `tz`: optional; the IANA zone the phone is in (D-01). Not a known zone: kept as null, the set still starts. A repeat
+  takes the zone of this `set_start`, never the old moment's.
 - `contextKey`: closed, or null. **No `textPrompt`, no heart rate, no body word** (DEC-208, DEC-215).
 
 Ack: `{ ok: true, setId }` · refusals: `PLAN_VERSION_CONFLICT` (the draft moved; re-read H-01), `NO_PROVIDER`,
@@ -240,6 +256,9 @@ twin of S-13).
   (removals R-02, R-03).
 - Garmin Connect data never arrives here (DEC-211): the phone drops Health Connect records whose data origin is
   Garmin Connect before this event (R-09).
+- **Rate (BE-781, SEC-BP-6):** a token bucket stands before the consent read, per socket (burst 30, 5 a second) and per user
+  (burst 60, 10 a second), apart from the set doors' bucket. A strap sends about one reading a second and Health Connect far
+  fewer, so a real phone is never refused; a reading over the bucket is dropped unread, with no answer and no state change.
 - **The phone does not replay buffered strap samples.** A strap sample is sent once, when it is measured and the
   socket is up; one measured while the connection was down is dropped, never sent late. The server reads `sampleAt`
   for freshness, so a sample older than the gate's freshness window is no live source.

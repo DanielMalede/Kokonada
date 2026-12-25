@@ -82,7 +82,8 @@ export function fakeOutbox(broken = new Broken()) {
       if (item.kind === 'account_delete' && (!s.tokens.has(item.accountId) || s.signedIn !== item.accountId)) {
         return broken.guard({ queued: false, reason: 'not_allowed' });
       }
-      s.items.push({ ...item, state: 'queued' });
+      // OutboxStore.add: an item with the same id already queued is kept as it is.
+      if (!s.items.some((i) => i.id === item.id)) s.items.push({ ...item, state: 'queued' });
       return broken.guard({ queued: true });
     }),
     setEraseToken: jest.fn((accountId: string, token: string, expiresAt: string) => { s.tokens.set(accountId, token); s.expiries.set(accountId, expiresAt); return broken.guard(null); }),
@@ -134,7 +135,7 @@ export function fakeStrap(broken = new Broken()) {
       return broken.guard(a);
     }),
     associations: jest.fn(() => broken.guard([...s.list])),
-    disassociate: jest.fn((id: number) => { s.list = s.list.filter((a) => a.associationId !== id); return broken.guard(null); }),
+    disassociate: jest.fn((id: number) => { s.list = s.list.filter((a) => a.associationId !== id); return broken.guard(true); }),
   };
   return { mod, s, broken };
 }
