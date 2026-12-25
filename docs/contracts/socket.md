@@ -168,7 +168,8 @@ Server: creates the `Moment` (D-01, `status:'playing'`); compare-and-clears the 
 (D-06); mints the `offer` token (H-46) only when HR offers are on (P-30) and `plan.consentGrantId` is current,
 else `offerToken: null`; emits `setBus 'set_playing'`. Refusals: `SET_EXPIRED` (pending set older than P-29),
 `SET_NOT_FOUND` (no pending set under that id for this user, or the id is another user's moment) and
-`SET_ALREADY_PLAYING` (the user already has a playing set; end it first). Here and in S-01, a set that another phone left
+`SET_ALREADY_PLAYING` (the user already has a playing set; end it first). `SET_NOT_FOUND`, or `SET_EXPIRED` by the same age, is
+also the answer when the Spotify link went while the call ran: no moment, learning or spent one-time choice is left (BE-904). Here and in S-01, a set that another phone left
 playing is no refusal: for the account's active phone the server ends it (S-08 `other_phone`) and takes the request (BE-871).
 
 ## S-04 · `set_playback` (client → server, no ack) — NEW · track 3 records, track 4 reads · DEC-210

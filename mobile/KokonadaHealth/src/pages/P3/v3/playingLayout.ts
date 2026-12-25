@@ -121,7 +121,12 @@ export function bannerExtraOf({ chars, width, fontScale, top }: { chars: number;
   const textW = width - 2 * BAR_SIDE - 2 * NOTE_PAD_X_DP - BAR_GLYPH - 2 * space.s8 - BAR_ACTION_W * fontScale;
   const lh = lineHeightFor('caption', fontScale);
   const h = Math.max(TARGET, linesOf(chars, textW, sizeSp('caption', fontScale)) * lh + 2 * BAR_PAD_Y);
-  return Math.max(0, Math.ceil(top + h + space.s8 - UNDER_BANNER));
+  return bannerExtraFrom({ top, height: h });
+}
+
+/** The same, from the bar's own height as the screen measured it (onLayout): the estimate is only the first frame's value. */
+export function bannerExtraFrom({ top, height }: { top: number; height: number }): number {
+  return Math.max(0, Math.ceil(top + height + space.s8 - UNDER_BANNER));
 }
 
 /** How many lines `chars` letters of `sizePx` take in `widthDp`: an estimate by the glyph's mean width. */

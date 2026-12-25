@@ -14,9 +14,13 @@ import { space } from '../../../app/theme/pebble';
 import { Card, GlassCta, LinkButton, PageScroll, Para } from './kit';
 import { useOnce } from './useOnce';
 import { dayText } from '../../../i18n/v3/format';
+import type { DeleteOutcome } from '../../../state/v3/accountSlice';
 
 /** The page is one centred column (prototype L627: `.ab.c`); only the warning tile reads from the start (`text-align:start`). */
 const CENTRED = { textAlign: 'center' } as const;
+
+/** The answers after which the screen itself shows what happened (or the person chose to stop): any other says that the try went nowhere. */
+const WENT: ReadonlySet<DeleteOutcome> = new Set<DeleteOutcome>(['done', 'sent', 'queued', 'stepup', 'cancelled']);
 
 export function DelPendScreen() {
   const tr = useT();
@@ -33,7 +37,7 @@ export function DelPendScreen() {
   // A try that went nowhere says so (D-6); the deletion stays queued and the store counts the tries.
   const tryNow = async () => {
     const r = await once.run(() => a.retryDeletion().catch(() => 'failed' as const));
-    if (r === 'failed' || r === 'needs_connection' || r === 'no_lock_offline') a.showToast('delpend.tryFailed');
+    if (r !== undefined && !WENT.has(r)) a.showToast('delpend.tryFailed');
   };
   const check = del.receipt ? (
     queued

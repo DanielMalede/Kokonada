@@ -106,7 +106,7 @@ const captionService = require('../app/services/discovery/captionService');
 const llmEstimator   = require('../app/services/features/llmEstimatorAdapter');
 const embeddingWorker = require('../app/workers/embedding.worker');
 const { MOOD_DESCRIPTORS, _ACTIVITY_LEXICON, promptSafeActivity } = require('../app/services/moodDescriptors');
-const { generateAndEmitPlaylist } = require('../app/sockets/biometricHandler');
+const { generateAndEmitPlaylist, _resetDebounceState } = require('../app/sockets/biometricHandler');
 
 // ── The fake Groq: answers each caller in its own schema, records every request ───────────────
 
@@ -162,8 +162,10 @@ const HEALTH_CONTEXTS = [
   { heartRate: 72, activity: 'cycling', stateLabel: 'Resting / Meditative', hrRatio: 1.05, restingHeartRate: 68, hrv: 88, bodyBattery: 95 },
 ];
 
+// BE-624: one account may build ten sets, then one a minute; every case here builds for the same account, so each starts with a full budget.
 beforeEach(() => {
   jest.clearAllMocks();
+  _resetDebounceState();
   installFakeGroq();
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(console, 'info').mockImplementation(() => {});

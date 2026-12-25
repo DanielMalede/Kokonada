@@ -27,6 +27,8 @@ export type BoardInput = {
   stripHeight?: number;
   /** The primary button's measured height (50 at 100% text). */
   ctaHeight: number;
+  /** The top row's measured height: one 48 dp line, or two when its raised pills wrapped under the status pill (UI-1165). */
+  topHeight?: number;
   /** Where the head column (title, sentence, list actions) ends, once measured. */
   headBottom?: number;
   /** The navigation bar's height (the system inset at the bottom): three buttons (48) lift the bottom parts (:192). */
@@ -39,6 +41,8 @@ export type CoachPlace = { top: number; arrow: 'up' | 'down' };
 
 export type BoardLayout = {
   topRow: number;
+  /** Where the head starts: 44 under the top row's top (:523, :525), and lower by as much as the row grew past its one line. */
+  headTop: number;
   rim: Record<RimKey, Point>;
   word: Point;
   ctxTop: number;
@@ -66,6 +70,8 @@ const SESSION_R = L.pebblePlacement.screens.session[2];
 const RING = L.plate.outerRingRadiusDp / SESSION_R;
 const TOP_ROW = 42; // prototype :523
 const UNDER_STATUS_BAR = 8;
+/** prototype 86 - 42: the head's top under the top row's. */
+const HEAD_UNDER_ROW = 44;
 const RIM_UP = 10;
 const RIM_DOWN = 12;
 const RIM_SIDE = 16;
@@ -145,5 +151,7 @@ export function boardLayout(input: BoardInput): BoardLayout {
   }
   if (headBottom !== undefined && headBottom - ACTION_PAD > rim.up.y - WORD_HALF && !hidden.includes('up')) hidden.push('up');
   void width;
-  return { topRow: Math.max(TOP_ROW, insetTop + UNDER_STATUS_BAR), rim, word: { x: pebble.cx, y: pebble.cy }, ctxTop, ctaBottom, miniBottom: miniBottomOf(navBottom), ctxInTop, ctxRowGone, planInTop, hidden, coach };
+  const topRow = Math.max(TOP_ROW, insetTop + UNDER_STATUS_BAR);
+  const headTop = topRow + HEAD_UNDER_ROW + Math.max(0, (input.topHeight ?? L.touchTargetMin) - L.touchTargetMin);
+  return { topRow, headTop, rim, word: { x: pebble.cx, y: pebble.cy }, ctxTop, ctaBottom, miniBottom: miniBottomOf(navBottom), ctxInTop, ctxRowGone, planInTop, hidden, coach };
 }

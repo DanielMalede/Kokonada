@@ -155,6 +155,13 @@ describe('sign-out with things not sent: the prototype\'s dialog (L931-941, UI-1
     expect([d().lines, d().confirm]).toEqual([[he('logout.body'), he('logout.unsentMoments1')], he('logout.goAnyway')]);
   });
 
+  it('a moment that already left for the server once may be there: it is named as a deletion that is owed, never as one that will not go up (MB-856)', async () => {
+    const one = await open({ pendingMoments: [{ sent: true }] });
+    expect([one.d().title, one.d().lines, one.d().confirm]).toEqual([he('logout.unsent'), [he('logout.body'), he('logout.pendingMoment'), he('logout.unsentSite')], he('logout.go')]);
+    const both = await open({ pendingMoments: [{ sent: true }, {}] });
+    expect([both.d().lines, both.d().confirm]).toEqual([[he('logout.body'), he('logout.unsentMoments1'), he('logout.pendingMoment'), he('logout.unsentSite')], he('logout.goAnyway')]);
+  });
+
   it('all together: every line, the website line and not the one-permission line, and "anyway"', async () => {
     const { d } = await open({ ...WD, ...DELETE, ...FORGET, ...SPOTIFY, pendingReports: [REPORT], pendingMoments: [{}, {}] });
     expect(d().lines).toEqual([he('logout.body'), he('logout.unsentMomentsN', { n: 2 }), he('logout.pendingWd'), he('logout.pendingMoment'), he('logout.pendingForget'), he('logout.pendingSpotify'), he('logout.pendingReport'), he('logout.unsentSite')]);
@@ -272,7 +279,8 @@ describe('the terms-change sheet cannot be swiped away, so it has no handle (L94
 describe('the code fields are Field \`code\`, the failures are alerts, and the new-password and email fields say what they are (UI-1160)', () => {
   const field = (root: Node, id: string) => root.findAllByType(Field).filter((f) => f.props.testID === id)[0];
   const typeInto = async (root: Node, id: string, v: string) => {
-    const input = root.findAll((n: Node) => n.props.testID === id && typeof n.props.onChangeText === 'function')[0];
+    // The phone's own field, the innermost: the Field above it takes the same props, and its owner's handler gets the digits already sorted.
+    const input = root.findAll((n: Node) => n.props.testID === id && typeof n.props.onChangeText === 'function').pop()!;
     await act(async () => { input.props.onChangeText(v); });
   };
   const alerts = (root: Node) => root.findAllByType(Note).map((n) => [n.props.testID, n.props.alert]);
@@ -332,8 +340,8 @@ describe('the code fields are Field \`code\`, the failures are alerts, and the n
   it('Google\'s refusal is an alert', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
+    h.s().openSheet({ kind: 'glinkacct' }); // opening it clears an older refusal
     h.store.setState({ googleLink: { busy: false, err: 'taken' } } as never);
-    h.s().openSheet({ kind: 'glinkacct' });
     expect(alerts((await h.mount(<Blank />)).root)).toEqual([['glink-error', true]]);
   });
 

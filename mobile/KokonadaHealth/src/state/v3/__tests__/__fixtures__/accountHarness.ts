@@ -110,12 +110,18 @@ export class FakeOutbox implements OutboxPort {
   }
   private toldSent = new Set<() => void>();
   onDeletionSent(cb: () => void) { this.toldSent.add(cb); return () => { this.toldSent.delete(cb); }; }
+  private refused = new Set<string>();
+  /** Like the native list: what one account's item is waiting for, or that it is not there. */
+  async waiting(accountId: string, id: string) {
+    if (!this.items.some((i) => i.id === id && i.accountId === accountId)) return null;
+    return this.refused.has(id) ? 'needs_sign_in' as const : 'queued' as const;
+  }
   private toldWithdrawal = new Set<(id: string, result: 'done' | 'needs_sign_in') => void>();
   onWithdrawal(cb: (id: string, result: 'done' | 'needs_sign_in') => void) { this.toldWithdrawal.add(cb); return () => { this.toldWithdrawal.delete(cb); }; }
   /** The worker tried the waiting withdrawals: a taken one leaves the queue, a refused one stays in it (OutboxRunner.kt). */
   withdrawals(result: 'done' | 'needs_sign_in') {
     const sent = this.items.filter((i) => i.kind === 'consent_withdraw');
-    if (result === 'done') this.items = this.items.filter((i) => i.kind !== 'consent_withdraw');
+    if (result === 'done') this.items = this.items.filter((i) => i.kind !== 'consent_withdraw'); else sent.forEach((i) => this.refused.add(i.id));
     sent.forEach((i) => this.toldWithdrawal.forEach((cb) => cb(i.id, result)));
   }
   async deletionConfirmed(accountId: string) { return this.confirmed.has(accountId); }

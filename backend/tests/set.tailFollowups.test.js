@@ -21,8 +21,11 @@ const MomentRow = require('../app/models/MomentRow');
 const MomentTracks = require('../app/models/MomentTracks');
 const Moment = require('../app/models/Moment');
 const User = require('../app/models/User');
+const LearningRow = require('../app/models/LearningRow');
+const NextPlan = require('../app/models/NextPlan');
+const nextPlanRepo = require('../app/repositories/nextPlanRepo');
 const ConsentRecord = require('../app/models/ConsentRecord');
-const { spotifyUnlinkFields, purgeSpotifyData } = require('../app/services/privacy/spotifyErasure');
+const { spotifyUnlinkFields, purgeSpotifyData, sweepOwedSpotifyErasures } = require('../app/services/privacy/spotifyErasure');
 const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consent');
 
 jest.setTimeout(120000);
@@ -190,12 +193,12 @@ describe('BE-878: Spotify is disconnected while set_playing runs', () => {
     return userId;
   }
   // The whole disconnect lands after set_playing read the pending set and before its live state is there.
-  async function raced(userId, setId) {
+  async function raced(userId, setId, { purge = true } = {}) {
     const real = momentRepo.createSetMoment;
     jest.spyOn(momentRepo, 'createSetMoment').mockImplementationOnce(async (args) => {
       const out = await real(args);
       await User.updateOne({ _id: userId }, { $set: spotifyUnlinkFields() });
-      await purgeSpotifyData(userId);
+      if (purge) await purgeSpotifyData(userId);
       return out;
     });
     return engine.playing({ userId, payload: { v: 3, setId } });
@@ -207,8 +210,75 @@ describe('BE-878: Spotify is disconnected while set_playing runs', () => {
     await S.drain();
     expect([...await live.keys(`set:live:${userId}:`), ...await live.keys(`set:pending:${userId}:`)]).toEqual([]);
     expect(await MomentTracks.countDocuments({ userId })).toBe(0);
-    expect((await Moment.findById(setId)).status).toBe('ended');
     expect((await live.get(engine.keyOf.cur(userId))).live).toBeNull();
+  });
+  test('BE-904: nobody heard it, so no moment is left and nothing is learned', async () => {
+    const userId = await linked();
+    const setId = await S.start(userId);
+    await raced(userId, setId);
+    await S.drain();
+    expect(await Moment.countDocuments({ userId })).toBe(0);
+    expect(await LearningRow.countDocuments({ userId })).toBe(0);
+  });
+  test('BE-904: the disconnect itself ended the set, between its live state and the second look: the same', async () => {
+    const userId = await linked();
+    const setId = await S.start(userId);
+    const real = momentRepo.saveTracks;
+    jest.spyOn(momentRepo, 'saveTracks').mockImplementationOnce(async (args) => {
+      const out = await real(args);
+      await User.updateOne({ _id: userId }, { $set: spotifyUnlinkFields() });
+      await purgeSpotifyData(userId);
+      return out;
+    });
+    expect(await engine.playing({ userId, payload: { v: 3, setId } })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
+    await S.drain();
+    expect([await Moment.countDocuments({ userId }), await LearningRow.countDocuments({ userId })]).toEqual([0, 0]);
+  });
+  test('BE-904: the one-time choices are kept for a set that plays', async () => {
+    const userId = await linked();
+    const setId = await S.start(userId);
+    const oneShot = { styles: ['jazz'], noLearn: true };
+    await nextPlanRepo.getOrCreate(userId);
+    await NextPlan.updateOne({ userId }, { $set: { oneShot } });
+    await live.update(engine.keyOf.pending(userId, setId), (p) => ({ ...p, built: oneShot }), 600);
+    await raced(userId, setId);
+    expect((await NextPlan.findOne({ userId }).lean()).oneShot).toMatchObject(oneShot);
+  });
+  test('BE-904: a purge still owed then finds nothing of the set, and is settled', async () => {
+    const userId = await linked();
+    const setId = await S.start(userId);
+    expect((await raced(userId, setId, { purge: false })).ok).toBe(false);
+    expect((await User.findById(userId).lean()).spotifyErasurePendingAt).toBeTruthy();
+    expect([await MomentTracks.countDocuments({ userId }), ...await live.keys(`set:live:${userId}:`)]).toEqual([0]);
+    await sweepOwedSpotifyErasures();
+    expect((await User.findById(userId).lean()).spotifyErasurePendingAt).toBeNull();
+  });
+  test('BE-904: the one-time choices could not be read off: no set is left playing, and the same request starts it', async () => {
+    const userId = await linked();
+    const setId = await S.start(userId);
+    jest.spyOn(nextPlanRepo, 'consumeOneShot').mockRejectedValueOnce(new Error('mongo'));
+    await expect(engine.playing({ userId, payload: { v: 3, setId } })).rejects.toThrow('mongo');
+    expect(await live.keys(`set:live:${userId}:`)).toEqual([]);
+    expect((await live.get(engine.keyOf.cur(userId))).live).toBeNull();
+    expect(await engine.playing({ userId, payload: { v: 3, setId } })).toMatchObject({ ok: true });
+  });
+  test('BE-907: the end fails once: the retry still clears the set, and the account is not left playing', async () => {
+    const userId = await linked();
+    const setId = await S.start(userId);
+    const realDel = live.del;
+    let failed = false;
+    const spy = jest.spyOn(live, 'del').mockImplementation(async (key) => {
+      if (!failed && key === engine.keyOf.live(userId, setId)) { failed = true; throw new Error('redis down (test)'); }
+      return realDel(key);
+    });
+    await expect(raced(userId, setId)).rejects.toThrow('redis down');
+    expect(failed).toBe(true);
+    expect(await engine.playing({ userId, payload: { v: 3, setId } })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
+    spy.mockRestore();
+    await S.drain();
+    expect([...await live.keys(`set:live:${userId}:`), ...await live.keys(`set:pending:${userId}:`)]).toEqual([]);
+    expect((await live.get(engine.keyOf.cur(userId)))?.live ?? null).toBeNull();
+    expect(await Moment.countDocuments({ userId })).toBe(0);
   });
   test('a set whose account stays linked plays', async () => {
     const userId = await linked();

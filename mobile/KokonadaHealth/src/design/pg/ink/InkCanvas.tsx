@@ -45,6 +45,9 @@ export type InkCanvasProps = {
   field: FieldDraw | null;
   /** An entry screen: its bands are dimmed only as far as the neutral ink needs. */
   entry: boolean;
+  /** Where the screen's top text ends and its footer starts, on a phone where the bands follow them (UI-714). */
+  quietTop?: number;
+  quietBottom?: number;
   /** How much colour the pebble wears, 0..1; 0 is the clear lens. */
   mk: number;
   /** The pebble's 6 s breath; false under reduced motion. */
@@ -98,11 +101,11 @@ export function InkCanvas(props: InkCanvasProps) {
   return <DrawnCanvas {...props} />;
 }
 
-const DrawnCanvas = React.memo(function DrawnCanvas({ scene, fieldOn = true, saver = false, width, height, theme, palette, field, entry, mk, breathing, tMs, frozen, pebble, glass, blur }: InkCanvasProps) {
+const DrawnCanvas = React.memo(function DrawnCanvas({ scene, fieldOn = true, saver = false, width, height, theme, palette, field, entry, quietTop, quietBottom, mk, breathing, tMs, frozen, pebble, glass, blur }: InkCanvasProps) {
   const t = PEBBLE.themes[theme];
   const blobs = field ? [] : inkBlobs({ palette, theme, width, height, tMs, frozen });
   const qa = quietAlpha(theme, entry ? 'entry' : 'mood');
-  const bands = quietBandStops(height, qa);
+  const bands = quietBandStops(height, qa, { topEnd: quietTop, bottomStart: quietBottom });
   const ground = rgbaString(t.ground);
   const at = scene ? scene.place : pebble;
   const place = { x: at?.cx ?? width / 2, y: at?.cy ?? height / 2, r: at?.r ?? 0, ink: scene ? scene.place.opacity : 1 };

@@ -5,6 +5,7 @@ import { StyleSheet } from 'react-native';
 import { act } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { moodPalette } from '../../../../design/pg/color/mood';
+import { INK, WHITE } from '../../../../design/pg/components/paint';
 import { pebbleInk } from '../../../../design/pg/components/pebbleInk';
 import { SurfaceFrameContext, type SurfaceFrame } from '../../../../design/pg/surface/ScreenSurface';
 import { PaletteScope } from '../../../../design/pg/theme/PGProvider';
@@ -27,4 +28,21 @@ it.each([['a tap', { taps: [{ x: 0.3, y: -0.4 }] }], ['a body word', { bodyState
   expect(clear).not.toContain(inked);
   expect(await colours(0.49, state)).toEqual(clear);
   expect(await colours(0.5, state)).toEqual([inked, inked]);
+});
+
+// UI-1164, prototype L700: `textShadow = ink === '#0E1B25' ? 'none' : ''`.
+it('at night a dark word has no shadow under it; a white one keeps the night text\'s', async () => {
+  const radii = async (x: number, y: number) => {
+    const p = moodPalette(x, y, 1, 'night');
+    const h = await harness();
+    const r = await h.mount(<PaletteScope palette={p} mk={1}><SurfaceFrameContext.Provider value={FRAME}><SessionScreen /></SurfaceFrameContext.Provider></PaletteScope>);
+    await act(() => h.store.setState({ taps: [{ x, y }] } as never));
+    const word = r.root.findAll((n: any) => n.props.testID === 'pebble-word' && typeof n.type === 'string')[0];
+    return { ink: pebbleInk(p, false, true), shadows: word.findAll((n: any) => n.type === 'Text').map((n: any) => StyleSheet.flatten(n.props.style).textShadowRadius) };
+  };
+  const dark = await radii(0.3, -0.4);
+  expect(dark).toEqual({ ink: INK, shadows: [0, 0] });
+  const white = await radii(-0.6, -0.6);
+  expect(white.ink).toBe(WHITE);
+  for (const s of white.shadows) expect(s).toBeGreaterThan(0);
 });

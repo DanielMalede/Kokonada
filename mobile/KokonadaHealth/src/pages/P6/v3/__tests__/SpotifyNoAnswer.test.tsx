@@ -53,6 +53,15 @@ describe('the Spotify wait after 30 seconds in the foreground', () => {
     expect(h.s().device.spotify).toBe('connected');
   });
 
+  it('"בלי מוזיקה" after that stops the wait: a late answer changes nothing on the phone (MB-852)', async () => {
+    const { h, r, pass } = await waiting();
+    await pass(31_000);
+    await press(r.root, he('spotify.noMusic'));
+    expect(h.device.spCancelled).toBe(1);
+    await act(async () => { h.device.answerSpotify('connected'); });
+    expect([h.s().sheet, h.s().device.spotify, h.s().device.spotifyFlow]).toEqual([null, 'not_connected', 'idle']);
+  });
+
   it('the seconds away in Spotify do not count', async () => {
     const { r, tell, pass } = await waiting();
     await pass(20_000);

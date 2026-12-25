@@ -1,0 +1,91 @@
+'use strict';
+
+process.env.ENCRYPTION_KEY = 'a'.repeat(64);
+process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
+process.env.NODE_ENV = 'test';
+delete process.env.REDIS_URL;
+
+// BE-913: the phone's Device row holds the erase token a deletion is retried with. It went in the same batch as the other data,
+// so a deletion that stopped half way left an account that its own phone's token could no longer delete (401). It goes last now,
+// just before the account. The real routes, erasure and token checks, on real MongoDB; only one delete is made to fail, once.
+
+const crypto = require('crypto');
+const express = require('express');
+const request = require('supertest');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+const mockRedis = require('./helpers/redisHashFake').createRedisFake();
+jest.mock('../app/config/redis', () => ({ getRedis: () => mockRedis, connectRedis: async () => {}, createConnection: () => null }));
+jest.mock('../app/config/sentry', () => ({ captureException: jest.fn() }));
+jest.mock('../app/queues/userJobPurge', () => ({ purgeUserJobs: async () => ({ byQueue: {}, inFlight: 0 }) }));
+jest.mock('../app/utils/userRedisPurge', () => ({ purgeUserKeys: async () => 0 }));
+jest.mock('google-auth-library', () => ({ OAuth2Client: jest.fn().mockImplementation(() => ({ verifyIdToken: jest.fn() })) }));
+
+const User = require('../app/models/User');
+const Device = require('../app/models/Device');
+const devices = require('../app/services/auth/devices');
+const { createAuthRouter } = require('../app/routes/auth');
+
+jest.setTimeout(180000);
+
+let mem;
+beforeAll(async () => {
+  mem = await MongoMemoryServer.create();
+  await mongoose.connect(mem.getUri(), { dbName: 'kokonada_erasure_device_last' });
+});
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mem.stop();
+});
+beforeEach(async () => {
+  mockRedis.store.clear();
+  await Promise.all([User.deleteMany({}), Device.deleteMany({})]);
+});
+afterEach(() => jest.restoreAllMocks());
+
+const pass = (req, res, next) => next();
+const app = express();
+app.use(express.json());
+app.use('/api/auth', createAuthRouter({ publicLimiter: pass, refreshLimiter: pass }));
+app.use((err, req, res, next) => { void next; res.status(500).json({ error: 'server' }); });
+
+const deletion = (t) => request(app).delete('/api/auth/account').set({ Authorization: `Bearer ${t}` }).send({ clientAt: new Date().toISOString() });
+
+// An account with its active phone, known for longer than a day, and that phone's erase token.
+async function account() {
+  const did = crypto.randomUUID();
+  const user = await User.create({ ssoProvider: 'google', ssoId: crypto.randomUUID(), email: `${did}@example.test`, activeDeviceId: did });
+  const past = new Date(Date.now() - 3 * 86400000);
+  await Device.create({ userId: user._id, installationId: did, publicKey: 'k', model: 'Pixel 8', platform: 'android', firstSeenAt: past, activeSince: past, knownAt: past });
+  return { user, eraseToken: (await devices.mintEraseToken(user._id, did)).eraseToken };
+}
+
+// MusicProfile is one of the batch; ConsentRecord is the last delete before the Device's own.
+it.each(['MusicProfile', 'ConsentRecord'])('a deletion that stops at %s is finished by a retry with the same erase token', async (name) => {
+  const a = await account();
+  jest.spyOn(mongoose.models[name], 'deleteMany').mockRejectedValueOnce(new Error('the database went away'));
+
+  expect((await deletion(a.eraseToken)).status).toBe(500);
+  expect(await User.countDocuments({ _id: a.user._id })).toBe(1);
+  expect(await Device.countDocuments({ userId: a.user._id })).toBe(1);
+
+  expect((await deletion(a.eraseToken)).status).toBe(202);
+  expect(await User.countDocuments({ _id: a.user._id })).toBe(0);
+  expect(await Device.countDocuments({ userId: a.user._id })).toBe(0);
+});
+
+it('the order: every other collection, then the Device, then the account', async () => {
+  const a = await account();
+  const deletes = Object.entries(mongoose.models).map(([name, model]) => [name, jest.spyOn(model, 'deleteMany')]);
+  const theAccount = jest.spyOn(User, 'deleteOne');
+
+  expect((await deletion(a.eraseToken)).status).toBe(202);
+
+  const at = Object.fromEntries(deletes.filter(([, s]) => s.mock.calls.length).map(([name, s]) => [name, s.mock.invocationCallOrder.at(-1)]));
+  const { Device: device, ...others } = at;
+  expect(Object.keys(others).length).toBeGreaterThanOrEqual(22); // the rest of the cascade: the check is not vacuous
+  expect(others).toHaveProperty('ConsentRecord');
+  expect(Math.max(...Object.values(others))).toBeLessThan(device);
+  expect(device).toBeLessThan(theAccount.mock.invocationCallOrder[0]);
+});

@@ -23,6 +23,7 @@ import { WidePill } from '../../../design/pg/components/Buttons';
 import { LARGE_TEXT, navLift } from '../../../design/pg/components/metrics';
 import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { useKeyboardLift } from '../../../design/pg/components/keyboard';
+import { useQuietFoot } from '../../../design/pg/surface/quietText';
 
 /** The prototype's frame (390 by 844) and its screen padding (.scr: 58px 22px 0). */
 export const PROTO = { width: PEBBLE.layout.baseScreen.widthDp, height: PEBBLE.layout.baseScreen.heightDp, padX: PEBBLE.layout.screenPadding.x } as const;
@@ -89,6 +90,7 @@ export function EntryFrame({ testID, covered = false, footer, footerBottom = 34,
   overlay?: React.ReactNode; /** Read first by TalkBack (the skip): drawn before the scroll, so its own `zIndex` keeps it on top. */ overlayFirst?: boolean; children: React.ReactNode;
 }) {
   const glassScroll = useGlassScroll();
+  const footLaidOut = useQuietFoot(!!footer);
   const { height } = useWindowDimensions();
   // Three navigation buttons: what is pinned to the bottom rises by the bar (:192 body.nav3). With the keyboard up the frame ends
   // above it (:196 body.kbd .scr bottom) and the bar is under the keyboard.
@@ -105,7 +107,7 @@ export function EntryFrame({ testID, covered = false, footer, footerBottom = 34,
           </ScrollView>
           {footer ? (
             // Pinned, but never taller than 60% of the window: past that (200% text) the footer itself scrolls, so a notice is never cut off.
-            <ScrollView testID="screen-footer" {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, maxHeight: Math.round(height * FOOTER_MAX) }}
+            <ScrollView testID="screen-footer" onLayout={footLaidOut} {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, maxHeight: Math.round(height * FOOTER_MAX) }}
               contentContainerStyle={{ paddingHorizontal: footerInset, paddingBottom: footerBottom + lift }}>
               {footer}
             </ScrollView>

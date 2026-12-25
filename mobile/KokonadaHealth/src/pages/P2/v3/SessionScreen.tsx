@@ -18,6 +18,7 @@ import { EnterView } from '../../../design/pg/motion/Enter';
 import { inkTapBloom, useInkBeads } from '../../../design/pg/ink/inkSignals';
 import { placementFor } from '../../../design/pg/surface/screens';
 import { useSurfaceFrame } from '../../../design/pg/surface/ScreenSurface';
+import { useQuietText } from '../../../design/pg/surface/quietText';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { boardLayout, type RimKey } from './boardLayout';
@@ -35,6 +36,7 @@ import { CoachMark } from '../../../design/pg/components/Moments';
 import { MiniPlayer, miniStands } from './MiniPlayer';
 import { AvatarButton } from '../../P3/v3/PageAvatar';
 import { CTA_NOTE_TOP, CTX_ROW_GAP } from './boardMetrics';
+import { INK } from '../../../design/pg/components/paint';
 import { pebbleInk, rgbOf, WORN_FROM } from '../../../design/pg/components/pebbleInk';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { radius, space } from '../../../app/theme/pebble';
@@ -42,7 +44,6 @@ import { BannerContext } from '../../../app/ui/surfaceScreen';
 
 const SIDE = 22; // prototype inset-inline
 const CTA_SIDE = 50;
-const NOTICE_UNDER_ROW = 44; // 86 - 42
 const RIM_BOX = { width: 120, height: 18 };
 const DOT = '·';
 const BANNER_TOP = 46;
@@ -75,6 +76,10 @@ export function SessionScreen() {
   const [rowHeight, setRowHeight] = useState<number | undefined>(undefined);
   // The row's height with the plan pill gone up too, only the Spotify strip left in it (UI-1139).
   const [stripHeight, setStripHeight] = useState<number | undefined>(undefined);
+  // The top row's height (UI-1165): two lines when its raised pills wrapped under the status pill; the head goes down by as much.
+  const [topHeight, setTopHeight] = useState<number | undefined>(undefined);
+  // The board's own bar, as tall as it is drawn (UI-1169): a bar with a button is about 68, not the 56 of the offline one.
+  const [bannerHeight, setBannerHeight] = useState<number | undefined>(undefined);
   const [ctaHeight, setCtaHeight] = useState<number>(layout.ctaMinHeight);
   const [miniHeight, setMiniHeight] = useState<number>(layout.touchTargetMin);
   const [headBottom, setHeadBottom] = useState<number | undefined>(undefined);
@@ -114,7 +119,11 @@ export function SessionScreen() {
   const bannerOf = boardBanner({ online, saveBlocked, musicOut, hcGone, serverDown, bgKilled });
   const banner: StrKey | null = bannerOf?.key ?? null;
   const barUp = banner !== null || rootBar;
-  const l = boardLayout({ width: frame.width, height: frame.height, insetTop: (insets?.top ?? 0) + (barUp ? BANNER_ROOM : 0), pebble: frame.place, mini, miniHeight, ctxHeight, rowHeight, stripHeight, ctaHeight, headBottom, navBottom: insets?.bottom ?? 0,
+  const bannerTop = Math.max(BANNER_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR);
+  // The top row starts where the board's bar ends (UI-1169), never higher than the 56 measured on the prototype's offline board, so a
+  // short bar moves nothing; the root's own offline bar keeps the 56.
+  const bannerRoom = banner !== null && bannerHeight !== undefined ? Math.max(BANNER_ROOM, bannerTop + bannerHeight - (insets?.top ?? 0) - UNDER_STATUS_BAR) : BANNER_ROOM;
+  const l = boardLayout({ width: frame.width, height: frame.height, insetTop: (insets?.top ?? 0) + (barUp ? bannerRoom : 0), pebble: frame.place, mini, miniHeight, ctxHeight, rowHeight, stripHeight, ctaHeight, headBottom, topHeight, navBottom: insets?.bottom ?? 0,
     // The coach is a first-run card: the button under it is the one points bring ("continue the last set" is never on a first run).
     coach: coach ? { height: coachHeight, cta: taps.length > 0 || afterMode } : undefined });
   // Three buttons with a set on, or no room under the plate: the row is gone and its pill rides in the top row (prototype :192, :524).
@@ -134,7 +143,6 @@ export function SessionScreen() {
   useLayoutEffect(() => { setCtxHeight(layout.touchTargetMin); setRowHeight(undefined); setStripHeight(undefined); }, [wellKey, hasPlan, fontScale, frameW, frameH]);
   useEffect(() => { setDropSentence(false); }, [fontScale, frameW, frameH]);
   const measureRow = (e: LayoutChangeEvent) => { const h = Math.round(e.nativeEvent.layout.height); if (planUp) setStripHeight(h); else if (ctxUp) setRowHeight(h); else setCtxHeight(h); };
-  const bannerTop = Math.max(BANNER_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR);
 
   // A returning user before a tap may continue the last set (:532), by its archive name.
   const lastLabel = !firstRun && !taps.length && !afterMode && phase !== 'playing' && phase !== 'building' && lastAnchor !== null
@@ -148,30 +156,39 @@ export function SessionScreen() {
     else if (canBuild) primary = { label: 'session.make', onPress: () => { void a.makeSet(); } };
     else primary = { label: 'session.saveMoment', onPress: () => { void a.saveMoment(); } };
   }
+  // Where the head ends and the button starts, for the ink's quiet bands on a short phone or at large text (UI-714).
+  useQuietText({ top: headBottom, bottom: primary || afterMode || lastLabel ? frame.height - l.ctaBottom - ctaHeight : undefined });
   const { cx, cy, r } = frame.place;
   const size = plateSizeFor(r);
   const plateTop = cy - size / 2;
   const ink = pebbleInk(palette, theme === 'day', mk >= WORN_FROM);
+  /** The dark ink stands without the night text's shadow (prototype :700, `textShadow='none'`), as the number on the body screen does. */
+  const inkStyle = ink ? { color: ink, ...(ink === INK ? { textShadowRadius: 0 } : null) } : null;
   const onTap = (p: Parameters<typeof a.tapPlate>[0]) => { inkTapBloom(p, taps); a.tapPlate(p); };
   const measure = (set: (h: number) => void) => (e: LayoutChangeEvent) => set(Math.round(e.nativeEvent.layout.height));
 
   return (
     <EnterView testID="session" style={StyleSheet.absoluteFill}>
       {banner ? (
-        <View testID="board-banner" style={{ position: 'absolute', top: bannerTop, start: BANNER_SIDE, end: BANNER_SIDE }}>
+        <View testID="board-banner" onLayout={measure(setBannerHeight)} style={{ position: 'absolute', top: bannerTop, start: BANNER_SIDE, end: BANNER_SIDE }}>
           <StatusBarNote action={bannerOf?.action === 'retrySave' ? <QuietButton testID="board-retry-save" label={tr('common.tryAgain')} onPress={() => { void a.retrySave(); }} />
             : bannerOf?.action === 'hcAgain' ? <QuietButton testID="board-hc-again" label={tr('bodyScr.allowAgain')} onPress={() => { void a.hcLink(); }} />
             : bannerOf?.action === 'battery' ? <QuietButton testID="board-battery" label={tr('banner.cut.battery')} onPress={() => { void a.openPhoneSettings(); }} /> : undefined}>{tr(banner)}</StatusBarNote>
         </View>
       ) : null}
-      {/* The top row, under the status bar (MB-482): the reading's pill at the start, the avatar at the end. */}
-      <View testID="board-top" style={{ position: 'absolute', top: l.topRow, start: SIDE, end: SIDE, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <BoardPill />
-        {ctxUp && !afterMode ? (planUp ? <View testID="board-top-pills" style={styles.topPills}>{ctxPill}{planPill}</View> : ctxPill) : null}
-        <AvatarButton />
+      {/* The top row, under the status bar (MB-482): the reading's pill at the start, the avatar at the end. The avatar never gives
+          way; the pill does, and its words wrap; pills raised from the row (:192, C-14) go on with it and wrap to a line of their own
+          under it when they do not fit beside it (UI-1165). */}
+      <View testID="board-top" onLayout={measure(setTopHeight)} style={[styles.topRow, { top: l.topRow }]}>
+        <View testID="board-top-lead" style={styles.topLead}>
+          <View testID="board-pill-place" style={styles.pillPlace}><BoardPill /></View>
+          {ctxUp && !afterMode ? (planUp ? <View testID="board-top-pills" style={styles.topPills}>{ctxPill}{planPill}</View> : ctxPill) : null}
+          {ctxUp && !afterMode ? <View testID="board-top-even" style={styles.topEven} /> : null}
+        </View>
+        <View testID="board-avatar-place" style={styles.avatarPlace}><AvatarButton /></View>
       </View>
       {/* Over the plate (A11Y-07, UI-1120): at large text the head can reach it, and its buttons must still take the press. */}
-      <View testID="board-head" style={{ position: 'absolute', top: l.topRow + NOTICE_UNDER_ROW, start: SIDE, end: SIDE, alignItems: 'stretch', zIndex: HEAD_OVER_PLATE }}
+      <View testID="board-head" style={{ position: 'absolute', top: l.headTop, start: SIDE, end: SIDE, alignItems: 'stretch', zIndex: HEAD_OVER_PLATE }}
         onLayout={(e) => { const { y, height } = e.nativeEvent.layout; const bottom = Math.round(y + height); setHeadBottom(bottom); if (!dropSentence && bottom > plateTop) setDropSentence(true); }}>
         <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
         {barUp ? null : (
@@ -203,13 +220,13 @@ export function SessionScreen() {
       <View testID="pebble-word" pointerEvents="none" style={{ position: 'absolute', left: cx - r, top: cy - r, width: 2 * r, height: 2 * r, alignItems: 'center', justifyContent: 'center' }}>
         {face.kind === 'mood' ? (
           <>
-            <Txt v="voiceM" role="text" style={[styles.centre, ink ? { color: ink } : null]}>{tr(`mood.${face.anchor}` as StrKey)}</Txt>
-            <Txt v="caption" style={[styles.centre, styles.wordSub, ink ? { color: ink } : null]}>{tr('session.plateCount', { n: taps.length })}</Txt>
+            <Txt v="voiceM" role="text" style={[styles.centre, inkStyle]}>{tr(`mood.${face.anchor}` as StrKey)}</Txt>
+            <Txt v="caption" style={[styles.centre, styles.wordSub, inkStyle]}>{tr('session.plateCount', { n: taps.length })}</Txt>
           </>
         ) : face.kind === 'body' ? (
           <>
-            <Txt v="voiceM" role="text" style={[styles.centre, ink ? { color: ink } : null]}>{tr(`body.${face.bodyState}` as StrKey)}</Txt>
-            <Txt v="caption" style={[styles.centre, styles.wordSub, ink ? { color: ink } : null]}>{tr('session.plateBody')}</Txt>
+            <Txt v="voiceM" role="text" style={[styles.centre, inkStyle]}>{tr(`body.${face.bodyState}` as StrKey)}</Txt>
+            <Txt v="caption" style={[styles.centre, styles.wordSub, inkStyle]}>{tr('session.plateBody')}</Txt>
           </>
         ) : (
           <Txt v="body" tone={2} style={styles.centre}>{tr('session.plateTouch')}</Txt>
@@ -304,6 +321,12 @@ const styles = StyleSheet.create({
   wellText: { flex: 1, lineHeight: WELL.textSize * WELL.textLine },
   wellStacked: { flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start' },
   wellTextStacked: { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' },
-  topPills: { flexDirection: 'row', flexShrink: 1, gap: CTX_ROW_GAP, alignItems: 'center' },
+  topPills: { flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, gap: CTX_ROW_GAP, alignItems: 'center' },
+  topRow: { position: 'absolute', start: SIDE, end: SIDE, flexDirection: 'row', alignItems: 'flex-start', gap: CTX_ROW_GAP },
+  topLead: { flex: 1, minWidth: 0, minHeight: layout.touchTargetMin, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', alignContent: 'center', gap: CTX_ROW_GAP },
+  /** The avatar's stand-in: the raised pill is as far from the avatar as from the status pill (space-between of the three, :192). It takes no room. */
+  topEven: { width: 0, marginStart: -CTX_ROW_GAP },
+  pillPlace: { flexShrink: 1, minWidth: 0 },
+  avatarPlace: { flexShrink: 0 },
   wellBtn: { minHeight: WELL.buttonHeight, justifyContent: 'center', paddingHorizontal: space.s8 },
 });

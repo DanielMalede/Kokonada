@@ -19,7 +19,7 @@ import { EnterView } from '../../../design/pg/motion/Enter';
 import { ArtCard, SteerPill, TitleRow, TopBar, Transport, UpNextLink, WhyRow, ProgressBar } from './PlayingParts';
 import { isStopped, PlayIssueNote, usePlayIssue } from './playNotes';
 import { pm } from '../../pageMetrics';
-import { bannerExtraOf, playingLayout, STACK_BOTTOM, titleLinesOf } from './playingLayout';
+import { bannerExtraFrom, bannerExtraOf, playingLayout, STACK_BOTTOM, titleLinesOf } from './playingLayout';
 import { useSurfaceFrame } from '../../../design/pg/surface/ScreenSurface';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 
@@ -192,7 +192,11 @@ export function PlayingScreen() {
   const bannerUp = rootBar || topBar;
   const barTop = Math.max(BANNER_TOP, insets.top + UNDER_STATUS_BAR);
   const barWords = killedBar ? tr('banner.killedPlaying') : serverBar ? tr('banner.serverDownPlaying') : '';
-  const bannerExtra = topBar ? bannerExtraOf({ chars: barWords.length + (killedBar ? 1 : 0), width: frame?.width ?? win.width, fontScale, top: barTop }) : 0;
+  // The estimate is the first frame's value; once the bar has been laid out its own height is what moves the start (UI-1166).
+  const [barH, setBarH] = useState<number | null>(null);
+  useEffect(() => { if (!topBar) setBarH(null); }, [topBar]);
+  const bannerExtra = !topBar ? 0 : barH !== null ? bannerExtraFrom({ top: barTop, height: barH })
+    : bannerExtraOf({ chars: barWords.length + (killedBar ? 1 : 0), width: frame?.width ?? win.width, fontScale, top: barTop });
   const notice = aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ');
   const lay = playingLayout({
     width: frame?.width ?? win.width, height: frame?.height ?? win.height, navBottom: insets.bottom, fontScale, ended, offer: offerOpen, note: noteIssue || !online,
@@ -229,7 +233,7 @@ export function PlayingScreen() {
     <BannerContext.Provider value={bannerUp}>
       <View style={{ flex: 1 }}>
         {topBar ? (
-          <View testID="play-banner" pointerEvents="box-none" style={{ position: 'absolute', top: barTop, start: BANNER_SIDE, end: BANNER_SIDE }}>
+          <View testID="play-banner" pointerEvents="box-none" onLayout={(e) => setBarH(Math.round(e.nativeEvent.layout.height))} style={{ position: 'absolute', top: barTop, start: BANNER_SIDE, end: BANNER_SIDE }}>
             <StatusBarNote action={killedBar ? <QuietButton testID="play-banner-battery" label={tr('banner.cut.battery')} onPress={() => { void a.openPhoneSettings(); }} /> : undefined}>{barWords}</StatusBarNote>
           </View>
         ) : null}

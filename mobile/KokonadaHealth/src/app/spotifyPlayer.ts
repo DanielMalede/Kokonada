@@ -93,6 +93,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   let state = initialState();
   const subs = new Set<(s: PlayerState, cause: BoundaryCauseOrNull) => void>();
   const sounds = new Set<(s: PlayerSound) => void>();
+  const unpaused = new Set<() => void>();
   let sound: PlayerSound = 'ok';
   const refs = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
   let lastRef = 0;
@@ -184,7 +185,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     }
     if ((e.type === 'answer' || e.type === 'linked') && e.ref !== undefined) {
       const op = was.ops[e.ref];
-      if (op?.kind === 'stop') opts.trace(`stop ${e.type === 'linked' ? 'link' : op.again ? 'pause again' : 'pause'} ok=${e.ok} code=${e.type === 'answer' && !e.ok ? codeOf(e.error) : ''}`);
+      if (op?.kind === 'stop' || op?.kind === 'end') opts.trace(`${op.kind} ${e.type === 'linked' ? 'link' : op.again ? 'pause again' : 'pause'} ok=${e.ok} code=${e.type === 'answer' && !e.ok ? codeOf(e.error) : ''}`);
     }
   };
 
@@ -207,7 +208,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   const run = (f: Effect) => {
     switch (f.kind) {
       case 'link':
-        if (f.ref !== undefined && state.ops[f.ref]?.kind === 'stop') {
+        if (f.ref !== undefined && ['stop', 'end'].includes(state.ops[f.ref]?.kind ?? '')) {
           const ref = f.ref;
           void within(link(), STOP_LINK_MS, () => 'failed' as const).then((r) => dispatch({ type: 'linked', ref, ok: r === 'connected' }));
           break;
@@ -259,6 +260,15 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
         void read.then((st) => dispatch({ type: 'read', startId: id, st }));
         break;
       }
+      case 'see': {
+        const ref = f.ref;
+        const seen = remote.getPlayerState ? attemptRead() : Promise.resolve(null);
+        void seen.then((st) => dispatch({ type: 'seen', ref, st }));
+        break;
+      }
+      case 'playsOn':
+        unpaused.forEach((cb) => cb());
+        break;
       case 'why': {
         const id = f.id;
         // No timer here: with the screen off it would stand still, and the next song with it.
@@ -374,6 +384,10 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       subs.add(cb);
       return () => { subs.delete(cb); };
     },
+    watchPlaysOn(cb) {
+      unpaused.add(cb);
+      return () => { unpaused.delete(cb); };
+    },
     watchSound(cb) {
       sounds.add(cb);
       return () => { sounds.delete(cb); };
@@ -403,6 +417,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       demands.clear();
       subs.clear();
       sounds.clear();
+      unpaused.clear();
     },
   };
 }

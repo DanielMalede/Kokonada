@@ -102,7 +102,7 @@ const geminiEngine    = require('../app/services/geminiEngine');
 const featureRepo     = require('../app/repositories/audioFeatureRepo');
 const llmClient       = require('../app/services/llmClient');
 
-const { generateAndEmitPlaylist } = require('../app/sockets/biometricHandler');
+const { generateAndEmitPlaylist, _resetDebounceState } = require('../app/sockets/biometricHandler');
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────────
 
@@ -159,8 +159,10 @@ function makeState(overrides = {}) {
 }
 
 let warnSpy;
+// BE-624: one account may build ten sets, then one a minute; every case here builds for the same account, so each starts with a full budget.
 beforeEach(() => {
   jest.clearAllMocks();
+  _resetDebounceState();
   User.findById.mockResolvedValue(SPOTIFY_USER);
   MusicProfile.findOne.mockReturnValue(musicProfileQuery({
     userId: 'user-123', restingHeartRate: 60, library: LIBRARY, lastAnalyzed: new Date('2026-07-01'),

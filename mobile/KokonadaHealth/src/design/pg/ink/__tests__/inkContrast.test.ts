@@ -9,7 +9,7 @@ import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, typ
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { isEntryScreen } from '../../surface/screens';
 import { INK_CELLS } from '../inkShader';
-import { FIELD_PEAK_ALPHA, QUIET_FLOOR, brightestInk, inkPixel as shown, qaAt, quietAlpha } from '../inkModel';
+import { FIELD_PEAK_ALPHA, QUIET_FLOOR, TEXT_BOTTOM_START_DP, TEXT_TOP_END_DP, brightestInk, inkPixel as shown, qaAt, quietAlpha, quietBandStops, quietFollows } from '../inkModel';
 import { inkCell, ramp } from './__fixtures__/inkFieldReference';
 
 const MIN = 4.5;
@@ -56,6 +56,60 @@ describe('the drawn quiet profile (qaAt)', () => {
   });
   it('never exceeds the strength it was given, on a short phone too (the ramp cannot start after it ends)', () => {
     for (const h of [568, 640, 760, 844, 932]) for (let y = 0; y <= h; y += 4) { const v = qaAt(y, h, qa); expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(qa); }
+  });
+});
+
+// UI-714: the bands follow the text that stands there. At large text, or on a phone so short that the contract's zones cut the
+// hold, a screen says where its top text ends and its footer starts, and the hold reaches them.
+describe('the bands follow the text (UI-714)', () => {
+  const FRAMES = [[384, 832], [390, 844], [360, 640], [320, 568]] as const;
+  const SCALES = [1, 1.3, 2] as const;
+  const cases = FRAMES.flatMap(([w, h]) => SCALES.map((k) => [w, h, k] as [number, number, number]));
+
+  it('today\'s bands stand on a phone of the usual height at 100% text; at large text, and on a short phone, they follow', () => {
+    for (const [w, h, k] of cases) expect([w, h, k, quietFollows(h, k)]).toEqual([w, h, k, k > 1 || h <= 640]);
+  });
+
+  it.each(cases)('%s by %s at text %s: the title and the footer hold 4.5:1 over the brightest ink, to their last dp', (_w, h, k) => {
+    // The two boxes at 100%, grown with the text: a title to 200, a footer from 224 over the bottom edge.
+    const text = quietFollows(h, k) ? { topEnd: TEXT_TOP_END_DP * k, bottomStart: h - TEXT_BOTTOM_START_DP * k } : undefined;
+    const end = TEXT_TOP_END_DP * (text ? k : 1);
+    const start = h - TEXT_BOTTOM_START_DP * (text ? k : 1);
+    for (const theme of ['night', 'day'] as Theme[]) {
+      for (const scope of ['mood', 'entry'] as const) {
+        const qa = quietAlpha(theme, scope);
+        const ink = unit(brightestInk(theme, scope));
+        const reads = (y: number) => contrastOn(PEBBLE.themes[theme].text[3], { hex: shown(theme, ink, FIELD_PEAK_ALPHA[theme], qaAt(y, h, qa, text)) });
+        for (let y = 0; y <= end; y += 4) expect(reads(y)).toBeGreaterThanOrEqual(MIN - 0.02);
+        for (let y = h; y >= start; y -= 4) expect(reads(y)).toBeGreaterThanOrEqual(MIN - 0.02);
+      }
+    }
+  });
+
+  it('text that ends inside today\'s bands changes nothing: today\'s numbers are the floor', () => {
+    for (const [, h] of FRAMES) expect(quietBandStops(h, 0.5, { topEnd: 90, bottomStart: h - 100 })).toEqual(quietBandStops(h, 0.5));
+  });
+
+  it('a hold that went further fades over the same 105 dp, past the middle too, with no edge, and two bands that meet never pass the full strength twice over', () => {
+    const qa = 0.5;
+    const text = { topEnd: 300, bottomStart: 330 };
+    expect(qaAt(300, 568, qa, text)).toBeGreaterThanOrEqual(qa);
+    expect(quietBandStops(568, qa, text)[0].to).toBe(405);
+    expect(quietBandStops(568, qa, text)[1].from).toBe(225);
+    let prev = qaAt(0, 568, qa, text);
+    for (let y = 1; y <= 568; y++) {
+      const v = qaAt(y, 568, qa, text);
+      expect(v).toBeGreaterThanOrEqual(qa - 1e-9);
+      expect(v).toBeLessThanOrEqual(1 - (1 - qa) * (1 - qa) + 1e-12);
+      expect(Math.abs(v - prev)).toBeLessThan(0.02);
+      prev = v;
+    }
+  });
+
+  it('text taller than the screen is held to the edge and no further', () => {
+    const [top, bottom] = quietBandStops(568, 0.5, { topEnd: 700, bottomStart: -40 });
+    expect([top.from, top.to, bottom.from, bottom.to]).toEqual([0, 568, 0, 568]);
+    for (const p of [...top.positions, ...bottom.positions]) { expect(p).toBeGreaterThanOrEqual(0); expect(p).toBeLessThanOrEqual(1); }
   });
 });
 

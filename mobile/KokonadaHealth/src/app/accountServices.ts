@@ -72,6 +72,10 @@ export function accountServices(known?: () => AccountSession | null, beforeShown
         const sub = Outbox.addListener('outboxSent', (e) => { if (e.kind === 'consent_withdraw' && e.result !== 'not_found') cb(e.id, e.result); });
         return () => sub.remove();
       },
+      waiting: async (accountId, id) => {
+        const item = (await Outbox.list(accountId)).find((i) => i.id === id);
+        return !item ? null : item.state === 'needs_sign_in' ? 'needs_sign_in' : 'queued';
+      },
       forget: (accountId) => Outbox.forgetAccount(accountId),
       renewToken: (accountId) => keepEraseToken(accountId),
       // MB-428: the reports kept while nobody could hear them, then each one as it comes. The event's own id counts too:

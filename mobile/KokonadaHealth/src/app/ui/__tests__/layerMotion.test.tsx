@@ -1,7 +1,7 @@
 // The v3 layers move as the prototype's do (docs/build-plan/prototype.html :79-81, :96, :166, :368, :695): one rise per opening, a
 // fall after the store has let the sheet go, a pop, a pull on the handle, a toast in its place, and none of it under reduced motion.
 import React from 'react';
-import { Animated, Text } from 'react-native';
+import { Animated, StyleSheet, Text } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { PGProvider } from '../../../design/pg/theme/PGProvider';
 import { Toast } from '../../../design/pg/components/Toast';
@@ -62,6 +62,19 @@ describe('v3 layer motion', () => {
     expect(durations()).toEqual([240]);
     await act(() => new Promise((ok) => setTimeout(ok, 400)));
     expect(gone()).toHaveLength(0);
+  });
+
+  it('a dialog closed on its way in goes from where it had come, not from full strength (UI-1170)', async () => {
+    const { r, again } = await mount(<ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" onConfirm={() => {}} onCancel={() => {}} />);
+    const HALF_WAY = 0.4;
+    await act(() => timing.mock.calls.forEach(([value]) => (value as Animated.Value).setValue(HALF_WAY)));
+    await again(null);
+    const going = r.root.findAll((n) => n.props.testID === 'dialog-leaving' && typeof n.type === 'string')[0];
+    const at = going.findAll((n) => typeof n.type === 'string').map((n) => StyleSheet.flatten(n.props.style)?.opacity as unknown).filter((o) => o !== undefined)
+      .map((o) => (typeof o === 'number' ? o : (o as { __getValue(): number }).__getValue()));
+    expect(at.length).toBeGreaterThanOrEqual(2); // the scrim and the card
+    expect(Math.max(...at)).toBeLessThanOrEqual(HALF_WAY);
+    expect(Math.max(...at)).toBeGreaterThan(0);
   });
 
   it('a toast pops in .3 s and, when its time is up, leaves in .24 s and says so once', async () => {

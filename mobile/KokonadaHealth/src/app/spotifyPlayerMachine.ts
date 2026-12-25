@@ -44,8 +44,9 @@ type Start = {
   waiters: number[];
 };
 
-/** `again`: the stop's pause failed once; the link is opened again and the pause is asked for a second and last time (MB-498). */
-type Op = { kind: 'pause' } | { kind: 'resume' } | { kind: 'stop'; again?: true };
+/** `again`: the stop's pause failed once; the link is opened again and the pause is asked for a second and last time (MB-498).
+ *  `end`: the same for the pause after the last song (MB-849); nobody called it, so its number is negative and nothing waits for it. */
+type Op = { kind: 'pause' } | { kind: 'resume' } | { kind: 'stop' | 'end'; again?: true };
 
 export type MachineState = {
   disposed: boolean;
@@ -73,10 +74,12 @@ export type MachineState = {
    */
   abandoned: string[] | null;
   /**
-   * MB-498: the songs of a set that was stopped while Spotify had one of them, until it is known that Spotify paused: its answer, a
+   * MB-498, MB-849: the songs of a set that was stopped or ended while Spotify played (one of them, or what it went on to by itself), until it is known that Spotify paused: its answer, a
    * report of it paused or on something else, or a new start. While it is held, a stop whose pause fails is not a stop.
    */
   stopping: string[] | null;
+  /** The number of the last `end`: -1, -2, … */
+  lastEnd: number;
   /** MB-596: the Spotify app was closed while this set played; until a song is started again its own reports count for nothing. */
   gone: boolean;
   /** Spotify was closed while the set was paused already (a call): nothing is claimed, but what a new Spotify holds is not our song. */
@@ -136,7 +139,9 @@ export type MachineEvent = { at?: number } & (
   | { type: 'elsewhere'; on: boolean }
   /** The answer to `why`: a call or the headphones stopped the song, so it is a pause. */
   | { type: 'why'; id: number; held: boolean }
-  | { type: 'read'; startId: number; st: Report | null });
+  | { type: 'read'; startId: number; st: Report | null }
+  /** MB-849: what Spotify plays now, before the second pause after the last song. */
+  | { type: 'seen'; ref: number; st: Report | null });
 
 export type Effect =
   | { kind: 'link'; startId?: number; ref?: number }
@@ -147,6 +152,9 @@ export type Effect =
   | { kind: 'timer'; startId: number; ms: number }
   | { kind: 'clearTimer'; startId: number }
   | { kind: 'read'; startId: number }
+  | { kind: 'see'; ref: number }
+  /** MB-849: the set ended and Spotify was not paused: it may play on. */
+  | { kind: 'playsOn' }
   /** Did a call or the headphones stop the music just now? */
   | { kind: 'why'; id: number }
   | { kind: 'emit'; state: PlayerState; cause: BoundaryCauseOrNull }
@@ -154,7 +162,7 @@ export type Effect =
 
 export const initialState = (): MachineState => ({
   disposed: false, uris: [], index: -1, playing: false, msToTrackEnd: 0, actual: null, noTrack: false, start: null, lastStartId: 0,
-  playRef: null, lastOutside: null, abandoned: null, stopping: null, gone: false, away: false, elsewhere: false, ops: {},
+  playRef: null, lastOutside: null, abandoned: null, stopping: null, lastEnd: 0, gone: false, away: false, elsewhere: false, ops: {},
   context: null, clock: null, seen: null, left: null, saw: null, dropped: [], replaced: false, alone: true,
   ending: null, lastEnding: 0, theirs: false, held: false,
 });
@@ -234,19 +242,31 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
   };
 
   const begin = (i: number, cause: BoundaryCauseOrNull, ref?: number) => {
+    // MB-849: is there something to pause if the set is over now? Not when Spotify is closed or stands still.
+    const sounding = !s.gone && !s.away && (e.type === 'report' ? !e.st.isPaused : s.playing || (!!s.start && s.start.phase !== 'linking'));
+    Object.keys(s.ops).forEach((k) => { if (s.ops[Number(k)].kind === 'end') delete s.ops[Number(k)]; }); // an older set's end: this one owns the player
     supersede();
     s.gone = false; s.away = false; s.ending = null;
     if (i >= s.uris.length) {
       // Past the last track: the set is over; Spotify is paused so its autoplay does not run on.
+      if (sounding && !s.theirs) {
+        // What Spotify went on to by itself is paused too. It is known by its place, right after our last song: nothing in a report
+        // says who started a song, so any other one that comes on later is taken as the person's.
+        s.stopping = [...s.uris, ...s.dropped, ...(s.actual ? [s.actual] : []), ...(e.type === 'report' && e.st.trackUri ? [e.st.trackUri] : [])];
+      } else if (e.type === 'report' || s.theirs) s.stopping = null;
       s.index = s.uris.length; s.playing = false; s.actual = null;
-      if (!s.theirs) fx.push({ kind: 'pause' });
+      if (!s.theirs) {
+        s.lastEnd -= 1;
+        s.ops[s.lastEnd] = { kind: 'end' };
+        fx.push({ kind: 'pause', ref: s.lastEnd });
+      }
       emit(cause);
       // A play whose own track was never heard before its set ran out did not play: play() answers false.
       if (s.playRef !== null) { settle(s.playRef, false); s.playRef = null; }
       if (ref !== undefined) settle(ref);
       return;
     }
-    s.theirs = false; s.stopping = null;
+    s.theirs = false;
     s.lastStartId += 1;
     s.start = {
       id: s.lastStartId, i, uri: s.uris[i], from: s.actual, cause, phase: 'linking', byIndex: s.context !== null && (!s.replaced || s.alone), before: s.seen,
@@ -308,6 +328,9 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
     s.index = to; s.actual = r.trackUri; s.playing = !r.isPaused; s.noTrack = false; s.lastOutside = null; s.clock = null; s.left = null; s.ending = null;
     emit(cause);
   };
+
+  /** A stop or an end that Spotify did not carry out, and no newer set owns the player: a second pause would only stop that one. */
+  const unpaused = () => s.stopping !== null && !s.start && !live(s);
 
   if (s.disposed) {
     // Nothing acts after dispose (RA-44): a call answers at once and does nothing.
@@ -397,10 +420,14 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
         const op = s.ops[e.ref];
         if (op?.kind === 'resume') fx.push({ kind: 'resume', ref: e.ref }); // as before: resumed whatever the link said
         if (op?.kind === 'stop') {
-          // Paused meanwhile, or a new set owns the player: a second pause would only stop that one.
-          if (!s.stopping) { delete s.ops[e.ref]; settle(e.ref); }
+          if (!unpaused()) { delete s.ops[e.ref]; settle(e.ref); }
           else if (!e.ok) { delete s.ops[e.ref]; settle(e.ref, undefined, new Error('Spotify could not be reached to pause')); }
           else fx.push({ kind: 'pause', ref: e.ref });
+        }
+        if (op?.kind === 'end') {
+          if (!unpaused()) delete s.ops[e.ref];
+          else if (!e.ok) { delete s.ops[e.ref]; fx.push({ kind: 'playsOn' }); }
+          else fx.push({ kind: 'see', ref: e.ref }); // while the link was down the person may have started something: look first
         }
         break;
       }
@@ -408,6 +435,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       if (!st || st.id !== e.startId || st.phase !== 'linking') break;
       if (!e.ok) { fail(); break; }
       st.phase = 'sent';
+      s.stopping = null; // only now: a start whose link never opened left the old song as it was
       st.before = s.seen;
       if (st.byIndex) {
         fx.push({ kind: 'playAt', context: s.context!, index: st.i, startId: st.id }, { kind: 'timer', startId: st.id, ms: Math.min(heardMs, CONTEXT_HEARD_MS) });
@@ -420,9 +448,15 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
         if (!op) break;
         delete s.ops[e.ref];
         if (op.kind === 'pause' && (e.ok || !s.playing)) s.held = true;
-        if (op.kind === 'stop') {
+        if (op.kind === 'end') {
+          if (e.ok) s.stopping = null;
+          else if (!unpaused()) break;
+          else if (!op.again) { s.ops[e.ref] = { kind: 'end', again: true }; fx.push({ kind: 'link', ref: e.ref }); }
+          else fx.push({ kind: 'playsOn' });
+        } else if (op.kind === 'stop') {
           // Its state was emitted when it was asked for. Whether the music stopped is told by the promise alone (MB-498).
-          if (e.ok || !s.stopping) { s.stopping = null; settle(e.ref); }
+          if (e.ok) s.stopping = null;
+          if (!unpaused()) settle(e.ref);
           else if (!op.again) { s.ops[e.ref] = { kind: 'stop', again: true }; fx.push({ kind: 'link', ref: e.ref }); }
           else settle(e.ref, undefined, e.error ?? new Error('player command failed'));
         } else if (!e.ok) {
@@ -465,6 +499,14 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       fail();
       break;
     }
+    case 'seen': {
+      if (s.ops[e.ref]?.kind !== 'end') break;
+      if (e.st && s.stopping && (e.st.isPaused || !e.st.trackUri || !s.stopping.includes(e.st.trackUri))) s.stopping = null;
+      if (e.st && s.stopping) { fx.push({ kind: 'pause', ref: e.ref }); break; }
+      delete s.ops[e.ref];
+      if (s.stopping) fx.push({ kind: 'playsOn' }); // it could not be read: nothing is stopped blindly, and the person is told
+      break;
+    }
     case 'gone':
       if (!live(s) || s.start) break;
       if (!s.playing) { s.away = true; s.theirs = false; break; } // the pause has its own cause; "continue" starts the song again
@@ -502,7 +544,10 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       }
       if (st) break; // still opening the link: nothing of this start can be reported yet
       if (!live(s)) {
-        if (s.stopping && (r.isPaused || !r.trackUri || !s.stopping.includes(r.trackUri))) s.stopping = null;
+        // Another song while a stop is still being carried out is what Spotify went on to unseen, and it is stopped as our song would
+        // have been; after that, and after a set that ended by itself, it may be the person's.
+        const stopOut = Object.values(s.ops).some((o) => o.kind === 'stop');
+        if (s.stopping && (r.isPaused || !r.trackUri || (!stopOut && !s.stopping.includes(r.trackUri)))) s.stopping = null;
         // RA-41: a start that was given up began after all, with no set live: paused once.
         if (s.abandoned && r.trackUri) {
           if (!s.abandoned.includes(r.trackUri)) s.abandoned = null;

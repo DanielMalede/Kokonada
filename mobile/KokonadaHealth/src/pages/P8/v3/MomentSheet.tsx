@@ -333,7 +333,7 @@ export function MomentSheet({ momentId }: { momentId: string }) {
         busyLabel={tr('mdel.busy')}
         failedTitle={tr('mdel.failed')} failedClose={tr('common.cancel')} failed={failed ? tr('mdel.failedSub') : undefined}
         onConfirm={() => { void del(); }}
-        onCancel={() => setConfirm(false)}
+        onCancel={() => { setFailed(false); setConfirm(false); }} // RA-B28: the next "delete" asks the whole question again, not "try again"
       >
         <DeleteWhat />
         {/* L1317: the row is a glass card with the switch at its end (SWR: 46 x 28, the knob slides and the track fills in .3 s), on by default.

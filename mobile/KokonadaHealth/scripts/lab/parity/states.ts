@@ -86,6 +86,8 @@ const receipt = (steer: boolean) => playing(async (w) => {
   if (steer) await w.s().steer(-1);
   const id = w.s().set.momentId;
   if (!id) throw new Error('the set has no moment');
+  // The dashed line belongs to a press that changed the songs: the server says so on the row, and only then (BE-889).
+  if (steer) w.srv.moments.find((m) => m.momentId === id)!.trail.forEach((r) => { r.changed = true; });
   await w.s().openReceipt(id, 'playing');
   await w.settle();
   w.patch({ toast: null });

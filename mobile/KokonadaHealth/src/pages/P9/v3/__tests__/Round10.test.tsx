@@ -26,6 +26,15 @@ describe('D-6: "try now" on the pending deletion', () => {
     expect(h.s().toast?.key).toBe('delpend.tryFailed');
     expect(h.s().deletion.phase).toBe('queued');
   });
+  it.each(['locked', 'reauth_needed', 'wrong_password'] as const)('a try answered "%s" says so too (MB-853)', async (answer) => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    await act(() => h.store.setState({ deletion: { phase: 'queued', receipt: null, since: null, tries: 0, check: 'idle' } as never, screen: 'delpend', retryDeletion: (async () => answer) as never }));
+    const r = await h.mount(<DelPendScreen />);
+    await press(r.root, he('delpend.now'));
+    await flushAll();
+    expect(h.s().toast?.key).toBe('delpend.tryFailed');
+  });
 });
 
 describe('D-7: the reminder with a blocked channel', () => {

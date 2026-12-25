@@ -60,6 +60,19 @@ describe('accountServices', () => {
       expect(told.mock.calls).toEqual([['wd-g', 'needs_sign_in'], ['wd-g', 'done']]);
     });
 
+    it('what an account\'s item waits for is read from the outbox itself, signed out too (MB-854)', async () => {
+      const { mod, s } = fakeOutbox();
+      expect(await accountServices().outbox!.waiting!('a', 'wd-g')).toBeNull(); // no module
+      modules.KokonadaOutbox = mod;
+      const box = accountServices().outbox!;
+      await box.enqueue({ kind: 'consent_withdraw', id: 'wd-g', accountId: 'a', grantId: 'g', clientAt: '2026-12-01T00:00:00Z', deviceId: 'd' });
+      expect([await box.waiting!('a', 'wd-g'), await box.waiting!('b', 'wd-g'), await box.waiting!('a', 'wd-x')]).toEqual(['queued', null, null]);
+      s.items[0].state = 'sending';
+      expect(await box.waiting!('a', 'wd-g')).toBe('queued');
+      s.items[0].state = 'needs_sign_in';
+      expect(await box.waiting!('a', 'wd-g')).toBe('needs_sign_in');
+    });
+
     it('a waiting deletion is taken back by its account and id, and only its own confirmation is told', async () => {
       const { mod, s } = fakeOutbox();
       modules.KokonadaOutbox = mod;

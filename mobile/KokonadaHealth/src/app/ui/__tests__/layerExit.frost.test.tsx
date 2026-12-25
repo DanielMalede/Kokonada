@@ -5,6 +5,7 @@ import { StyleSheet, Text } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { LayerExitHost } from '../../../design/pg/components/layers';
 import { GlassPanel, GlassSinkContext, type GlassSink } from '../../../design/pg/glass/GlassPanel';
+import { FROST_CEILING_MS } from '../../../design/pg/glass/frostFirst';
 import { opacityOf } from '../../../design/pg/__tests__/__fixtures__/render';
 import { ErasureDialog, Sheet, UiProvider } from '../primitives';
 
@@ -68,10 +69,19 @@ describe.each(LAYERS)('a %s that closes', (_kind, leavingId, layer) => {
     const { r, close } = await open(false);
     expect(mockCapture).toHaveBeenCalledTimes(1);
     mockCapture.mockClear();
+    await act(() => new Promise<void>((ok) => { setTimeout(() => ok(), FROST_CEILING_MS + 60); })); // it set off without it
     await close();
     expect(hosts(r.root, leavingId)).toHaveLength(1);
     expect(hosts(r.root, 'glass.frost.picture')).toHaveLength(0);
     expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it('closed while it still waits for its frost it was never seen, so nothing of it goes (UI-1170)', async () => {
+    const { r, close } = await open(false);
+    await close();
+    expect(hosts(r.root, leavingId)).toHaveLength(0);
+    await act(() => arrive({ dispose: () => undefined }));
+    expect(hosts(r.root, leavingId)).toHaveLength(0);
   });
 
   it('pictures the screen once for as long as it is open, however often it is laid out or drawn again', async () => {

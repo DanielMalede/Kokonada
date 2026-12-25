@@ -24,7 +24,7 @@ async function endOtherPhoneSet({ userId, did, unknown = false }) {
   if (!did) return NONE;
   const setId = (await live.get(engine.keyOf.cur(uid)))?.live;
   const s = setId ? await live.get(engine.keyOf.live(uid, setId)) : null;
-  if (!s || s.userId !== uid || s.did === did || (s.did === undefined && !unknown)) return NONE;
+  if (!s || s.userId !== uid || s.did === did || (s.did == null && !unknown)) return NONE;
   const r = await idemClaim.once(`idem:${uid}:set_end_other:${setId}`, P.IDEM_TTL_S, async () => {
     const phones = notifier.collectingNotifier(uid);
     const out = await engine.serverEnd({ userId: uid, setId, reason: 'other_phone', notify: phones.notify });

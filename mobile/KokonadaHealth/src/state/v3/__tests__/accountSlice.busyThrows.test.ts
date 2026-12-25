@@ -4,9 +4,9 @@ import { accountHarness, FakeLocal } from './__fixtures__/accountHarness';
 
 const boom = (): never => { throw new Error('gone'); };
 const tick = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r) => setTimeout(r, 0)); };
-async function known() {
+async function known(opts: { emailAccounts?: boolean } = {}) {
   const local = new FakeLocal();
-  const h = await accountHarness({ signedIn: 'uA', local });
+  const h = await accountHarness({ signedIn: 'uA', local, ...opts });
   h.lock.can = 'ok';
   return { h, local };
 }
@@ -80,7 +80,7 @@ describe('the mailed code', () => {
 
 describe('the password and the address', () => {
   it.each(['changePassword', 'requestEmailChange'] as const)('%s throws: failed, and the used code is not kept', async (call) => {
-    const { h } = await known();
+    const { h } = await known({ emailAccounts: true });
     h.signIn({ id: 'uA', kind: 'email', email: 'me@example.com', newPhoneUntil: null });
     h.store.setState({ stepUpToken: 'used' });
     h.account[call] = async () => boom();
@@ -89,7 +89,7 @@ describe('the password and the address', () => {
   });
 
   it('the code of the new address: failed, not a rejection', async () => {
-    const { h } = await known();
+    const { h } = await known({ emailAccounts: true });
     h.account.confirmEmailChange = async () => boom();
     expect(await h.s().confirmEmailChange('123456')).toBe('failed');
   });

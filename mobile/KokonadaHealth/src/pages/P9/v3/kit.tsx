@@ -21,6 +21,7 @@ import { SwitchTrack, toggleValueText } from '../../../design/pg/components/Togg
 import { useUi } from '../../../app/ui/primitives';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { BannerContext } from '../../../app/ui/surfaceScreen';
+import { useQuietFoot } from '../../../design/pg/surface/quietText';
 
 /** The row title is 16/500 (the prototype's `.row b`); its sub line is 13/1.4 (`.row small`). */
 export const ROW_TITLE = { size: PEBBLE.typography.scale.body.sizeSp['100%'], weight: PEBBLE.typography.scale.label.weights[1] };
@@ -141,6 +142,7 @@ export function PageScroll({ children, testID, covered = false, top, footer, gap
   const message = plain || pinned;
   const clear = message ? 0 : Math.min(SCROLL_TOP_CLEAR, start);
   const side = message ? PLAIN_SIDE : layout.screenX;
+  const footLaidOut = useQuietFoot(!!footer);
   return (
     <EnterView testID={testID} covered={covered}>
       <GlassScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flex: 1, marginTop: clear }}
@@ -148,7 +150,7 @@ export function PageScroll({ children, testID, covered = false, top, footer, gap
         contentContainerStyle={{ paddingTop: start - clear, paddingHorizontal: side, paddingBottom: footer ? layout.gap : space.s40, gap }}>
         {children}
       </GlassScrollView>
-      {footer ? <View testID="screen-footer" style={{ paddingHorizontal: side, paddingTop: layout.gap, paddingBottom: message ? PLAIN_BOTTOM : space.s24 }}>{footer}</View> : null}
+      {footer ? <View testID="screen-footer" onLayout={footLaidOut} style={{ paddingHorizontal: side, paddingTop: layout.gap, paddingBottom: message ? PLAIN_BOTTOM : space.s24 }}>{footer}</View> : null}
     </EnterView>
   );
 }

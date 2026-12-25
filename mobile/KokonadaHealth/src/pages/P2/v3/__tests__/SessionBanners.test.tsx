@@ -4,6 +4,8 @@ import React from 'react';
 import { act, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { t } from '../../../../i18n/v3/t';
+import { StyleSheet } from 'react-native';
+import { SystemInsetsContext } from '../../../../design/v2/insets/systemInsets';
 import { SessionScreen } from '../SessionScreen';
 
 const host = (root: any, id: string) => root.findAll((n: any) => n.props.testID === id && typeof n.type === 'string');
@@ -35,4 +37,29 @@ describe('the board\'s banners', () => {
     expect(texts(host(r.root, 'board-banner')[0])).toContain(t('save.noSpace', 'he'));
     expect(host(r.root, 'board-hc-again')).toHaveLength(0);
   });
+
+  // UI-1169 (RA-B29): a bar with a button is about 68 high, not the 56 the room was measured on: the top row starts under it.
+  it('a bar with a button: the top row starts under the bar as it is drawn', async () => {
+    const h = await harness({ granted: true });
+    await act(() => h.store.setState((s: any) => ({ grantId: s.grantId ?? 'g1', device: { ...s.device, hcLost: true } }) as never));
+    const insets = { top: 24, bottom: 0, start: 0, end: 0, keyboard: 0 };
+    const r = await h.mount(<SystemInsetsContext.Provider value={insets}><SessionScreen /></SystemInsetsContext.Provider>);
+    const bar = host(r.root, 'board-banner')[0];
+    await act(async () => { bar.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 68 } } }); });
+    const barTop = StyleSheet.flatten(host(r.root, 'board-banner')[0].props.style).top;
+    const rowTop = StyleSheet.flatten(host(r.root, 'board-top')[0].props.style).top;
+    expect(rowTop).toBeGreaterThanOrEqual(114);
+    expect(rowTop).toBeGreaterThanOrEqual(barTop + 68);
+  });
+  it('a short bar moves nothing: the room stays the 56 of the prototype', async () => {
+    const h = await harness({ granted: true });
+    await act(() => h.store.setState((s: any) => ({ grantId: s.grantId ?? 'g1', device: { ...s.device, hcLost: true } }) as never));
+    const insets = { top: 24, bottom: 0, start: 0, end: 0, keyboard: 0 };
+    const r = await h.mount(<SystemInsetsContext.Provider value={insets}><SessionScreen /></SystemInsetsContext.Provider>);
+    const before = StyleSheet.flatten(host(r.root, 'board-top')[0].props.style).top;
+    await act(async () => { host(r.root, 'board-banner')[0].props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 40 } } }); });
+    expect(StyleSheet.flatten(host(r.root, 'board-top')[0].props.style).top).toBe(before);
+    expect(before).toBe(24 + 56 + 8);
+  });
 });
+

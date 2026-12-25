@@ -3,7 +3,7 @@
 // bigger than its own size, hidden under .3 of it. Pure, so every phone and text size is tested without a device: no scroll at normal text on a
 // phone the prototype's size, the transport reachable at large text, no target under 48, the cover under the Spotify mark, the notice and the
 // progress line counted.
-import { playingLayout, coverNatural, linesOf, titleLinesOf, PLAYING_TARGETS, COVER_MIN, LOGO_ROOM, STACK_BOTTOM, UNDER_BANNER, bannerExtraOf, type PlayingIn } from '../playingLayout';
+import { playingLayout, coverNatural, linesOf, titleLinesOf, PLAYING_TARGETS, COVER_MIN, LOGO_ROOM, STACK_BOTTOM, UNDER_BANNER, bannerExtraOf, bannerExtraFrom, type PlayingIn } from '../playingLayout';
 import { navLift } from '../../../../design/pg/components/metrics';
 
 const PHONES = [
@@ -188,5 +188,18 @@ describe('the killed-in-the-background bar is longer than the server bar: it pus
     expect(l.stack).toBeCloseTo(l.heights.steer + 8 + l.heights.why, 5);
     expect(l.bottoms.why).toBe(STACK_BOTTOM);
     expect(l.bottoms.steer).toBeCloseTo(STACK_BOTTOM + l.heights.why + 8, 5);
+  });
+});
+
+describe('the bar measured on the screen (UI-1166)', () => {
+  it('a bar taller than the 112 allows moves the start by what it measured; one that fits leaves it', () => {
+    expect(bannerExtraFrom({ top: 46, height: 48 })).toBe(0);
+    expect(bannerExtraFrom({ top: 46, height: 150 })).toBe(Math.ceil(46 + 150 + 8 - UNDER_BANNER));
+    expect(bannerExtraFrom({ top: 46, height: 150 })).toBeGreaterThan(bannerExtraFrom({ top: 46, height: 120 }));
+  });
+  it('the estimate and the measure agree when the bar is the height the estimate guessed', () => {
+    const chars = 107;
+    const guess = bannerExtraOf({ chars, width: 384, fontScale: 2, top: 46 });
+    expect(bannerExtraFrom({ top: 46, height: 112 - 46 + guess - 8 })).toBe(guess);
   });
 });

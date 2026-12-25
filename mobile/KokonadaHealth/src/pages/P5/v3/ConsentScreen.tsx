@@ -64,7 +64,6 @@ export function ConsentScreen() {
 
   const actions = (
     <>
-      <View testID="consent-actions-rule" style={{ height: stroke.hairline, backgroundColor: rgba(c.hairline), marginHorizontal: -space.s24, marginBottom: space.s12 }} />
       {note && grantId ? <GlassNote role="alert" testID="consent-note" text={tr(note)} /> : null}
       {grantId ? (
         <GlassButton label={tr('wd.go')} onPress={() => setConfirm(true)} size="cta" style={{ minHeight: 50 }} />
@@ -100,7 +99,7 @@ export function ConsentScreen() {
       {/* Only the sheet is hidden from TalkBack while the withdrawal is asked; the dialog is its sibling, so it stays reachable. */}
       <View testID="consent-behind" style={{ flex: 1 }} importantForAccessibility={confirm ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={confirm}>
       {/* The shield, the title and the lead stay; the short tile and the sections scroll under them (:516-517). */}
-      <Sheet testID="consent-sheet" tall actions={actions} head={(
+      <Sheet testID="consent-sheet" tall fadeBody actions={actions} head={(
         <View testID="consent-head" style={{ gap: space.s12 }}>
           <View style={{ marginTop: space.s4 }}><Glyph name="shield" sizeDp={28} color={rgba(c.text2)} testID="consent-shield" /></View>
           {grantId ? <QuietButton underline testID="consent-back" label={tr('common.back')} onPress={() => a.back()} style={LINK_START} /> : null}

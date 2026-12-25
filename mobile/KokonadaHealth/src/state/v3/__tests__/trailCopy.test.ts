@@ -9,8 +9,8 @@ const row = (over: Partial<MomentRowView>): MomentRowView => ({ src: 'user', kin
 
 it('a press that changed the songs, and an accepted offer, say it in the prototype\'s words', () => {
   expect([trailKey(row({ changed: true })), trailKey(row({ changed: true, d: 1 }))]).toEqual(['trail.steer.softer', 'trail.steer.livelier']);
-  expect(trailKey(row({ src: 'hr', kind: 'offer_accepted' }))).toBe('trail.offer_accepted.softer');
-  expect(trailKey(row({ src: 'hr', kind: 'offer_accepted', d: 1 }))).toBe('trail.offer_accepted.livelier');
+  expect(trailKey(row({ src: 'hr', kind: 'offer_accepted', changed: true }))).toBe('trail.offer_accepted.softer');
+  expect(trailKey(row({ src: 'hr', kind: 'offer_accepted', d: 1, changed: true }))).toBe('trail.offer_accepted.livelier');
   expect(t('trail.steer.softer', 'he')).toBe('ביקשת רך יותר: מהשיר הבא כל המשך הסט רך יותר מעט.');
   expect(t('trail.offer_accepted.livelier', 'he')).toBe('הוצע כוונון לפי הדופק, ואישרת: מהשיר הבא כל המשך הסט חי יותר מעט.');
 });

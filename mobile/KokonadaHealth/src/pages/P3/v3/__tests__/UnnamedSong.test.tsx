@@ -34,3 +34,17 @@ it('the mini player', async () => {
   const r = await h.mount(<MiniPlayer />);
   expect(texts(r.root)).toContain(words);
 });
+
+it('the receipt opened during the set: the next rows say the words, and TalkBack reads them, not an empty row', async () => {
+  const h = await unnamed();
+  const r = await h.mount(<PebbleRoot />);
+  await flush();
+  await act(() => h.s().openReceipt(h.s().set.momentId as string, 'playing'));
+  await flush();
+  const rows = r.root.findAll((n) => n.props.testID === 'rcpt-track' && typeof n.type === 'function' && n.props.accessibilityLabel !== undefined);
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) {
+    expect(row.props.accessibilityLabel).toBe(words);
+    expect(texts(row)).toContain(words);
+  }
+});

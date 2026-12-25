@@ -30,12 +30,21 @@ async function urisOf(uid, setId) {
 }
 
 // BE-882: one account has one session playlist, written by a build and by this rewrite. They take turns, so a rewrite in flight
-// lands before the next set's songs, never on top of them.
+// lands before the next set's songs, never on top of them. BE-908: a turn holds the line for TURN_MAX_MS at most (a Spotify call
+// is cut at 8 s by itself), so one that hangs never stops the writes after it.
+const TURN_MAX_MS = 10_000;
+/** `p`, or nothing after TURN_MAX_MS. */
+function capped(p) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, TURN_MAX_MS); });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
 const turns = new Map(); // userId -> the last write in line
 function inTurn(userId, fn) {
   const uid = String(userId);
-  const mine = (turns.get(uid) ?? Promise.resolve()).then(fn);
-  const over = mine.catch(() => {});
+  const before = turns.get(uid) ?? Promise.resolve();
+  const mine = before.then(fn);
+  const over = before.then(() => capped(mine)).catch(() => {});
   turns.set(uid, over);
   over.then(() => { if (turns.get(uid) === over) turns.delete(uid); });
   return mine;
@@ -74,7 +83,8 @@ function schedule(userId, setId) {
     try {
       while (job.again) {
         job.again = false;
-        await inTurn(uid, () => writeOnce(uid, job.setId));
+        const { setId: now } = job;
+        await inTurn(uid, () => capped(writeOnce(uid, now)));
       }
     } catch {
       console.warn('[tailPlaylist] rewrite skipped');

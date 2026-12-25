@@ -96,7 +96,7 @@ export function BoardPill() {
     <GlassPanel usage="secondaryCta" radius={radius.pill} testID="status-pill" style={styles.pill}>
       <View accessible accessibilityLabel={status.text} style={styles.pillRow}>
         {status.dot ? <Txt v="caption" medium style={{ color: palette.a }}>●</Txt> : null}
-        <Txt v="caption" medium>{status.text}</Txt>
+        <Txt v="caption" medium style={styles.words}>{status.text}</Txt>
       </View>
     </GlassPanel>
   );
@@ -104,5 +104,7 @@ export function BoardPill() {
 
 const styles = StyleSheet.create({
   pill: { minHeight: 34, justifyContent: 'center', paddingHorizontal: PILL_PAD_X },
-  pillRow: { flexDirection: 'row', alignItems: 'center', gap: PILL_DOT_GAP },
+  pillRow: { flexDirection: 'row', alignItems: 'center', gap: PILL_DOT_GAP, flexShrink: 1, minWidth: 0 },
+  // UI-1165: the pill gives way before the avatar; its words wrap instead of running under it.
+  words: { flexShrink: 1 },
 });

@@ -5,10 +5,13 @@ import { accountMount, act } from '../../../../app/ui/__tests__/__fixtures__/acc
 import { Secure } from '../../../../native';
 import { EmChgSheet, PwChgSheet, StepUpSheet } from '../StepUpSheets';
 import { GLinkSheet, GUnlinkDialog } from '../GoogleLinkSheets';
+import { DelDialog } from '../DeleteSheets';
+import { ExpAuthDialog } from '../ExportSheets';
 
 it.each([
   ['the code', StepUpSheet], ['the password change', PwChgSheet], ['the address change', EmChgSheet],
   ['adding Google', GLinkSheet], ['taking Google off', GUnlinkDialog],
+  ['deleting the account', DelDialog], ['the password before a copy', ExpAuthDialog], // MB-855: they open outside the vault too
 ] as Array<[string, React.ComponentType]>)('%s: secure while shown, released after', async (_n, Sheet) => {
   const on = jest.spyOn(Secure, 'setSecure');
   const h = await accountMount({ emailAccounts: true });

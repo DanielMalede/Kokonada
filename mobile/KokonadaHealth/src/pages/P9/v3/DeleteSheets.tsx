@@ -13,13 +13,17 @@ import { whenText } from '../../../i18n/v3/format';
 import { space } from '../../../app/theme/pebble';
 import { GlassCta } from './kit';
 import { useOnce } from './useOnce';
+import { useSecureScreen } from '../../../native/secureScreen';
 
 export function LogoutSheet() {
   const tr = useT();
   const a = useActions();
-  const pendingDeletes = useApp((s) => s.pendingDeletes.length);
+  // A moment that already left for the server once may be there: signing out turns it into a deletion that is owed (MB-856), so it is
+  // named with the deletions and not with the moments that never went up.
+  const maybeUp = useApp((s) => s.pendingMoments.filter((m) => m.sent).length);
+  const pendingDeletes = useApp((s) => s.pendingDeletes.length) + maybeUp;
   const pendingForgets = useApp((s) => s.pendingForgets.length);
-  const pendingMoments = useApp((s) => s.pendingMoments.length);
+  const pendingMoments = useApp((s) => s.pendingMoments.length) - maybeUp;
   const withdrawPending = useApp((s) => s.withdrawPending !== null);
   const pendingReports = useApp((s) => s.pendingReports.length);
   const spotifyOwed = useApp((s) => s.spotifyOwed !== null);
@@ -65,6 +69,7 @@ const DEL_NOTE: Partial<Record<DeleteOutcome, StrKey>> = {
 export function DelDialog() {
   const tr = useT();
   const a = useActions();
+  useSecureScreen();
   const { session, online, serverDown, deviceLock, phase } = useApp(useShallow((s) => ({ session: s.session, online: s.online, serverDown: s.serverDown, deviceLock: s.deviceLock, phase: s.deletion.phase })));
   const [pw, setPw] = useState('');
   const [note, setNote] = useState<StrKey | null>(null);

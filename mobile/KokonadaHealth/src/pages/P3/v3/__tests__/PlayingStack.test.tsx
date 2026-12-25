@@ -6,9 +6,12 @@ import React from 'react';
 import { act, press, byTestId, phone, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PlayingScreen } from '../PlayingScreen';
+import { bannerExtraFrom } from '../playingLayout';
+import { StyleSheet } from 'react-native';
 import { t } from '../../../../i18n/v3/t';
 
 const he = (k: Parameters<typeof t>[0]) => t(k, 'he');
+const flatStyle = (n: any) => StyleSheet.flatten(n.props.style) as { height: number };
 const host = (root: any, id: string) => root.findAll((n: any) => n.props.testID === id && typeof n.type === 'string');
 /** The prototype's reference render is 390 by 844 at normal text; the fixtures' own window is the owner's phone (384 by 832). */
 const REF = { width: 390, height: 844, scale: 2, fontScale: 1 };
@@ -242,5 +245,23 @@ describe('playing: Android stopped the app in the background (UI-1127, prototype
     const footer = host(r.root, 'screen-footer')[0];
     expect(footer.findAll((x: any) => x.props.testID === 'steer' && typeof x.type === 'string').length).toBeGreaterThan(0);
     expect(host(r.root, 'play-banner')).toHaveLength(1);
+  });
+});
+
+describe('playing: the bar is measured (UI-1166)', () => {
+  const room = (root: any) => host(root, 'play-banner-room')[0];
+  it('a bar taller than the estimate moves the content down by what it measured; one that fits the 112 leaves the content where it is', async () => {
+    const h = await harness({ granted: true });
+    await h.toPlaying();
+    await act(async () => { h.store.setState({ bgKilledPlaying: true } as never); });
+    const r = await h.mount(<PlayingScreen />);
+    const bar = host(r.root, 'play-banner')[0];
+    await act(async () => { bar.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 220 } } }); });
+    const tall = room(r.root);
+    expect(tall).toBeDefined();
+    const top = 46;
+    expect(flatStyle(tall).height).toBe(bannerExtraFrom({ top, height: 220 }));
+    await act(async () => { bar.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 48 } } }); });
+    expect(room(r.root)).toBeUndefined();
   });
 });

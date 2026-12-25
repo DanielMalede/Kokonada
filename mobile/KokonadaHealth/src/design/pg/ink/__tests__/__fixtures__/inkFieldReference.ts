@@ -51,6 +51,8 @@ export type FieldParams = {
   p: Rgb; s: Rgb; a: Rgb;
   /** Leave the warp out (a clean spiral, for the full-cycle test). */
   warp?: boolean;
+  /** The noise of the strength at its top, wherever it is: the brightest the field can be there. */
+  fullNoise?: boolean;
 };
 
 export const ramp = (c: Pick<FieldParams, 'p' | 's' | 'a'>, f: number): Rgb => {
@@ -73,7 +75,7 @@ export function inkCell(X: number, Y: number, c: FieldParams): { phase: number; 
   const wy = warp ? fbm(X / 150 + 5.2, Y / 150 - c.tt * 0.05) - 0.5 : 0;
   const ang = Math.atan2(dy + 150 * wy, dx + 150 * wx);
   let ph = Math.hypot(dx + 150 * wx, dy + 150 * wy) / 300 + ang / TAU - c.tt * 0.055;
-  const int = 0.55 + 0.6 * fbm(X / 110 - c.tt * 0.03, Y / 110 + c.tt * 0.02);
+  const int = 0.55 + 0.6 * (c.fullNoise ? 1 : fbm(X / 110 - c.tt * 0.03, Y / 110 + c.tt * 0.02));
   ph = fract(ph);
   const rgb = ramp(c, ph);
   const e = smooth(c.ro - 30, c.ro + 40, r);

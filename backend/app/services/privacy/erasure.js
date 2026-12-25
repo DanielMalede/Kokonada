@@ -141,7 +141,7 @@ async function eraseUserChildData(userId, { emailHash } = {}) {
     MomentTracks.deleteMany({ userId }), SentenceReport.deleteMany({ userId }), // BE-843: the sentence reports (H-13)
     LearningRow.deleteMany({ userId }),
     NextPlan.deleteMany({ userId }),
-    Device.deleteMany({ userId }),
+    // Not here: the phone's Device row, which goes last (BE-913, below).
     EmailChange.deleteMany({ userId }),
     AuthCode.deleteMany({ userId }),
     // RA-3: the address filter is its own call, so the lockstep parsers of this list see every model above.
@@ -153,8 +153,8 @@ async function eraseUserChildData(userId, { emailHash } = {}) {
   // J2 (P13 decision): LAST, once every other collection is gone, as in scripts/gdpr-delete.js. A deletion
   // that stops part-way then leaves the account with its whole consent history, the withdrawal row above
   // included, so it reads withdrawn; in the same Promise.all, the history could be erased while the
-  // health data it covers stayed. Before the Redis purge, so the cascade still reads as one list.
-  await ConsentRecord.deleteMany({ userId });
+  // health data it covers stayed. BE-913: then the Device, whose row keeps the erase token of a retry good until here.
+  await ConsentRecord.deleteMany({ userId }); await Device.deleteMany({ userId });
   await purgeUserKeys(userId);
   // SEC-380-2 (track 4): every instance drops the heart-rate state its offer engine holds for the user, and every
   // offer key of the user (offer:set/hr/user/lock) goes. Best-effort like the purge above: the keys self-expire

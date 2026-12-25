@@ -46,6 +46,8 @@ export interface PlayerPort {
   subscribe(cb: (s: PlayerState, cause: BoundaryCauseOrNull) => void): () => void;
   /** Tells each change of `PlayerSound` (it starts at 'ok'). Absent: the player cannot tell. */
   watchSound?(cb: (sound: PlayerSound) => void): () => void;
+  /** MB-849: the last song ended and Spotify, asked twice to pause, did not: it may play on. */
+  watchPlaysOn?(cb: () => void): () => void;
   /**
    * MB-478: opens the link to the player now. Non-interactive never shows anything; interactive (a button the person
    * pressed) may show the player's own one-time sign-in. Absent: the player needs no link.

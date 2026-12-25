@@ -20,6 +20,9 @@ jest.mock('../app/config/redis', () => {
   const keys = new Set();
   const fake = {
     scan: async () => ['0', []],
+    // BE-879: ending the account's Spotify sets and dropping their held songs reads the live store (get). No set exists in this test, so
+    // nothing is stored; a Redis that cannot even answer is now a failed erasure step (setPools), never a silent pass.
+    get: async () => null,
     del: async (...args) => args.reduce((n, k) => n + (keys.delete(k) ? 1 : 0), 0),
   };
   return { getRedis: () => fake };

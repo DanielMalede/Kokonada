@@ -138,6 +138,7 @@ export function ExpSheet() {
 export function ExpAuthDialog() {
   const tr = useT();
   const a = useActions();
+  useSecureScreen();
   const kind = useApp((s) => s.session?.kind);
   const [pw, setPw] = useState('');
   const [err, setErr] = useState<StrKey | null>(null);

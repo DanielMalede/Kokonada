@@ -79,7 +79,7 @@ const MusicProfile   = require('../app/models/MusicProfile');
 const BiometricLog   = require('../app/models/BiometricLog');
 const MedicalProfile = require('../app/models/MedicalProfile');
 const spotify        = require('../app/services/spotify');
-const { generateAndEmitPlaylist, formatGenTargetsLog } = require('../app/sockets/biometricHandler');
+const { generateAndEmitPlaylist, formatGenTargetsLog, _resetDebounceState } = require('../app/sockets/biometricHandler');
 
 const HANDLER_SRC = fs.readFileSync(path.join(__dirname, '..', 'app', 'sockets', 'biometricHandler.js'), 'utf8');
 
@@ -123,8 +123,10 @@ async function heartRun() {
 // The ruled shape, whole: tag, reqId, a count, the coarse band. Nothing else may appear.
 const RULED_SHAPE = /^\[gen\.targets\] reqId=req-zk taps=\d+ tempoBand=(resting|active|peak|null|undefined)$/;
 
+// BE-624: one account may build ten sets, then one a minute; every case here builds for the same account, so each starts with a full budget.
 beforeEach(() => {
   jest.clearAllMocks();
+  _resetDebounceState();
   axios.post.mockResolvedValue({ status: 200, data: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(PARAMS) } }] } });
   for (const l of ['warn', 'info', 'error', 'log']) jest.spyOn(console, l).mockImplementation(() => {});
   User.findById.mockResolvedValue(USER);

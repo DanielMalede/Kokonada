@@ -14,12 +14,17 @@ class Remote implements RemoteLike {
   away = false;
   /** Pauses Spotify still refuses although the link is up. */
   refusals = 0;
+  /** App Remote drops just as this pause is asked for. */
+  drops = false;
+  /** Pauses that are taken and never answered. */
+  hangs = 0;
+  position = 1_000;
   silent = false;
   gate: Promise<void> | null = null;
   asked: string[] = [];
   private cbs = new Set<(s: RemoteState) => void>();
   private closed = new Set<() => void>();
-  tell() { if (this.up) this.cbs.forEach((c) => c({ trackUri: this.current, isPaused: this.paused, positionMs: 1_000, durationMs: 180_000 })); }
+  tell() { if (this.up) this.cbs.forEach((c) => c({ trackUri: this.current, isPaused: this.paused, positionMs: this.position, durationMs: 180_000 })); }
   private need() { if (!this.up) throw Object.assign(new Error('not connected'), { code: 'CONNECTION_FAILED' }); }
   async isConnected() { return this.up; }
   async connect() {
@@ -27,11 +32,14 @@ class Remote implements RemoteLike {
     if (this.gate) await this.gate;
     if (this.away) throw new Error('no Spotify');
     this.up = true;
+    this.tell(); // as App Remote does when its state stream opens
   }
   async playUri(uri: string) { this.asked.push('play'); this.need(); this.current = this.silent ? null : uri; this.paused = this.silent; this.tell(); }
   async pause() {
     this.asked.push('pause');
+    if (this.drops) { this.drops = false; this.up = false; }
     this.need();
+    if (this.hangs > 0) { this.hangs -= 1; return new Promise<never>(() => undefined); }
     if (this.refusals > 0) { this.refusals -= 1; throw Object.assign(new Error('refused'), { code: 'CONNECTION_FAILED' }); }
     this.paused = true;
     this.tell();
@@ -90,6 +98,27 @@ describe('ending a set', () => {
     expect(remote.paused).toBe(true);
   });
 
+  it('the link dropped before the last song ended, and Spotify went on unseen: the stop opens the link and pauses it', async () => {
+    const { remote, player } = await playing();
+    remote.up = false;
+    remote.current = 'spotify:track:radio';
+    await expect(player.stop()).resolves.toBeUndefined();
+    expect([remote.current, remote.paused, remote.asked]).toEqual(['spotify:track:radio', true, ['pause', 'connect', 'pause']]);
+  });
+
+  it('a stop that was not done, then a new set whose link does not open: the next stop still pauses the old song', async () => {
+    const { remote, player } = await playing();
+    remote.up = false;
+    remote.away = true;
+    await expect(player.stop()).rejects.toThrow();
+    expect(await player.play([URIS[1]])).toBe(false);
+    remote.asked = [];
+    await expect(player.stop()).rejects.toThrow();
+    remote.away = false;
+    await expect(player.stop()).resolves.toBeUndefined();
+    expect([remote.current, remote.paused, remote.asked]).toEqual([URIS[0], true, ['pause', 'connect', 'pause', 'connect', 'pause']]);
+  });
+
   it('a second stop while the first tries again: both end, and the music is paused', async () => {
     const { remote, player } = await playing();
     let open: () => void = () => undefined;
@@ -129,6 +158,106 @@ describe('ending a set', () => {
     remote.asked = [];
     await expect(player.stop()).resolves.toBeUndefined();
     expect([none.asked, remote.asked]).toEqual([['pause'], ['pause']]);
+  });
+});
+
+describe('the last song ends and Spotify is not paused (MB-849)', () => {
+  const RADIO = 'spotify:track:radio';
+  const settle = async () => { for (let i = 0; i < 5; i++) await tick(); };
+  async function lastSong() {
+    const remote = new Remote();
+    const player = spotifyPlayer(remote);
+    let told = 0;
+    player.watchPlaysOn!(() => { told += 1; });
+    expect(await player.play([URIS[0]])).toBe(true);
+    remote.asked = [];
+    /** Our song ran out and Spotify went on to a song of its own. */
+    const autoplay = () => { remote.current = RADIO; remote.tell(); };
+    return { remote, player, autoplay, told: () => told };
+  }
+  /** The first pause fails for want of a link, which opens again only when `open` is called. */
+  async function linkOut() {
+    const w = await lastSong();
+    let open: () => void = () => undefined;
+    w.remote.gate = new Promise((r) => { open = r; });
+    w.remote.drops = true;
+    w.autoplay();
+    await settle();
+    expect(w.remote.asked).toEqual(['pause', 'connect']);
+    return { ...w, open };
+  }
+
+  it('the link dropped: it is opened again and the song Spotify went on to is paused', async () => {
+    const { remote, autoplay, told } = await lastSong();
+    remote.drops = true;
+    autoplay();
+    await settle();
+    expect([remote.current, remote.paused, remote.asked, told()]).toEqual([RADIO, true, ['pause', 'connect', 'pause'], 0]);
+  });
+
+  it('refused twice: told once, and not asked for ever', async () => {
+    const { remote, autoplay, told } = await lastSong();
+    remote.refusals = 5;
+    autoplay();
+    await settle();
+    expect([remote.paused, remote.asked, told()]).toEqual([false, ['pause', 'pause'], 1]);
+  });
+
+  it('Spotify cannot be reached: told', async () => {
+    const { remote, autoplay, told } = await lastSong();
+    remote.drops = true;
+    remote.away = true;
+    autoplay();
+    await settle();
+    expect([remote.asked, told()]).toEqual([['pause', 'connect'], 1]);
+  });
+
+  it('a pause that is never answered is asked for once more', async () => {
+    jest.useFakeTimers();
+    try {
+      const { remote, autoplay, told } = await lastSong();
+      remote.hangs = 1;
+      autoplay();
+      await jest.advanceTimersByTimeAsync(6_000);
+      expect([remote.paused, remote.asked, told()]).toEqual([true, ['pause', 'pause'], 0]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('the person started another song in Spotify meanwhile: it is left alone, and nothing is said', async () => {
+    const { remote, open, told } = await linkOut();
+    remote.current = 'spotify:track:mine';
+    open();
+    await settle();
+    expect([remote.current, remote.paused, remote.asked, told()]).toEqual(['spotify:track:mine', false, ['pause', 'connect'], 0]);
+  });
+
+  it('a new set started meanwhile: it plays on', async () => {
+    const { remote, player, open, told } = await linkOut();
+    const next = player.play([URIS[1]]);
+    open();
+    expect(await next).toBe(true);
+    await settle();
+    expect([remote.current, remote.paused, remote.asked.filter((a) => a === 'pause'), told()]).toEqual([URIS[1], false, ['pause'], 0]);
+  });
+
+  it('the last song stands still at its end (Autoplay is off): a refused pause is no failure and opens nothing', async () => {
+    const { remote, told } = await lastSong();
+    remote.paused = true;
+    remote.position = 180_000;
+    remote.refusals = 5;
+    remote.tell();
+    await settle();
+    expect([remote.asked, told()]).toEqual([['pause'], 0]);
+  });
+
+  it('"next" past the last song with the link down: our song is paused', async () => {
+    const { remote, player, told } = await lastSong();
+    remote.up = false;
+    await player.next();
+    await settle();
+    expect([remote.current, remote.paused, remote.asked, told()]).toEqual([URIS[0], true, ['pause', 'connect', 'pause'], 0]);
   });
 });
 

@@ -1563,13 +1563,16 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // about 11 s here, against the 1 to 4 s the plan's searches take; a warming-up profile has the 180 s ceiling). Null when there is no
     // mood to build from, no time, or nothing came back.
     const MOOD_BUILD_RESERVE_MS = 3000; // selection, translation, the reserve's start and the emit
+    const MOOD_BUDGET_MS = Number(process.env.GENERATION_MOOD_BUDGET_MS) || 18_000; // the mood-only search's own time (BE-905)
     const buildWithoutModel = async () => {
       const params = buildMoodParams(runTaps, musicProfile, { styles: set?.plan?.styles ?? [], excludeStyles: set?.plan?.excludeStyles ?? [], context: set ? set.contextKey : null });
       if (!params || typeof fetchTracks !== 'function') return null;
       const query = toDiscoveryQuery(params);
-      // BE-905: no later than the step's own budget either (the model's time is already spent, so this is the same second budget again at most):
-      // a warming-up profile's 180 s ceiling is the phone's own give-up time, and a hung Spotify must not be allowed to run to it.
-      const deadlineAt = Math.min(Date.now() + AI_BUDGET_MS, startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - MOOD_BUILD_RESERVE_MS);
+      // BE-905: this build has a bound of its OWN (MOOD_BUDGET_MS, from when it starts), not the model's budget: the model's budget bounds a step that
+      // may be short (a test, or a tuned deployment, sets it to a few hundred ms to cut a hung model quickly) and a search of 1 to 4 s must not inherit
+      // that. A warming-up profile's 180 s ceiling is the phone's own give-up time, and a hung Spotify must not be allowed to run to it. The wall
+      // clock still wins: the earlier of the two ends the build.
+      const deadlineAt = Math.min(Date.now() + MOOD_BUDGET_MS, startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - MOOD_BUILD_RESERVE_MS);
       console.warn(`[generate] model step failed — building from the mood's own parameters, ${Math.max(0, Math.round((deadlineAt - Date.now()) / 1000))}s left reqId=${reqId}`);
       let tracks;
       try {

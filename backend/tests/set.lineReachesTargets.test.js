@@ -119,14 +119,14 @@ beforeEach(() => {
 afterEach(() => { handler._resetDebounceState(); delete process.env.HR_LEARNING_ENABLED; });
 
 let n = 0;
-function fakeSocket(onEmit = () => {}) {
+function fakeSocket() {
   const handlers = new Map();
   const emitted = [];
   const socket = {
     id: `sock-${++n}`,
     data: { user: { _id: 'user-hr' }, wire: 3 },
     on: (ev, fn) => handlers.set(ev, fn),
-    emit: (ev, p) => { emitted.push([ev, p]); onEmit(ev, p); },
+    emit: (ev, p) => { emitted.push([ev, p]); },
   };
   handler.registerBiometricHandler(socket);
   return { socket, handlers, emitted, fire: (ev, p) => handlers.get(ev)(p) };
@@ -145,6 +145,7 @@ const { buildTargets } = require('../app/services/generation/targetsBuilder');
 const live = require('../app/services/set/liveStore');
 const { keyOf } = require('../app/services/set/setEngine');
 const orchestrator = require('../app/services/generation/orchestrator');
+const serveLedger = require('../app/services/ledger/serveLedger');
 
 const NOW = Date.UTC(2026, 11, 17, 9);
 const r3 = (x) => Math.round(x * 1000) / 1000;
@@ -275,7 +276,7 @@ describe('buildTargets energyLine', () => {
   );
 });
 
-async function setRun({ start, end = start, hrBias, consentGrantId = 'grant-1', onEmit, shape = 'auto', contextKey = 'walking' } = {}) {
+async function setRun({ start, end = start, hrBias, consentGrantId = 'grant-1', shape = 'auto', contextKey = 'walking' } = {}) {
   live._resetMemory();
   mockPosts.length = 0;
   mockGen.length = 0;
@@ -285,7 +286,7 @@ async function setRun({ start, end = start, hrBias, consentGrantId = 'grant-1', 
   const pending = { userId: 'user-hr', reqId: 9, plan, taps: [{ x: 0.2, y: 0.3 }], contextKey, provider: 'spotify', built: {}, tracks: null };
   if (hrBias !== undefined) pending.hrBias = hrBias;
   await live.set(keyOf.pending('user-hr', setId), pending, 900);
-  const s = fakeSocket(onEmit);
+  const s = fakeSocket();
   await handler.startSetGeneration(s.socket, { setId, reqId: 9 });
   await until(() => s.emitted.some(([ev]) => ev === 'playlist_ready' || ev === 'playlist_error'));
   const ready = s.emitted.find(([ev]) => ev === 'playlist_ready');
@@ -359,8 +360,11 @@ describe('a set selects along its line', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation((l) => lines.push(String(l)));
     const error = jest.spyOn(console, 'error').mockImplementation((l) => lines.push(String(l)));
     try {
-      const lapse = (ev) => { if (ev === 'playlist_ready') mockConsent = false; };
-      await setRun({ start: 0.5, hrBias: 0.04, onEmit: lapse });
+      // The consent lapses as the serve is written, just before the check that follows the writes. Not on playlist_ready: that is sent
+      // after the session playlist is attached, in turn with other writes of it (BE-882), so it can come after the check.
+      const lapse = () => serveLedger.recordServes.mockImplementationOnce(async () => { mockConsent = false; return { recorded: 0 }; });
+      lapse();
+      expect((await setRun({ start: 0.5, hrBias: 0.04 })).ready).toBeTruthy();
       await until(() => lines.some((l) => /compensating-strip .*lane=generate/.test(l)));
       // RA-214 (BE-752): the line names the user by the keyed pseudonym, never the raw id (here 'user-hr')
       const stripLine = lines.find((l) => /compensating-strip .*lane=generate/.test(l));
@@ -368,8 +372,10 @@ describe('a set selects along its line', () => {
       expect(stripLine).not.toContain('user-hr');
       lines.length = 0;
       mockConsent = true;
-      await setRun({ start: 0.5, onEmit: lapse });
+      lapse();
+      expect((await setRun({ start: 0.5 })).ready).toBeTruthy();
       await new Promise((r) => setTimeout(r, 60));
+      expect(mockConsent).toBe(false); // it did lapse
       expect(lines.filter((l) => /compensating-strip/.test(l))).toEqual([]);
     } finally {
       warn.mockRestore();

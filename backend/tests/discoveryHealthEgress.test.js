@@ -237,8 +237,10 @@ const readyOf = (s) => s.emit.mock.calls.find((c) => c[0] === 'playlist_ready')?
 
 const ENV_KEYS = ['VECTOR_DISCOVERY', 'DISCOVERY_BAND_AWARE', 'WAVE4_LLM_BAND_FROM_STATE_DISABLED', 'DISCOVERY_CAPTION_LLM', 'VIBE_PLAYLIST_SOURCING'];
 
+// BE-624: one account may build ten sets, then one a minute; every case here builds for the same account, so each starts with a full budget.
 function arrange(m) {
   jest.clearAllMocks();
+  m.handler._resetDebounceState();
   installFakeGroq(m.axios);
   installFakeSpotify(m.axios);
   m.spotify._resetArtistGenresCache();

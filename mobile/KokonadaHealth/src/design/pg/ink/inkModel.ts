@@ -103,20 +103,35 @@ export const QUIET_FADE_DP = 105;
 const FADE_STEPS = 6;
 const FADE = Array.from({ length: FADE_STEPS + 1 }, (_, i) => { const k = i / FADE_STEPS; return { k, a: 1 - k * k * (3 - 2 * k) }; });
 
+/** Where the screen's own text stands, when it is asked (quietFollows): the top text's end and the footer's start, in dp from the top edge. */
+export type QuietText = { topEnd?: number; bottomStart?: number };
+
+/**
+ * Whether the bands follow the text a screen measured (UI-714). The two holds above are the text's at 100% on a phone of the usual
+ * height, and there they stay as they are; at large text, or on a phone so short that the contract's zones cut a hold, the text
+ * reaches past them.
+ */
+export function quietFollows(height: number, fontScale: number): boolean {
+  const [top, bottom] = quietBands(height);
+  return fontScale > 1 || top.to < TEXT_TOP_END_DP || bottom.from > height - TEXT_BOTTOM_START_DP;
+}
+
 export type QuietBand = { from: number; to: number; positions: number[]; alphas: number[] };
 
 /**
  * The bands as they are drawn: each holds the full strength `qa` across its text box, from the screen edge to y 200 at the
  * top and from y (height - 224) to the edge at the bottom, and fades to nothing over the next 105 dp towards the middle. On a
- * short screen the hold stops at the contract's zones (30% and 66%) and the fades stop at the middle. Positions run 0..1 from
- * `from` to `to`.
+ * short screen the hold stops at the contract's zones (30% and 66%) and the fades stop at the middle. `text` moves a hold out to
+ * the text that stands there, never in, and the fade after it keeps its 105 dp. Positions run 0..1 from `from` to `to`.
  */
-export function quietBandStops(height: number, qa: number): QuietBand[] {
+export function quietBandStops(height: number, qa: number, text: QuietText = {}): QuietBand[] {
   const [top, bottom] = quietBands(height);
-  const topHold = Math.min(TEXT_TOP_END_DP, top.to);
-  const bottomHold = Math.max(height - TEXT_BOTTOM_START_DP, bottom.from);
-  const topEnd = Math.min(topHold + QUIET_FADE_DP, height / 2);
-  const bottomStart = Math.max(bottomHold - QUIET_FADE_DP, height / 2);
+  const usualTop = Math.min(TEXT_TOP_END_DP, top.to);
+  const usualBottom = Math.max(height - TEXT_BOTTOM_START_DP, bottom.from);
+  const topHold = Math.min(height, Math.max(usualTop, text.topEnd ?? 0));
+  const bottomHold = Math.max(0, Math.min(usualBottom, text.bottomStart ?? height));
+  const topEnd = Math.min(topHold + QUIET_FADE_DP, topHold > usualTop ? height : height / 2);
+  const bottomStart = Math.max(bottomHold - QUIET_FADE_DP, bottomHold < usualBottom ? 0 : height / 2);
   return [
     { from: top.from, to: topEnd, positions: [0, ...FADE.map(({ k }) => (topHold + k * (topEnd - topHold)) / topEnd)], alphas: [qa, ...FADE.map(({ a }) => qa * a)] },
     { from: bottomStart, to: height, positions: [...FADE.map(({ k }) => (bottomHold - k * (bottomHold - bottomStart) - bottomStart) / (height - bottomStart)).reverse(), 1], alphas: [...FADE.map(({ a }) => qa * a).reverse(), qa] },
@@ -124,18 +139,22 @@ export function quietBandStops(height: number, qa: number): QuietBand[] {
 }
 
 /** The strength the bands draw at y (the oracle for every contrast test, read from the same stops the canvas draws). */
-export function qaAt(y: number, height: number, qa: number): number {
-  for (const band of quietBandStops(height, qa)) {
+export function qaAt(y: number, height: number, qa: number, text?: QuietText): number {
+  let drawn = 0;
+  for (const band of quietBandStops(height, qa, text)) {
     if (y < band.from || y > band.to) continue;
     const k = (y - band.from) / (band.to - band.from);
     for (let i = 1; i < band.positions.length; i++) {
       if (k <= band.positions[i]) {
         const span = band.positions[i] - band.positions[i - 1];
-        return span === 0 ? band.alphas[i] : band.alphas[i - 1] + ((band.alphas[i] - band.alphas[i - 1]) * (k - band.positions[i - 1])) / span;
+        const here = span === 0 ? band.alphas[i] : band.alphas[i - 1] + ((band.alphas[i] - band.alphas[i - 1]) * (k - band.positions[i - 1])) / span;
+        // Two bands that meet lie one over the other.
+        drawn = drawn === 0 ? here : 1 - (1 - drawn) * (1 - here);
+        break;
       }
     }
   }
-  return 0;
+  return drawn;
 }
 
 /** The brightest the field is drawn before the layer's opacity (prototype:297: 0.62 at night, 0.5 by day). */

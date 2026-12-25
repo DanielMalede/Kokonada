@@ -83,6 +83,10 @@ export class FakePlayer implements PlayerPort {
   private sound: PlayerSound = 'ok';
   private sounds = new Set<(s: PlayerSound) => void>();
   hear(s: PlayerSound) { if (s !== this.sound) { this.sound = s; this.sounds.forEach((cb) => cb(s)); } }
+  private unpaused = new Set<() => void>();
+  /** MB-849: the last song ended and Spotify did not pause. */
+  playOnAfterEnd() { this.playsOn = true; this.unpaused.forEach((cb) => cb()); }
+  watchPlaysOn(cb: () => void) { this.unpaused.add(cb); return () => { this.unpaused.delete(cb); }; }
   watchSound(cb: (s: PlayerSound) => void) { this.sounds.add(cb); return () => { this.sounds.delete(cb); }; }
   /** How many times the music was asked to go on where it is. */
   resumes = 0;

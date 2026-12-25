@@ -148,7 +148,8 @@ Guarantees:
 - Unique work `outbox-<accountId>`, constraint `NetworkType.CONNECTED`, exponential backoff from 30 s. Sends
   with that account's `erase` token: H-25, H-08, H-47. 2xx, or 404 for a deletion, is done; 401 on the erase
   token → `needs_sign_in` (the spec r7 screen). With no token, or an expired one, nothing is sent and each item that moves to
-  `needs_sign_in` is told once by `outboxSent`, not again at later runs (MB-837).
+  `needs_sign_in` is told once by `outboxSent`, not again at later runs (MB-837). A start with nobody signed in asks `list` for the
+  withdrawal the last session left (MB-854), so an answer given while the app was closed is known too.
 - **Bound to the grant:** a `consent_withdraw` carries the `grantId` current when the user withdrew; the server
   revokes that grant only (D-08).
 - **Order per account:** a `consent_withdraw` is sent before anything else of that account, and pending note

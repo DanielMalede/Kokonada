@@ -1,8 +1,9 @@
 // Text in a Pebble & Glass step: face, size and line height from the scale, the theme's text colour, scaling always on.
 import React, { useContext, useLayoutEffect, useRef } from 'react';
-import { StyleSheet, Text, type StyleProp, type TextProps, type TextStyle } from 'react-native';
+import { StyleSheet, Text, type LayoutChangeEvent, type StyleProp, type TextProps, type TextStyle } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { LayerHeadingContext } from '../surface/layerFocus';
+import { useQuietTitle } from '../surface/quietText';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { STEPS, fontStyleFor, lineHeightFor, nearestWeight, sizeSp, tabularNumbers, textProps, weightAsked, type Step } from '../type/typeScale';
@@ -49,12 +50,16 @@ export function PGText({ step, tone = 1, weight, numeric = true, caps = false, c
   const node = useRef<React.ComponentRef<typeof Text>>(null);
   const heading = rest.accessibilityRole === 'header';
   useLayoutEffect(() => (heading && layer && node.current ? layer(node.current) : undefined), [heading, layer]);
+  // A screen's title says where it ends, where the ink's quiet band follows it (UI-714); a layer's does not.
+  const titled = useQuietTitle(heading && !layer);
+  const onLayout = titled ? (e: LayoutChangeEvent) => { rest.onLayout?.(e); titled(node.current); } : rest.onLayout;
   const face = fontStyleFor(step, own.asked !== undefined ? nearestWeight(step, own.asked) : caps ? weight ?? PEBBLE.typography.extra.weight600 : weight);
   return (
     <Text
       ref={node}
       {...rest}
       {...textProps(step)}
+      onLayout={onLayout}
       style={[
         face.style,
         { fontSize: sizeSp(step, AT_REST), lineHeight: lineHeightFor(step, AT_REST), color: color ?? rgbaString(t.text[tone]), writingDirection: direction },

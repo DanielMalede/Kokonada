@@ -21,7 +21,7 @@ import type {
 } from './accountPort';
 import type { AppServices, AppState, ReturnPoint, Screen, Sheet, Toast } from './appStore';
 import type { OnPhoneExport } from '../../storage/wordsStore';
-import { exportKey } from './accountKeys';
+import { exportKey, OWED_LEFT_KEY } from './accountKeys';
 import { legalKeeper, NOTHING_DUE } from './legalVersions';
 
 /** Where sign-in leads (designer round 2, item 11): connect while the phone has the device layer and Spotify is not
@@ -105,7 +105,11 @@ export type AccountState = {
   endNote: EndNote | null;
   /** MB-834: the server took nothing from this phone's outbox for the withdrawal it was left with: only a sign-in here can send it. */
   withdrawRefused: boolean;
+  /** MB-854: the withdrawal of a session that ended waits in the phone's outbox and goes on its own. The wipe of that end leaves it. */
+  withdrawQueued: boolean;
   withdrawalAnswered(id: string, result: 'done' | 'needs_sign_in'): void;
+  /** MB-854: a start with nobody signed in asks the outbox about the withdrawal the last session left there. */
+  readOwedLeft(): Promise<void>;
   /** UI-886: a newer version of the terms this account has not agreed to, and a policy change it was not told of. */
   termsDue: number | null;
   policyDue: number | null;
@@ -286,7 +290,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   const dueOf = (s: AccountSession | null) => (s ? legal.due(s.id, s.legal) : NOTHING_DUE);
   /** The outbox item of the withdrawal the last session left behind (its id names the grant). */
   let owedItem: string | null = null;
-  const startSession = (s: AccountSession) => { owedItem = null; set({ session: s, endNote: null, withdrawRefused: false, ...dueOf(s) }); };
+  const startSession = (s: AccountSession) => { owedItem = null; svc.local?.removeItem(OWED_LEFT_KEY); set({ session: s, endNote: null, withdrawRefused: false, withdrawQueued: false, ...dueOf(s) }); };
   /** The account whose data this store holds (the last one signed in here); a relogin keeps it until someone signs in. */
   let bound: string | null = svc.account?.session()?.id ?? null;
 
@@ -345,13 +349,20 @@ export function createAccountSlice(c: Ctx): AccountSlice {
    * with no session, dated by the press. It stays the store's own debt too, and the next sign-in settles it: the same
    * withdrawal twice is one (H-25). Reads the store now, so it is called before the end clears it.
    */
-  const oweToOutbox = async (who: string | null | undefined): Promise<void> => {
+  const oweToOutbox = async (who: string | null | undefined, stopped = false): Promise<void> => {
     const grantId = get().withdrawPending;
     if (!who || !grantId) return;
     const clientAt = get().withdrawSince ?? now().toISOString();
     const id = `wd-${grantId}`;
-    if (owedItem !== id) { owedItem = id; set({ withdrawRefused: false }); } // queued before and refused: the outbox keeps it, and says nothing again
-    await step(() => svc.outbox?.enqueue({ kind: 'consent_withdraw', id, accountId: who, grantId, clientAt, deviceId: svc.deviceId?.() ?? '' }));
+    // MB-854: said to go on its own only where nothing says the server stopped taking it from this phone (MB-827, MB-833).
+    const alone = !stopped && !get().withdrawNeedsLogin;
+    if (owedItem !== id) { owedItem = id; set({ withdrawRefused: false, withdrawQueued: false }); } // queued before and refused: the outbox keeps it, and says nothing again
+    await step(async () => {
+      const r = await svc.outbox?.enqueue({ kind: 'consent_withdraw', id, accountId: who, grantId, clientAt, deviceId: svc.deviceId?.() ?? '' });
+      if (!r?.queued || owedItem !== id) return; // refused, or answered or signed in meanwhile
+      svc.local?.setItem(OWED_LEFT_KEY, JSON.stringify({ accountId: who, id, alone }));
+      set({ withdrawQueued: alone && !get().withdrawRefused });
+    });
   };
 
   /** Hands the waiting copy to the phone. Only ever called after the proof was checked. */
@@ -565,6 +576,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     wdHeld: null,
     endNote: null,
     withdrawRefused: false,
+    withdrawQueued: false,
     ...dueOf(svc.account?.session() ?? null),
     clearEndNote() { set({ endNote: null }); },
     doc: { id: 'privacy', back: 'you' },
@@ -1159,9 +1171,9 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       returnTo = null;
       const erased = reason === 'account_deleted' ? (get().session?.id ?? bound) : null;
       if (erased) { c.forgetAccount(erased); c.keepReceipt(erased, null); void svc.outbox?.forget?.(erased).catch(() => undefined); }
-      else void oweToOutbox(get().session?.id ?? bound);
       // These two ends stop the phone's erase token on the server (devices.js eraseTokenCurrent); a sign-in on another phone does not.
       const owed = (reason === 'signed_out_everywhere' || reason === 'password_reset') && !!get().withdrawPending;
+      if (!erased) void oweToOutbox(get().session?.id ?? bound, owed);
       set({ remoteAccountKind: get().session?.kind ?? null, session: null, remote: { kind, ...(owed ? { owed: true as const } : {}) }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
       closeSession();
       bound = null;
@@ -1190,15 +1202,27 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (get().deletion.phase === 'sent') return; // the session ends with the account; the receipt says how it went
       // MB-744: the refresh of a deleted account is refused too, so nobody is asked to sign in to an account they deleted.
       if (get().deletion.phase === 'queued' || queuedAs?.accountId === id) { refused = true; set((s) => ({ deletion: { ...s.deletion, check: 'unknown' } })); return; }
-      void oweToOutbox(id); // MB-833: the outbox needs no session; until it says the server took it, the words ask for a sign-in and promise nothing
+      void oweToOutbox(id, true); // MB-833: the outbox needs no session; until it says the server took it, the words ask for a sign-in and promise nothing
       returnTo = { accountId: id, ...c.whereNow() };
       set({ sheet: { kind: 'expired' }, ...(get().withdrawPending ? { withdrawNeedsLogin: true } : {}) });
     },
     withdrawalAnswered(id, result) {
       if (id !== owedItem) return;
-      set({ withdrawRefused: result === 'needs_sign_in' });
+      set({ withdrawRefused: result === 'needs_sign_in', withdrawQueued: false });
+      if (result === 'done') { owedItem = null; svc.local?.removeItem(OWED_LEFT_KEY); }
       // Under the "expired" dialog the vault still says a sign-in is needed to send it. The debt on the phone stays: the next sign-in settles it.
       if (result === 'done' && get().withdrawPending && id === `wd-${get().withdrawPending}`) set({ withdrawPending: null, withdrawNeedsLogin: false, withdrawTries: 0, withdrawSince: null, consentRecord: 'unknown' });
+    },
+    async readOwedLeft() {
+      let left: { accountId?: unknown; id?: unknown; alone?: unknown } | null = null;
+      try { left = JSON.parse(svc.local?.getItem(OWED_LEFT_KEY) ?? 'null'); } catch { /* unreadable: nothing is said */ }
+      const who = left?.accountId;
+      const id = left?.id;
+      if (typeof who !== 'string' || typeof id !== 'string' || get().session || owedItem) return;
+      owedItem = id; // its answer may come while the outbox is asked
+      const state = await svc.outbox?.waiting?.(who, id).catch(() => null) ?? null;
+      if (owedItem !== id || get().session || get().withdrawRefused) return;
+      set({ withdrawRefused: state === 'needs_sign_in', withdrawQueued: state === 'queued' && left?.alone === true });
     },
     returnPoint() { return returnTo; },
     async sessionEnded() {

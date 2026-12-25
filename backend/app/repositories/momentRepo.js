@@ -214,12 +214,6 @@ async function replaceTracks({ userId, momentId, tracks }) {
   return { matched: r.matchedCount };
 }
 
-/** BE-878: the moment's songs, deleted (its Spotify link went while they were written). */
-async function dropTracks({ userId, momentId }) {
-  const r = await MomentTracks.deleteMany({ userId, momentId });
-  return { deleted: r.deletedCount };
-}
-
 const tracksOf = (userId, momentId) => MomentTracks.findOne({ userId, momentId, expiresAt: { $gt: new Date() } }).lean();
 
 async function setAnswers(userId, momentId, { fit, reasons, howNow, mode }) {
@@ -254,5 +248,5 @@ async function list(userId, { before = null, limit = 20 } = {}) {
 
 module.exports = {
   createSetMoment, createNote, findOwned, findByClientId, endMoment, rowsOf, hrSourcesOf, appendRow, dropHrRow, eraseHrRows, mirrorOffers,
-  saveTracks, replaceTracks, dropTracks, dropWaitingSteers, markSteersChanged, markHrChanged, tracksOf, setAnswers, deleteMoment, list, isId,
+  saveTracks, replaceTracks, dropWaitingSteers, markSteersChanged, markHrChanged, tracksOf, setAnswers, deleteMoment, list, isId,
 };

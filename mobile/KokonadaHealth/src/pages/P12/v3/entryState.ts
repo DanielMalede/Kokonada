@@ -17,10 +17,10 @@ export function useWithdrawRefused(): boolean {
   return useApp((s) => s.withdrawRefused);
 }
 
-/** UI-1154 (L468): a withdrawal the last account left waits in the phone's outbox, and nothing says it needs a sign-in (the outbox was
- *  not refused and the session did not end under it): it goes on its own, so the sign-in says so. Never true with `useWithdrawRefused`. */
+/** UI-1154 (L468), MB-854: a withdrawal the last account left waits in the phone's outbox, and nothing says it needs a sign-in: it goes
+ *  on its own, so the sign-in says so. Never true with `useWithdrawRefused`. */
 export function useOwedGoesAlone(): boolean {
-  return useApp((s) => !s.session && !!s.withdrawPending && !s.withdrawRefused && !s.withdrawNeedsLogin);
+  return useApp((s) => !s.session && s.withdrawQueued && !s.withdrawRefused);
 }
 
 /** True while a stored consent is of an older wording: the consent screen says the wording changed and asks again. */

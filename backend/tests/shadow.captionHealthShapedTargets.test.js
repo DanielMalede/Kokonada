@@ -80,7 +80,7 @@ const featureRepo    = require('../app/repositories/audioFeatureRepo');
 const baselines      = require('../app/services/biosonic/baselines');
 const sleepHistory   = require('../app/repositories/sleepHistoryRepo');
 const { vectorDiscoveryFetch } = require('../app/services/discovery/discoveryFetch');
-const { generateAndEmitPlaylist } = require('../app/sockets/biometricHandler');
+const { generateAndEmitPlaylist, _resetDebounceState } = require('../app/sockets/biometricHandler');
 
 const PARAMS = {
   target_bpm: 110, target_energy: 0.6, target_valence: 0.5, target_acousticness: 0.3,
@@ -109,8 +109,10 @@ async function run() {
   return ready;
 }
 
+// BE-624: one account may build ten sets, then one a minute; every case here builds for the same account, so each starts with a full budget.
 beforeEach(() => {
   jest.clearAllMocks();
+  _resetDebounceState();
   axios.post.mockImplementation(async (_u, req) => {
     const p = req.messages.map((m) => m.content).join('\n');
     const body = p.includes('"captions"') ? { captions: [{ i: 0, caption: 'A slow burner' }] } : PARAMS;

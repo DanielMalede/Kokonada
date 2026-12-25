@@ -28,7 +28,7 @@ import { meanOf } from './pebbleFace';
 import { applyConsumed, endAgainChoice, toggleLike, toggleNo, withDir } from './planDraft';
 import { lastSetOf } from './boardHeader';
 import { initialSetState, isStartOffer, landsLater, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
-import { deletionKey, endKey, exportKey, owedKey, pendingKey, setKey, termsKey } from './accountKeys';
+import { deletionKey, endKey, exportKey, OWED_LEFT_KEY, owedKey, pendingKey, setKey, termsKey } from './accountKeys';
 import { notifyHealthReadGateChanged } from '../../health/healthReadGate';
 import { createJoined } from './joined';
 import { phoneZone } from './phoneZone';
@@ -1229,7 +1229,7 @@ export function createAppStore(svc: AppServices): AppStore {
         clearPause();
         dispatch({ type: 'ended', fitAsk: false });
         if (!gone) endExpired(st.setId);
-        await safe(svc.player.stop(), undefined);
+        await within(stopMusic(), STOP_WAIT_MS, () => undefined); // the reconnect waits for this before it says the server is back (MB-850)
         return;
       }
       if (r.ok && r.data.status === 'playing') await takeTail(st.setId, tailOf(r.data.tail)); // S-20 missed while the line was down
@@ -1601,7 +1601,7 @@ export function createAppStore(svc: AppServices): AppStore {
     };
 
     /** MB-498: a stop that Spotify did not carry out is told: the music may still be on under a screen that says it ended. */
-    const stopMusic = async (): Promise<void> => { await playerDid(() => svc.player.stop()); };
+    const stopMusic = (): Promise<boolean> => playerDid(() => svc.player.stop());
 
     const reloadPlan = async () => {
       const r = await svc.plan.get();
@@ -1944,6 +1944,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const spotifyElsewhere = v === 'elsewhere' || (v === 'loading' && was); // its next song starts on that device too
       if (spotifyElsewhere !== was) setDevice({ spotifyElsewhere });
     });
+    const unPlaysOn = svc.player.watchPlaysOn?.(() => toast('play.noControl')); // MB-849: as a stop that was not carried out
     const unDemand = svc.player.watchOnDemand?.((v) => { if (v !== get().device.spotifyPremium) setDevice({ spotifyPremium: v }); });
     const unSet = svc.set.subscribe({
       building: (e) => stillBuilding(e.reqId, e.code),
@@ -2207,7 +2208,7 @@ export function createAppStore(svc: AppServices): AppStore {
       consentIntent: null,
 
       async boot() {
-        if (svc.signedOut) { setS({ ready: true }); return; }
+        if (svc.signedOut) { setS({ ready: true }); await get().readOwedLeft(); return; }
         const connectsBefore = connects;
         const lineBefore = line;
         const leaving = heldDeletion();
@@ -2553,6 +2554,7 @@ export function createAppStore(svc: AppServices): AppStore {
         unPlayer();
         unSound?.();
         unDemand?.();
+        unPlaysOn?.();
         unWarm?.();
         stopNoteTimers();
         unSet();
@@ -2602,7 +2604,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if ((s.set.phase !== 'playing' && s.set.phase !== 'ready') || !s.set.setId) return;
         clearPause();
         // The music stops at once: the server's answer can take ACK_TIMEOUT_MS.
-        let stopped: Promise<void> | null = null;
+        let stopped: Promise<unknown> | null = null;
         if (reason !== 'completed') {
           endingAt = s.player;
           stopped = stopMusic();
@@ -3087,6 +3089,7 @@ export function createAppStore(svc: AppServices): AppStore {
 
       spotifyNoMusic() {
         spotifyWait += 1;
+        if (get().device.spotifyFlow === 'waiting') svc.device?.spotify.cancel(); // MB-852: the way back is not waited for any more
         setDevice({ spotifyFlow: 'idle' });
         setS({ sheet: null });
       },
@@ -3112,7 +3115,8 @@ export function createAppStore(svc: AppServices): AppStore {
         // The music stops now and a set playing from it ends (prototype A.spotoff).
         const st = get().set;
         clearPause();
-        await within(safe(svc.player.stop(), undefined), STOP_WAIT_MS, () => undefined);
+        const stopped = (async () => svc.player.stop())().then(() => true, () => false);
+        await within(stopped, STOP_WAIT_MS, () => undefined);
         if ((st.phase === 'playing' || st.phase === 'ready') && st.setId) {
           const end = sendEnd(st.setId, 'user_stopped');
           if (r === 'done') await end; // with no connection it is owed, like the disconnect
@@ -3121,6 +3125,7 @@ export function createAppStore(svc: AppServices): AppStore {
         setDevice({ spotify: 'not_connected', spotifyRecent: true, spotifyFlow: 'idle', spotifyPremium: null });
         setS({ sheet: null });
         toast(r === 'queued' ? 'spoff.queued' : 'spoff.done');
+        void stopped.then((ok) => { if (!ok && !disposed) toast('play.noControl'); }); // MB-851: last, so the line above does not hide it
         if (r === 'queued') owedNow();
         return r;
       },
@@ -3397,7 +3402,7 @@ export function createAppStore(svc: AppServices): AppStore {
           clearPause();
           const sent = sendEnd(setId, 'user_stopped'); // owed on the phone before it is sent
           dispatch({ type: 'ended', fitAsk: false }); // before the stop, whose report is then no pause of a set that plays
-          void safe((async () => svc.player.stop())(), undefined);
+          void stopMusic(); // told if it fails: the screen of a waiting deletion has no player (MB-851)
           const ack = await sent;
           if (ack.ok && accountId() === who && markedSet() === setId) rememberSet(null);
         },
@@ -3424,6 +3429,7 @@ export function createAppStore(svc: AppServices): AppStore {
         },
         forgetAccount: (id) => {
           svc.local?.removeItem(owedKey(id));
+          if (svc.local?.getItem(OWED_LEFT_KEY)?.includes(JSON.stringify(id))) { svc.local.removeItem(OWED_LEFT_KEY); setS({ withdrawQueued: false }); }
           writeWithdrawInfo(svc.local, id, null);
           svc.local?.removeItem(pendingKey(id));
           svc.local?.removeItem(setKey(id));

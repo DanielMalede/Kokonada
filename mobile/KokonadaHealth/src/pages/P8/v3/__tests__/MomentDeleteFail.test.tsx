@@ -46,6 +46,20 @@ describe('deleting a moment: the question and its failure', () => {
     expect(byTestId(r.root, 'mdel-forget')).toHaveLength(0);
   });
 
+  it('after a failure and "cancel", delete asks the whole question again (RA-B28)', async () => {
+    const { h, r } = await askToDelete(0, true);
+    await press(r.root, he('mdel.go'));
+    await flush();
+    await press(r.root, he('common.cancel'));
+    await press(r.root, he('moment.delete'));
+    const all = texts(r.root);
+    expect(all).toContain(he('mdel.title'));
+    expect(all).toContain(he('mdel.cannot'));
+    expect(all).not.toContain(he('mdel.failed'));
+    expect(byTestId(r.root, 'mdel-forget')).not.toHaveLength(0);
+    expect(h.srv.moments).toHaveLength(1);
+  });
+
   it('a failed deletion is its own dialog: its title and sentence, a way to try again, and none of the question\'s list, switch or "cannot be restored"', async () => {
     const { h, r } = await askToDelete(0, true);
     await press(r.root, he('mdel.go'));

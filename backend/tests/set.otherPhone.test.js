@@ -191,6 +191,20 @@ describe('H-42, "sign out the other phones"', () => {
     expect(other.socket.got.filter(([e]) => e === 'set_ended')).toEqual([['set_ended', { v: 3, setId, reason: 'other_phone' }]]);
   });
 
+  // BE-909: the live state keeps an unknown phone as null, and one from before the field has none; the two are the same.
+  it.each([null, undefined])('leaves a set whose phone is not known (did: %s) playing at a sign-in\'s check; only a move of the account ends it', async (did) => {
+    const { endOtherPhoneSet } = require('../app/services/set/otherPhoneSet');
+    const c = connect((await asked()).session);
+    c.socket.data.did = undefined;
+    const setId = await playing(c);
+    const key = engine.keyOf.live(c.userId, setId);
+    expect((await live.get(key)).did).toBeNull();
+    await live.update(key, (s) => ({ ...s, did }), 3600);
+    expect(await endOtherPhoneSet({ userId: c.userId, did: 'phone-two' })).toEqual({ ended: false });
+    expect(await isLive(c.userId, setId)).toBe(true);
+    expect(await endOtherPhoneSet({ userId: c.userId, did: 'phone-two', unknown: true })).toEqual({ ended: true });
+  });
+
   it('leaves the set of the phone that asked playing', async () => {
     const a = await asked();
     const mine = connect(a.session);

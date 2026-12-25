@@ -352,7 +352,6 @@ async function playing({ userId, payload, session }) {
         setId, userId: uid, plan, taps: pending.taps, contextKey: pending.contextKey, provider: pending.provider, tz: pending.tz ?? null, createdAt: new Date(),
       });
       if (made.moment) {
-        ({ consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built));
         // RA-38 / SEC-379-T3-9: the pending set's hrBias is not copied here. Nothing reads it in the live state (the
         // build reads the pending set's), and a copy written after an erasure that ran during this call would stay.
         const pool = await live.get(poolKeyOf(pendingKey(uid, setId)));
@@ -378,12 +377,23 @@ async function playing({ userId, payload, session }) {
         .catch((err) => captureException(err, { scope: 'set.saveTracks' }));
     }
     // BE-878: a disconnect that ran during this call found no playing set to end and no songs to delete. The link this set
-    // began with is read again now that both can be found; when it is gone, so is the set.
+    // began with is read again now that both can be found; when it is gone, so is the set, and nobody heard it: its moment, its
+    // songs and any learning go (BE-904). The pending set goes last, so a step that failed is done again by a repeat (BE-907).
     if (pending.linked && !(await spotifyLinked(uid))) {
+      await serverEnd({ userId: uid, setId, reason: 'session_revoked', learn: false });
+      await ledger.forgetMoment({ userId: uid, momentId: setId }); // the disconnect may have ended it with learning
+      await momentRepo.deleteMoment(uid, setId);
       await dropSet(pendingKey(uid, setId));
-      await serverEnd({ userId: uid, setId, reason: 'session_revoked', notify: null });
-      await momentRepo.dropTracks({ userId: uid, momentId: setId });
       return fail(pendingGone(setId));
+    }
+    // BE-904: the one-time choices are spent only by a set that plays. When that cannot be written, the set does not play yet:
+    // its live state goes, and the pending set stays for a repeat.
+    try {
+      ({ consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built));
+    } catch (err) {
+      await dropSet(liveKey(uid, setId)).catch(() => {});
+      await clearCur(uid, 'live', setId).catch(() => {});
+      throw err;
     }
     await dropSet(pendingKey(uid, setId));
     const grantId = plan.consentGrantId ? await currentGrantId(uid) : null;

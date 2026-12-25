@@ -140,6 +140,8 @@ export interface OutboxPort {
   onDeletionSent?(cb: () => void): () => void;
   /** The outbox had an answer for a consent withdrawal: the server holds that grant no more, or it takes nothing from this phone without a sign-in. */
   onWithdrawal?(cb: (id: string, result: 'done' | 'needs_sign_in') => void): () => void;
+  /** MB-854: what one queued item of an account waits for (N-02 `list`); null: it is not there, or the phone cannot tell. */
+  waiting?(accountId: string, id: string): Promise<'queued' | 'needs_sign_in' | null>;
   /** N-02 forgetAccount: the account is gone, so its erase token on this phone goes too (kept while a withdrawal waits). */
   forget?(accountId: string): Promise<unknown>;
   /** MB-428: a queue (or the token it is sent with) that could not be read was set aside: the accounts, `*` for all of them. */

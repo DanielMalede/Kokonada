@@ -52,7 +52,7 @@ export function BgIntroSheet() {
   const tr = useT();
   const a = useActions();
   return (
-    <Sheet onClose={() => { void a.bgNo(); }} testID="bgintro-sheet"
+    <Sheet onClose={() => { void a.bgNo(); }} testID="bgintro-sheet" fadeBody
       actions={(
         <>
           <EqualPair buttons={[

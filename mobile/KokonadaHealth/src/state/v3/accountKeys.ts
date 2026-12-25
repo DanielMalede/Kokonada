@@ -16,6 +16,11 @@ export const TERMS_KEY_PREFIX = 'pebble.terms';
 
 /** A withdrawal an account still owes the server (SEC-378-2). */
 export const owedKey = (accountId: string): string => `${OWED_KEY_PREFIX}.${accountId}.v1`;
+/**
+ * MB-854: the withdrawal an ended session left in the phone's outbox: `{ accountId, id, alone }`. One for the phone, not one per
+ * account: with nobody signed in there is no account to read a key of. Gone at the next sign-in, when it was sent, and with its account.
+ */
+export const OWED_LEFT_KEY = 'pebble.wdleft.v1';
 /** How that withdrawal is going: the sends that did not get through, the first one's time, and when it finished. */
 export const withdrawInfoKey = (accountId: string): string => `${WITHDRAW_INFO_KEY_PREFIX}.${accountId}.v1`;
 /** RA-5: the notes and deletions an account saved offline, kept until the server took them. */

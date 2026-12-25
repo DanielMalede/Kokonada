@@ -23,6 +23,7 @@ import { LayerExitProvider, RisingSheet, Scrim, useLeaving, type Standing } from
 import { SystemSheetBody, type SystemAction } from '../../design/pg/components/SystemSheet';
 import { BannerContext, useOverTabBar } from './surfaceScreen';
 import { EnterView } from '../../design/pg/motion/Enter';
+import { useQuietFoot } from '../../design/pg/surface/quietText';
 import { useBackToClose } from '../../design/pg/surface/modalLayer';
 import { PGText } from '../../design/pg/components/PGText';
 import { sizeSp, type Step } from '../../design/pg/type/typeScale';
@@ -175,11 +176,11 @@ export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, on
  * buttons) stay on their bar outside the scroll, so they are reachable at any text size. A sheet is its own primary-button scope.
  * The store closes it by taking it out of the tree: its last picture then falls (LayerExitHost). `busy`: nothing closes it.
  */
-export function Sheet({ onClose, children, testID, actions, title, closeLabel, busy = false, tall, maxFraction, head: ownHead, handle = true }: {
+export function Sheet({ onClose, children, testID, actions, title, closeLabel, busy = false, tall, maxFraction, fadeBody, head: ownHead, handle = true }: {
   /** Absent: nothing here closes it, so neither the scrim nor a pull does, and Android's back goes on to the root (L985, L988). */
   onClose?: () => void; children: React.ReactNode; testID?: string; actions?: React.ReactNode;
   /** The head: the title in the voice and, with `closeLabel`, the cross at its end. It does not scroll. */
-  title?: string; closeLabel?: string; busy?: boolean; /** 86% high whatever is in it (the prototype's long lists). */ tall?: boolean; /** How much of the screen it may take, where that is not 88%. */ maxFraction?: number;
+  title?: string; closeLabel?: string; busy?: boolean; /** 86% high whatever is in it (the prototype's long lists). */ tall?: boolean; /** How much of the screen it may take, where that is not 88%. */ maxFraction?: number; /** The body fades at its end over the buttons (.scroll.morebelow :207). */ fadeBody?: boolean;
   /** A head of the screen's own (a shield, a title, a lead): fixed like the title's, only the body scrolls. Wins over `title`. */
   head?: React.ReactNode;
   /** With no way out (no `onClose`), the handle is not drawn either: a sheet that cannot be swiped away does not offer to be (the terms change, :946). */
@@ -188,12 +189,12 @@ export function Sheet({ onClose, children, testID, actions, title, closeLabel, b
   const where = useRef<Standing>({ y: 0, scroll: 0 });
   const close = () => { if (!busy) onClose?.(); };
   const head = ownHead ?? (title ? <SheetHead title={title} onClose={closeLabel ? close : undefined} closeLabel={closeLabel} /> : null);
-  useLeaving(() => ({ ...where.current, frame: { children, head, actions, tall, maxFraction, handle } }));
+  useLeaving(() => (where.current.unseen?.() ? null : { ...where.current, frame: { children, head, actions, tall, maxFraction, handle, fadeBody } }));
   useBackToClose(!!onClose, close, busy);
   return (
     <View style={StyleSheet.absoluteFill} testID={testID} accessibilityViewIsModal>
       <Scrim testID="scrim" onPress={close} />
-      <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} maxFraction={maxFraction} handle={handle} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
+      <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} maxFraction={maxFraction} fadeBody={fadeBody} handle={handle} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
     </View>
   );
 }
@@ -226,6 +227,7 @@ export const DIALOG_MAX_WIDTH = PEBBLE.layout.contentMaxWidth.dialogsMaxDp;
 export function ScreenFrame({ children, testID, scroll = true, footer, covered = false, miniShown = false, miniExtra = 0 }: { children: React.ReactNode; testID?: string; scroll?: boolean; footer?: React.ReactNode; covered?: boolean; miniShown?: boolean; miniExtra?: number }) {
   const { insets } = usePG();
   const keyboard = useKeyboardLift();
+  const footLaidOut = useQuietFoot(!!footer);
   const screenTop = useContext(BannerContext) ? UNDER_BANNER_DP : layout.screenTop;
   const lift = navLift(insets.bottom) + (miniShown ? miniExtra : 0);
   const clear = (miniShown ? MINI_CLEARANCE_DP : tabBarClearance) + lift;
@@ -240,7 +242,7 @@ export function ScreenFrame({ children, testID, scroll = true, footer, covered =
   return (
     <EnterView testID={testID} covered={covered} style={{ paddingBottom: keyboard }}>
       {scroll ? <GlassScrollView testID="screen-scroll" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} fadeTop={MASK.topFadeDp} fadeBottom={masked ? edge.fadeDp : 0} style={{ marginTop: top, marginBottom: bottom }}>{inner}</GlassScrollView> : inner}
-      {footer ? <View testID="screen-footer" style={{ paddingHorizontal: layout.screenX, paddingTop: layout.gap, paddingBottom: clear }}>{footer}</View> : null}
+      {footer ? <View testID="screen-footer" onLayout={footLaidOut} style={{ paddingHorizontal: layout.screenX, paddingTop: layout.gap, paddingBottom: clear }}>{footer}</View> : null}
     </EnterView>
   );
 }

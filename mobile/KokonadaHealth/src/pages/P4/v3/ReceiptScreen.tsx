@@ -18,6 +18,7 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SpotifyMark } from '../../P3/v3/SpotifyMark';
+import { songLabel, songName } from '../../P3/v3/PlayingParts';
 import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
 import { curveKey, dashSpans, samplePath, VIEW_H, VIEW_W } from './energyCurve';
 import { bidiIsolate } from '../../../design/pg/type/typeScale';
@@ -248,8 +249,8 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
       {live ? (
         <RowGroup testID="rcpt-tracks">
           {queue.map((t, i) => (
-            <Row key={`${t.uri}:${i}`} testID="rcpt-track" title={t.title ?? ''} sub={t.artist ?? ''}
-              accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
+            <Row key={`${t.uri}:${i}`} testID="rcpt-track" title={songName(t, tr)} sub={t.artist ?? ''}
+              accessibilityLabel={songLabel(t, tr)}
               onPress={() => { void a.spotifyOpenApp(t.uri); }}
               trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{playLabel}</Txt>} />
           ))}

@@ -5,10 +5,11 @@
 // line under it; two glass picks at y 540 (64 high, 12 apart, 30 from each edge); the consent line at y 624 and the privacy
 // link under it; the primary at bottom 60, 262 wide.
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View, type ScrollView } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
 import { Glyph, PrimaryButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
+import { InnerScroll } from '../../../design/pg/components/layers';
 import { Chip } from '../../../design/pg/components/Selection';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { useBackToClose } from '../../../design/pg/surface/modalLayer';
@@ -137,11 +138,11 @@ export function AgeScreen() {
               {MONTHS.map((m) => <Chip key={m} testID={`age-m-${m}`} label={tr(`month.${m}` as StrKey)} selected={month === m} onPress={() => choose('m', m)} />)}
             </ChipGrid>
           ) : (
-            <ScrollView ref={scroller} testID="age-year-list" style={{ maxHeight: 340 }} nestedScrollEnabled onLayout={(e) => setViewH(e.nativeEvent.layout.height)}>
+            <InnerScroll ref={scroller} testID="age-year-list" style={{ maxHeight: 340 }} onLayout={(e) => setViewH(e.nativeEvent.layout.height)}>
               <ChipGrid cols={yearCols} onRowLayout={setRowH}>
                 {years.map((yr) => <Chip key={yr} testID={`age-y-${yr}`} label={String(yr)} selected={year === yr} onPress={() => choose('y', yr)} />)}
               </ChipGrid>
-            </ScrollView>
+            </InnerScroll>
           )}
         </Sheet>
       ) : null}

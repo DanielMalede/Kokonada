@@ -75,23 +75,25 @@ beforeEach(() => {
     return { data: { tracks: { items: [] } } };
   });
 });
-afterEach(async () => { await S.drain(); await tailReserve._drain(); handler._resetDebounceState(); jest.restoreAllMocks(); delete process.env.GENERATION_AI_BUDGET_MS; delete process.env.GENERATION_TIMEOUT_MS; delete process.env.VECTOR_DISCOVERY; require('../app/services/ledger/pendingWrites')._forget(); });
+afterEach(async () => { await S.drain(); await tailReserve._drain(); handler._resetDebounceState(); jest.restoreAllMocks(); delete process.env.GENERATION_AI_BUDGET_MS; delete process.env.GENERATION_TIMEOUT_MS; delete process.env.GENERATION_MOOD_BUDGET_MS; delete process.env.VECTOR_DISCOVERY; require('../app/services/ledger/pendingWrites')._forget(); });
 
 const until = async (fn, ms = 20000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 10)); } };
 let n = 0;
-async function freshUser() {
+async function freshUser({ settled = false } = {}) {
   const { userId } = await makeUser();
   const user = await User.findById(userId);
   user.setToken('spotifyToken', { accessToken: 'tok', refreshToken: 'ref', expiresAt: Date.now() + 3_600_000 });
   user.set({ musicProvider: 'spotify', spotifySessionPlaylistId: 'pl', spotifyScopes: 'playlist-modify-private' });
   await user.save();
   await MusicProfile.create({ userId, library: [], topGenres: [], lastAnalyzed: new Date() });
+  // A just-built profile is WARMING UP: its wall clock is a heartbeat and the ceiling is 180 s. A settled one has the ordinary 30 s clock (GENERATION_TIMEOUT_MS).
+  if (settled) await MusicProfile.collection.updateOne({ userId: new (require('mongoose').Types.ObjectId)(String(userId)) }, { $set: { createdAt: new Date(Date.now() - 3 * 3_600_000) } });
   return userId;
 }
 const settle = (emitted) => until(() => emitted.some(([ev]) => ev === 'playlist_ready' || ev === 'playlist_error'));
 
-async function buildSet({ styles = [], excludeStyles = [], variety = 'middle', onUser = null } = {}) {
-  const userId = await freshUser();
+async function buildSet({ styles = [], excludeStyles = [], variety = 'middle', onUser = null, settled = false } = {}) {
+  const userId = await freshUser({ settled });
   if (onUser) onUser(userId);
   const s = await engine.start({ userId, payload: { v: 3, reqId: ++n, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.35, y: 0.25 }], contextKey: null, lang: 'he' }, deps: { resolveProvider: async () => 'spotify' } });
   expect(s.ok).toBe(true);
@@ -208,23 +210,24 @@ test('the model answers and Spotify fails: one discovery call, no second search 
 // mood-only build keeps 3 s for it: without the cap on that wait the two add up to the 30 s wall clock (here a 3.5 s one, so the test is fast).
 test('a hung model and a ledger write that never ends: the set still arrives inside the wall clock (the ledger wait is capped at the time left)', async () => {
   model = 'never';
-  process.env.GENERATION_AI_BUDGET_MS = '400';
-  process.env.GENERATION_TIMEOUT_MS = '3500';
+  process.env.GENERATION_AI_BUDGET_MS = '300';
+  process.env.GENERATION_TIMEOUT_MS = '4000'; // the mood-only build keeps its search until 1 s (wall clock less its 3 s), after the model's 0.3 s cut
   const writes = require('../app/services/ledger/pendingWrites');
   const t0 = Date.now();
-  const r = await buildSet({ onUser: (userId) => writes.track(userId, new Promise(() => {})) });
+  // a settled profile: the 4 s wall clock applies to it (a warming-up one has the 180 s ceiling and would never read the cap)
+  const r = await buildSet({ settled: true, onUser: (userId) => writes.track(userId, new Promise(() => {})) });
   expect(r.error).toBeUndefined();
   expect(r.ready.tracks).toHaveLength(50);
   expect(Date.now() - t0).toBeLessThan(3400);
 });
 
-// BE-905: the mood-only build runs inside the step's own budget, not the 180 s of a warming-up profile (the phone gives up at 180 s). Every profile
-// here is a just-built one, so it IS warming up: the model fails at once and Spotify's search never answers; the person gets the honest answer at
-// the step's budget, not 3 minutes on.
+// BE-905: the mood-only build runs inside a bound of its own (GENERATION_MOOD_BUDGET_MS, 18 s by default), not the 180 s of a warming-up profile (the
+// phone gives up at 180 s) and not the model's budget (which a short model budget, as in the cases above, would starve). Every profile here is a
+// just-built one, so it IS warming up: the model fails at once and Spotify's search never answers; the person gets the honest answer at that bound.
 test('a warming-up profile, a model error and a hung Spotify: cut at the step\'s budget, with today\'s honest error', async () => {
   model = '500';
   spotifyHung = true;
-  process.env.GENERATION_AI_BUDGET_MS = '600';
+  process.env.GENERATION_MOOD_BUDGET_MS = '600'; // the mood-only build's own bound (BE-905), not the model's
   const t0 = Date.now();
   const r = await buildSet();
   expect(r.ready).toBeUndefined();

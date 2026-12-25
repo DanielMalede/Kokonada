@@ -5,11 +5,11 @@ import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { rgbaString } from '../color/colour';
 import type { BodyWord, MoodPoint } from '../color/mood';
 import { PrimaryScope } from '../components/Buttons';
-import { GlassScrollContext, GlassScrollNotifyContext, GlassSinkContext, type GlassScrollBus, type GlassSink } from '../glass/GlassPanel';
+import { GlassScrollContext, GlassScrollNotifyContext, GlassSinkContext, placeOnSurface, type GlassScrollBus, type GlassSink, type HostNode } from '../glass/GlassPanel';
 import { GlassRegistry } from '../glass/glassModel';
 import { InkCanvas, type FieldDraw } from '../ink/InkCanvas';
 import { inkEffect } from '../ink/inkEffect';
-import { inkOpacity } from '../ink/inkModel';
+import { TEXT_TOP_END_DP, inkOpacity, quietFollows } from '../ink/inkModel';
 import { inkSpeed, tapEnergy } from '../ink/inkShader';
 import { ModalLayerContext, OverlaySlotContext, type ModalLayerApi } from './modalLayer';
 import { useInkClock, type Placement, type Ticker } from '../ink/useInkClock';
@@ -19,6 +19,7 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { firstPlacement, isEntryScreen, isLegalScreen, isNeutralScreen, placementFor, type ScreenId } from './screens';
 import { useMoodPalette } from './useMoodPalette';
 import { SurfaceFrameContext, type SurfaceFrame } from './surfaceFrame';
+import { QuietTextContext, type QuietEdges, type QuietTextSink } from './quietText';
 
 /** What the user's own taps and body say about the colour of this screen. */
 export type SurfaceMood = {
@@ -150,6 +151,23 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
     backdrop: () => behind.current,
   }), [registry, queueGlass]);
 
+  // Where the text at the top and the bottom stands, asked only where it can reach past the ink's usual bands (UI-714).
+  const follows = quietFollows(size.height, env.fontScale);
+  const texts = useRef(new Map<string, QuietEdges>()).current;
+  const [quiet, setQuiet] = useState<QuietEdges>({});
+  const quietText = useMemo<QuietTextSink | null>(() => (follows ? {
+    tell(id, edges) {
+      if (edges) texts.set(id, edges); else texts.delete(id);
+      const tops = [...texts.values()].flatMap((e) => (e.top === undefined ? [] : [e.top]));
+      const bottoms = [...texts.values()].flatMap((e) => (e.bottom === undefined ? [] : [e.bottom]));
+      const next: QuietEdges = { top: tops.length > 0 ? Math.max(...tops) : undefined, bottom: bottoms.length > 0 ? Math.min(...bottoms) : undefined };
+      setQuiet((prev) => (prev.top === next.top && prev.bottom === next.bottom ? prev : next));
+    },
+    titleEnd(node, end) {
+      placeOnSurface(node as unknown as HostNode, sink, { width: 0, height: 0 }, (box) => { if (box.y < TEXT_TOP_END_DP) end(box.y + box.height); });
+    },
+  } : null), [follows, texts, sink]);
+
   return (
     <PrimaryScope>
       <View
@@ -181,6 +199,8 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
                       tMs={tMs}
                       field={field}
                       entry={isEntryScreen(screen)}
+                      quietTop={follows ? quiet.top : undefined}
+                      quietBottom={follows ? quiet.bottom : undefined}
                       mk={mk}
                       breathing={!env.reducedMotion}
                       frozen={frozen}
@@ -195,7 +215,7 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
                         importantForAccessibility={layers > 0 ? 'no-hide-descendants' : 'auto'}
                         accessibilityElementsHidden={layers > 0}
                       >
-                        {children}
+                        <QuietTextContext.Provider value={quietText}>{children}</QuietTextContext.Provider>
                       </View>
                     </SurfaceFrameContext.Provider>
                   </View>
