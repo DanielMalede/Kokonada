@@ -18,7 +18,8 @@ async function mounted(start: string | null = null) {
     key = `1:${id}`;
     [...subs].forEach((f) => f());
   });
-  const born = (yearsAgo: number) => act(() => { store().getState().checkAge(1, new Date(h.account.clock).getFullYear() - yearsAgo, true); });
+  // The gate's own year: the fake clock stands in 1970, and the gate never counts from before the build's date.
+  const born = (yearsAgo: number) => act(() => { store().getState().checkAge(1, store().getState().ageBounds().max - yearsAgo, true); });
   return { h, local, store, move, born };
 }
 

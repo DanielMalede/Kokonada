@@ -24,6 +24,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const User = require('../app/models/User');
 const Device = require('../app/models/Device');
 const ConsentRecord = require('../app/models/ConsentRecord');
+const BiometricLog = require('../app/models/BiometricLog');
 const devices = require('../app/services/auth/devices');
 const sessions = require('../app/services/auth/sessions');
 const requireToken = require('../app/middleware/requireToken');
@@ -52,7 +53,7 @@ afterAll(async () => { await mongoose.disconnect(); await mem.stop(); });
 beforeEach(async () => {
   infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
   mockErase.mockClear();
-  await Promise.all([User, Device, ConsentRecord].map((m) => m.deleteMany({})));
+  await Promise.all([User, Device, ConsentRecord, BiometricLog].map((m) => m.deleteMany({})));
 });
 afterEach(() => { infoSpy.mockRestore(); jest.restoreAllMocks(); });
 
@@ -76,8 +77,10 @@ const signOut = (s) => request(app).post('/api/auth/logout').set(bearer(s.token)
 const deleteAccount = (t) => request(app).delete('/api/auth/account').set(bearer(t)).send({ clientAt: new Date().toISOString() });
 const deleteMoment = (t) => request(app).delete('/h08/m1').set(bearer(t));
 const withdraw = (t, body) => request(app).post('/api/consent/withdraw').set(bearer(t)).set('Idempotency-Key', 'wd-1').send({ purpose: PURPOSE, ...body });
+// The body the phone sends (mobile health/consentApi.ts grantConsent), as literals: SEC-BP-2 records nothing else.
+const GRANT = { appVersion: '1.0 (1)', locale: 'he', purpose: PURPOSE, dataCategories: ['heart_rate', 'resting_heart_rate'], clientVersion: 2 };
 const grant = async (s) => {
-  const r = await request(app).post('/api/consent').set(bearer(s.token)).send({ purpose: PURPOSE, dataCategories: ['heart_rate'] });
+  const r = await request(app).post('/api/consent').set(bearer(s.token)).send(GRANT);
   expect(r.status).toBe(201);
   return r.body.grantId;
 };
@@ -95,15 +98,18 @@ it('after it: neither, and nothing is erased; the withdrawal it holds still goes
   const user = await account();
   const s = await signIn(user, newPhone());
   const grantId = await grant(s);
+  await BiometricLog.create({ userId: user._id, heartRate: 70, source: 'ble_strap', recordedAt: new Date() });
   expect((await signOut(s)).status).toBe(200);
   expect(answer(await deleteMoment(s.eraseToken))).toEqual(REFUSED);
   expect(answer(await deleteAccount(s.eraseToken))).toEqual(REFUSED);
   expect([mockErase.mock.calls.length, await User.countDocuments({ _id: user._id })]).toEqual([0, 1]);
+  expect(await BiometricLog.countDocuments({ userId: user._id })).toBe(1);
 
   const first = await withdraw(s.eraseToken, { grantId });
   const again = await withdraw(s.eraseToken, { grantId });
   expect([first.status, first.body.status, again.status, again.body.status]).toEqual([200, 'withdrawn', 200, 'withdrawn']);
   expect(await ConsentRecord.countDocuments({ userId: user._id, status: 'withdrawn' })).toBe(1);
+  expect(await BiometricLog.countDocuments({ userId: user._id })).toBe(0); // the withdrawal did its work, not only its answer
   expect(answer(await deleteAccount(s.eraseToken))).toEqual(REFUSED); // using it opens nothing
 });
 

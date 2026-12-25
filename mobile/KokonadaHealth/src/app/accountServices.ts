@@ -27,8 +27,8 @@ export function phoneDevicePort(): DevicePort {
   return {
     async openMail(to, subject, body) {
       const url = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      // MB-808: never canOpenURL first. Android 11+ answers no for a mailto the app has not declared, mail app or not.
       try {
-        if (!(await Linking.canOpenURL(url))) return false;
         await Linking.openURL(url);
         return true;
       } catch { return false; }

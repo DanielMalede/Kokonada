@@ -12,7 +12,7 @@ it('a person of 17 is still 16-17 in the store the sign-in builds', async () => 
   const r = await render(<PebbleApp makeServices={() => h.svc} fallback={null} signedIn={signedIn} />);
   const store = () => r.root.findByType(AppProvider).props.store;
   const first = store();
-  await act(() => { first.getState().checkAge(1, new Date(h.account.clock).getFullYear() - 17, true); });
+  await act(() => { first.getState().checkAge(1, first.getState().ageBounds().max - 17, true); });
   expect(first.getState().minor).toBe(true);
   h.account.current = { id: 'u1', kind: 'google', email: 'g@example.com', newPhoneUntil: null };
   await act(() => { key = '1:u1'; [...subs].forEach((f) => f()); });
