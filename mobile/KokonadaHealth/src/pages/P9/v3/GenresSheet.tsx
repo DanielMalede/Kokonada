@@ -29,7 +29,7 @@ function StyleChip({ id, label, chosen, unavailable, no, onPress }: { id: string
   return (
     <Pressable48 testID={id} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: chosen, disabled: unavailable }}
       onPress={unavailable ? () => undefined : onPress}
-      visualStyle={[{ minHeight: 40, paddingHorizontal: space.s12, borderRadius: radius.pill, justifyContent: 'center', opacity: unavailable ? 0.4 : 1 }, ring]}>
+      visualStyle={[{ minHeight: 48, paddingHorizontal: space.s12, borderRadius: radius.pill, justifyContent: 'center', opacity: unavailable ? 0.4 : 1 }, ring]}>
       <ChosenFill testID={`${id}.fill`} on={chosen} color={rgbaString(t.selected.chipFill)} radius={radius.pill} borderWidth={look.borderWidth} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: CHIP_GAP }}>
         {chosen && !no ? <Glyph name="check" sizeDp={16} testID={`${id}.mark`} /> : null}

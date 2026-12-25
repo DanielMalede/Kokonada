@@ -7,11 +7,13 @@ import * as Outbox from './outbox';
 import * as Secure from './secure';
 import * as AppLock from './appLock';
 import * as Strap from './strap';
+import * as Signals from './signals';
 
-export { Background, Outbox, Secure, AppLock, Strap };
+export { Background, Outbox, Secure, AppLock, Strap, Signals };
 
 export type { NotifTexts, SetServiceConfig, SetServiceUpdate, StartResult, NativeSurface, BackgroundEvents, ChannelKey, LaunchTarget, NotificationsState, ReminderConfig, ReminderSlot, RequestDoneConfig, SetReadyConfig } from './background';
 export type { OutboxItem, OutboxState, EnqueueResult, OutboxEvents } from './outbox';
 export type { CanAuthenticate, AuthenticateResult, AppLockEvents } from './appLock';
 export type { StrapAssociation } from './strap';
+export type { ExitCause, PauseCause } from './signals';
 export type { Subscription } from './subscription';

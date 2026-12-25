@@ -37,7 +37,8 @@ import java.util.concurrent.Executors
  * only while needed (Play's foreground-service policy, compliance review of #381, C2): a pause stops it
  * (BackgroundModule), and so does the associated strap's link staying down past [StrapLink.GRACE_MS], or never
  * coming up within [StrapLink.START_GRACE_MS] of the start (RA-18), read from the strap's real GATT state when the
- * grace ends.
+ * grace ends. While it runs it holds the set's headless JS task ([SetJsTask], MB-720), so JS timers keep running with
+ * the screen off; the task ends with the service, whichever way that ends.
  */
 class SetService : Service() {
   private val io = Executors.newSingleThreadExecutor()
@@ -49,14 +50,21 @@ class SetService : Service() {
   private val main = Handler(Looper.getMainLooper())
   private val link = StrapLink()
   private val stopper = ServiceStopper { startId -> stopSelfResult(startId) }
+  private val jsTask = SetJsTask.create()
 
-  /** The strap's link (C2): BluetoothDevice's ACL broadcasts, for the associated addresses only. */
+  /**
+   * The strap's link (C2): BluetoothDevice's ACL broadcasts, for the associated addresses only. Exported (MB-721):
+   * the Bluetooth process is not the system uid, and Android gives an unexported receiver only the system's, root's
+   * and our own broadcasts. Both actions are protected, so no other app can send them; anything else is dropped here.
+   */
   private val strap = object : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
+      val action = i.action
+      if (action != BluetoothDevice.ACTION_ACL_CONNECTED && action != BluetoothDevice.ACTION_ACL_DISCONNECTED) return
       if (!SetState.running) return
       val address = deviceOf(i)?.address
       val associated = StrapModule.addresses(c)
-      when (i.action) {
+      when (action) {
         BluetoothDevice.ACTION_ACL_CONNECTED -> {
           link.connected(address, associated)
           val back = NotificationPlanner.afterStrapBack(SetState.notif)
@@ -85,7 +93,7 @@ class SetService : Service() {
     val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) }
     ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     val acl = IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED).apply { addAction(BluetoothDevice.ACTION_ACL_CONNECTED) }
-    ContextCompat.registerReceiver(this, strap, acl, ContextCompat.RECEIVER_NOT_EXPORTED)
+    ContextCompat.registerReceiver(this, strap, acl, ContextCompat.RECEIVER_EXPORTED)
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -103,6 +111,7 @@ class SetService : Service() {
           return START_NOT_STICKY
         }
         armStrapGrace()
+        jsTask.hold(NativeEvents.activeContext())
       }
       // RA-19: a command that reaches a stopped service (a stale intent after a stop) must not leave it lingering.
       ACTION_REFRESH -> if (SetState.running) refresh() else stopper.stop(startId)
@@ -120,6 +129,7 @@ class SetService : Service() {
   } catch (e: RuntimeException) {
     // Android 12+ refuses a background start; Android 14 refuses connectedDevice without BLUETOOTH_CONNECT granted.
     SetState.running = false
+    jsTask.release()
     NativeEvents.emit("serviceStopped", mapOf("reason" to "not_allowed"))
     stopper.stop(startId) // RA-1: a START queued behind this one must still reach startForeground
     false
@@ -142,6 +152,7 @@ class SetService : Service() {
   }
 
   private fun refresh() {
+    if (!SetState.running) return // MB-723: nothing goes up again for a service that stopped
     if (androidx.core.app.ActivityCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) ==
       android.content.pm.PackageManager.PERMISSION_GRANTED || Build.VERSION.SDK_INT < 33) {
       runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, build()) }
@@ -205,7 +216,10 @@ class SetService : Service() {
       val r = JdkHttp.execute(OfferHttp.shown(base, setId, offerId, surface, token))
       when {
         r.status in 200..299 -> NativeEvents.emit("offerShown", mapOf("offerId" to offerId, "surface" to surface.wire))
-        r.status == 410 && SetState.currentOfferId() == offerId -> { SetState.notif = NotifState.Expired; refresh() }
+        // On the main thread, where the service stops: a stop that came first wins (MB-723).
+        else -> main.post {
+          OfferOutcome.afterShown(r.status, SetState.running, SetState.notif, offerId)?.let { SetState.notif = it; refresh() }
+        }
       }
     }
   }
@@ -215,6 +229,7 @@ class SetService : Service() {
     // RA-19: JS hears serviceStopped once, and only for a service that was running; the stop itself always goes out.
     val wasRunning = SetState.running
     SetState.running = false
+    jsTask.release()
     if (wasRunning) {
       ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
       NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
@@ -234,6 +249,7 @@ class SetService : Service() {
   }.getOrDefault(false)
 
   override fun onDestroy() {
+    jsTask.release()
     main.removeCallbacksAndMessages(null)
     runCatching { unregisterReceiver(strap) }
     runCatching { unregisterReceiver(screen) }

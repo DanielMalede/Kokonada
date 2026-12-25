@@ -52,6 +52,9 @@ export type SetServiceOptions = {
   appState?: AppVisibility;
 };
 
+/** Two readings of the strap further apart than this are two readings, never one told twice. */
+const NEW_READING_MS = 1_000;
+
 type Wanted = { setId: string; appLockOn: boolean; texts: NotifTexts; lang: Lang };
 
 const offerWords = (lang: Lang): NotifTexts['offer'] => ({
@@ -106,6 +109,8 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
   let pausedSet: string | null = null;
   /** The inputs of the last refused start: not tried again until one of them, or the app's return, changes. */
   let refused: string | null = null;
+  /** RA-B15: the service stopped for a lost strap; the strap's last reading as it was then. A newer one lifts the refusal. */
+  let strapStop: { seenAt: number | null } | null = null;
   /** Sets whose offers the person stopped from the notification: no restart for them. */
   const stopped = new Set<string>();
   let disposed = false;
@@ -116,7 +121,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
     const setId = s.set.setId;
     if (s.set.phase !== 'playing' || !setId || stopped.has(setId)) return null;
     if (!s.grantId || !s.features.hrOffers || !s.device.prefs.bgOffers || !s.device.strap.name) return null;
-
+    if (!tokens.has(setId)) return null;
     return { setId, appLockOn: lockOn(s), texts: notifTexts(s.lang), lang: s.lang };
   };
 
@@ -148,13 +153,20 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
       }
     }
 
+    const seenAt = s.device.strapSeenAt;
+    // The same reading is told again with a moment's difference, so a new one has to be clearly later.
+    if (strapStop && seenAt !== null && (strapStop.seenAt === null || seenAt - strapStop.seenAt > NEW_READING_MS)) {
+      strapStop = null;
+      refused = null;
+    }
+
     if (!run && want && visible && s.player.playing) {
       const key = `${want.setId}|${want.appLockOn}|${s.device.strap.name}|${visible}`;
       if (refused !== key) {
         const result = await Background.startSetService({
           setId: want.setId, offerToken: tokens.get(want.setId) ?? null, apiBase, texts: want.texts, appLockOn: want.appLockOn,
         });
-        if (result === 'started') { run = { setId: want.setId, appLockOn: want.appLockOn, lang: want.lang, offerId: null }; pausedSet = null; refused = null; }
+        if (result === 'started') { run = { setId: want.setId, appLockOn: want.appLockOn, lang: want.lang, offerId: null }; pausedSet = null; refused = null; strapStop = null; }
         else refused = key;
       }
     }
@@ -208,7 +220,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
     Background.addListener('offerAnswered', (e) => {
       const o = current(e.offerId);
       if (!o) return;
-      if (e.result === 'ok') apply({ type: 'offer_answered', offerId: o.offerId, accept: e.accept });
+      if (e.result === 'ok') apply({ type: 'offer_answered', offerId: o.offerId, accept: e.accept, applied: e.applied });
       else if (e.result === 'expired') apply({ type: 'offer_cleared', offerId: o.offerId });
       // 'consent' and 'error': the server's own word (a withdrawal event) or the card decides; nothing is guessed here.
     }),
@@ -220,8 +232,12 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
     Background.addListener('serviceStopped', (e) => {
       const was = run;
       run = null;
-      // A stop the app did not ask for (strap gone, Android refused) is not undone until the next return to the app.
-      if (was && e.reason !== 'user') refused = `${was.setId}|${was.appLockOn}|${store.getState().device.strap.name}|true`;
+      // A stop the app did not ask for is not undone until the next return to the app, or, for a lost strap, its next reading.
+      if (was && e.reason !== 'user') {
+        const { strap, strapSeenAt } = store.getState().device;
+        refused = `${was.setId}|${was.appLockOn}|${strap.name}|true`;
+        strapStop = e.reason === 'not_allowed' ? null : { seenAt: strapSeenAt };
+      }
       reconcile();
     }),
   ];

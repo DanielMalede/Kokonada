@@ -6,6 +6,8 @@
 // declared name.
 
 export const DEAD_LIST: readonly { readonly file: string; readonly name: string; readonly row: string }[] = [
+  // Waits for the lab route that will call it (development builds only), which this guard does not count as shipped.
+  { file: 'src/app/flags.ts', name: 'labSetAsPlaylist', row: 'MB-661' },
   { file: 'src/auth/auth.ts', name: 'isLoggedIn', row: 'OPS-429' },
   { file: 'src/design/accentInk.ts', name: 'accentInkFor', row: 'OPS-430' },
   { file: 'src/design/contrast.ts', name: 'flatten', row: 'OPS-431' },
@@ -298,11 +300,9 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/experience/player/spotifyLinkBack.ts', name: 'openSpotifyStoreListingAlone', row: 'MB-301' },
   { file: 'src/health/blePermissions.ts', name: 'requestBlePermissions', row: 'MB-053' },
   { file: 'src/health/healthConnect.ts', name: 'hasHistoryAccess', row: 'OPS-433' },
-  { file: 'src/native/outbox.ts', name: 'addListener', row: 'MB-401' },
   { file: 'src/native/outbox.ts', name: 'setEraseToken', row: 'MB-401' },
   { file: 'src/native/appLock.ts', name: 'isSupported', row: 'MB-382' },
   { file: 'src/native/background.ts', name: 'isSupported', row: 'MB-382' },
-  { file: 'src/native/outbox.ts', name: 'takeUnreadable', row: 'MB-428' },
   { file: 'src/pages/account/codeEntry.ts', name: 'codeOutcome', row: 'MB-436' },
   { file: 'src/pages/account/codeEntry.ts', name: 'normalizeCodeInput', row: 'MB-436' },
   { file: 'src/pages/account/codeEntry.ts', name: 'resendWaitSec', row: 'MB-436' },

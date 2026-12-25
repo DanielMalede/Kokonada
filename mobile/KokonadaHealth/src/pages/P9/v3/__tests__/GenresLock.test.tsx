@@ -154,10 +154,12 @@ describe('the Kokonada lock, the living background and the language "like the ph
     expect(byTestId(r.root, 'lock-after-seg.5')[0].props.accessibilityState.selected).toBe(true);
   });
 
-  it('the lock turned itself off because the phone\'s screen lock went: said in words, dimmed, and does not turn on', async () => {
+  it('the lock turned itself off because the phone\'s screen lock went: said in words, its switch dimmed, and does not turn on', async () => {
     const { h, r } = await openAccount({ gone: true });
     expect(texts(r.root)).toContain(he('lockrow.gone'));
-    expect(byTestId(r.root, 'lock-row')[0].props.accessibilityState).toMatchObject({ disabled: true });
+    // Only the switch dims (prototype L1023): the row is not disabled, its words are whole, and a press answers (LookFixes.test, LOOK-3 34).
+    expect(byTestId(r.root, 'lock-row')[0].props.accessibilityState).toMatchObject({ checked: false });
+    expect(r.root.findAll((n) => n.props.testID === 'lock-row.dim' && typeof n.type === 'string')).toHaveLength(1);
     expect(h.s().appLock.on).toBe(false);
   });
 

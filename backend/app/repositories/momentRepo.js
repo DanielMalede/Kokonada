@@ -10,6 +10,7 @@ const MomentRow = require('../models/MomentRow');
 const MomentTracks = require('../models/MomentTracks');
 const { admitHealthProcessing } = require('../services/privacy/healthConsentGate');
 const { assertNotErasing, recheckAfterWrite } = require('../services/set/erasing');
+const { keyedPseudonym } = require('../utils/encryption');
 
 const isId = (v) => mongoose.isValidObjectId(v) && String(new mongoose.Types.ObjectId(String(v))) === String(v);
 
@@ -60,6 +61,15 @@ async function findOwned(userId, momentId) {
   return Moment.findOne({ _id: momentId, userId });
 }
 
+/**
+ * BE-828 (H-61): the account's own note by the client id it saved it under. The filter is the account's, so another
+ * account's moment with the same id is never read: a miss and a stranger's id are the same null.
+ */
+async function findByClientId(userId, clientId) {
+  if (typeof clientId !== 'string') return null;
+  return Moment.findOne({ userId, clientId });
+}
+
 /** Ends the moment once: a retried end (RA-8) keeps the first end time. */
 async function endMoment(userId, momentId, endedAt = new Date()) {
   const m = await Moment.findOneAndUpdate({ _id: momentId, userId, status: { $ne: 'ended' } }, { $set: { status: 'ended', endedAt } }, { new: true });
@@ -89,17 +99,37 @@ async function hrSourcesOf(userId, momentIds) {
   return new Map(docs.map((r) => [String(r.momentId), r.source]));
 }
 
+// RA-304: the _id of the one row a `key` names in a moment. Keyed (HMAC), so an id at rest never tells what the row's
+// encrypted fields hold (the key of an `hr_live` row names its device).
+const rowIdOf = (userId, momentId, key) => Buffer
+  .from(keyedPseudonym('kokonada:moment-row-id:v1', `${userId}|${momentId}|${key}`), 'base64url').subarray(0, 12).toString('hex');
+
 /**
  * One row of "מה השתנה בדרך". A src:'hr' row needs a current grant, re-read at write; without one nothing is
- * written ({ ok:false, code:'CONSENT_WITHDRAWN' }). The moment must be the user's.
+ * written ({ ok:false, code:'CONSENT_WITHDRAWN' }). The moment must be the user's. RA-304: with a `key`, a second write
+ * of the same key changes nothing and answers ok with the first row's id. It is an insert that finds the row there,
+ * never an upsert, after the same checks: a repeat after a withdrawal writes nothing.
  */
-async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyState = null, source = null, at = new Date() }) {
+async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyState = null, source = null, at = new Date(), key = null }) {
   await assertNotErasing(userId);
   if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return { ok: false, code: 'NOT_FOUND' };
   if (src === 'hr' && !(await admitHealthProcessing(userId))) return { ok: false, code: 'CONSENT_WITHDRAWN' };
-  const row = await MomentRow.create({ userId, momentId, src, kind, d, bodyState, source, at, atTrack });
+  const _id = key ? rowIdOf(userId, momentId, key) : null;
+  let row;
+  try {
+    row = await MomentRow.create({ ...(_id ? { _id } : {}), userId, momentId, src, kind, d, bodyState, source, at, atTrack });
+  } catch (err) {
+    if (_id && err && err.code === 11000) return { ok: true, rowId: _id, duplicate: true };
+    throw err;
+  }
   await recheckAfterWrite(userId, () => MomentRow.deleteOne({ _id: row._id, userId }));
   return { ok: true, rowId: String(row._id) };
+}
+
+/** RA-305: takes back the one heart-rate row a `key` names (the set refused the change it told of). */
+async function dropHrRow({ userId, momentId, key }) {
+  const r = await MomentRow.deleteOne({ _id: rowIdOf(userId, momentId, key), userId, momentId, src: 'hr' });
+  return { deleted: r.deletedCount };
 }
 
 /** A withdrawal erases the src:'hr' rows in every moment (ADR-0020); `before` bounds it (D-08 rule). */
@@ -179,6 +209,6 @@ async function list(userId, { before = null, limit = 20 } = {}) {
 }
 
 module.exports = {
-  createSetMoment, createNote, findOwned, endMoment, rowsOf, hrSourcesOf, appendRow, eraseHrRows, mirrorOffers,
+  createSetMoment, createNote, findOwned, findByClientId, endMoment, rowsOf, hrSourcesOf, appendRow, dropHrRow, eraseHrRows, mirrorOffers,
   saveTracks, tracksOf, setAnswers, deleteMoment, list, isId,
 };

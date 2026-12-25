@@ -26,7 +26,7 @@ export function ProgressBar({ fraction, label, testID = 'progress' }: ProgressBa
       <View
         testID={testID}
         accessibilityRole="progressbar"
-        accessibilityValue={{ min: 0, max: 100, now: percent }}
+        accessibilityValue={{ min: 0, max: 100, now: percent, text: label }}
         style={[styles.track, { direction: 'ltr', backgroundColor: rgbaString(t.hairline) }]}
       >
         <View testID={`${testID}.fill`} style={[styles.fill, { width: `${percent}%`, backgroundColor: rgbaString(t.text[1]) }]} />

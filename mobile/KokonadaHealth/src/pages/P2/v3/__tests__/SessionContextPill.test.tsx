@@ -24,7 +24,8 @@ describe('the context pill', () => {
     expect(host(r.root, 'session-context')[0].props.accessibilityLabel).toBe('הקשר');
     expect(texts(r.root)).toContain('הקשר · לא חובה');
     await act(() => h.store.setState({ contextKey: 'walking' }));
-    expect(texts(r.root)).toContain('הקשר · הליכה');
+    // UI-1002 (LOOK-1 finding 9): the chosen context is its own run in the first tone (:530), so it is read as two texts now.
+    expect(texts(r.root)).toContain('הקשר | · הליכה');
     expect(texts(r.root)).not.toContain('הקשר · לא חובה');
   });
   it('three-button navigation with a mini player: no row under the pebble, the pill in the top row', async () => {
@@ -52,7 +53,22 @@ describe('the context pill', () => {
     const short: SurfaceFrame = { width: 360, height: 640, place: { cx: 180, cy: 400 * 640 / 844, r: 124 * 640 / 844, opacity: 1 } };
     const { h, r } = await board(24, short);
     await act(() => h.store.setState({ set: { ...h.s().set, phase: 'playing' } }));
-    expect(host(r.root, 'ctx-row')).toHaveLength(0);
+    // UI-994 (C-13): this pinned the whole row away. Only three buttons with a set remove it (:192); here only the pill goes up,
+    // and the row keeps what else it holds (the plan pill, the Spotify strip).
+    expect(host(r.root, 'ctx-row')[0].findAll((n: any) => n.props.testID === 'session-context')).toHaveLength(0);
     expect(host(r.root, 'board-top')[0].findAll((n: any) => n.props.testID === 'session-context')).not.toHaveLength(0);
+  });
+  it('no room for the Spotify strip: the strip stays, and the row returns once Spotify is connected (C-13)', async () => {
+    const f: SurfaceFrame = { width: 384, height: 832, place: { cx: 192, cy: 394.3, r: 122.1, opacity: 1 } };
+    const { h, r } = await board(48, f);
+    const spotify = (v: 'connected' | 'not_connected') => act(() => h.store.setState((s: any) => ({ device: { ...s.device, loaded: true, spotifyInstalled: true, spotify: v }, nextPlan: s.nextPlan ?? { persistent: { setLenMin: 30 } } })));
+    await spotify('not_connected');
+    await act(() => host(r.root, 'ctx-row')[0].props.onLayout({ nativeEvent: { layout: { x: 22, y: 0, width: 340, height: 106 } } }));
+    expect(host(r.root, 'spotify-well-btn')).not.toHaveLength(0);
+    expect(host(r.root, 'session-plan')).not.toHaveLength(0);
+    await spotify('connected');
+    expect(host(r.root, 'ctx-row')).toHaveLength(1);
+    expect(host(r.root, 'session-plan')).not.toHaveLength(0);
+    expect(host(r.root, 'ctx-row')[0].findAll((n: any) => n.props.testID === 'session-context')).not.toHaveLength(0);
   });
 });

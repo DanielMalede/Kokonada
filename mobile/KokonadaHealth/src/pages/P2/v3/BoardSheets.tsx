@@ -1,18 +1,19 @@
 // The board's sheets (P2): the list alternative to the plate (always available, layout.plate), the context
 // (closed keys, a second tap clears; DEC-215) and the next set's plan (DEC-209): edits are a local draft until
 // "לשמור לסט הבא", which PUTs the whole document with If-Match; the playing set never changes.
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
-import { useApp, useActions, useT } from '../../../app/AppContext';
+import { useApp, useAppStore, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
+import { TEXT_AREA_WASH } from '../../../design/pg/components/paint';
 import { DirectionGlyph } from '../../../design/pg/components/PGGlyph';
 import { RadioMark, Row, RowGroup, ToggleRow } from '../../../design/pg/components/Rows';
 import { Segmented } from '../../../design/pg/components/Selection';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
-import { WEIGHT_MEDIUM } from '../../../design/pg/components/metrics';
+import { LARGE_TEXT, WEIGHT_MEDIUM } from '../../../design/pg/components/metrics';
 import { moodPalette } from '../../../design/pg/color/mood';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { usePG } from '../../../design/pg/theme/PGProvider';
@@ -23,7 +24,7 @@ import { TOGGLE_RADIUS } from '../../../state/v3/plate';
 import { toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
 import type { ContextKey, NextPlan, PlanDir, SetLenMin, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
-import { rgba, space, spacing, stroke, type as typeScale } from '../../../app/theme/pebble';
+import { radius, rgba, space, spacing, stroke, type as typeScale } from '../../../app/theme/pebble';
 
 const CONTEXTS: ContextKey[] = ['resting', 'walking', 'running', 'workout', 'commuting'];
 const LENS: SetLenMin[] = [20, 40, 60];
@@ -32,7 +33,9 @@ const STYLES: StyleKey[] = ['pop', 'rock', 'indie', 'elec', 'hiphop', 'rnb', 'ja
 
 /** The list's dots are coloured as a fresh mood (palAt(x, y, .85) :660). */
 const PICK_RECENCY = 0.85;
-const PICK_ROWS = Array.from({ length: MOOD_ANCHORS.length / PICK_COLUMNS }, (_, i) => MOOD_ANCHORS.slice(i * PICK_COLUMNS, (i + 1) * PICK_COLUMNS));
+/** From large text the list is two columns (:211 .fsL), so no word is cut in itself (A11Y-06, UI-1122). */
+const LARGE_COLUMNS = 2;
+const pickRows = (cols: number) => Array.from({ length: Math.ceil(MOOD_ANCHORS.length / cols) }, (_, i) => MOOD_ANCHORS.slice(i * cols, (i + 1) * cols));
 
 /** One mood of the list (:660): a glass tile, its 16 dp dot in the mood's own colours over its name; chosen, ringed 2 dp. */
 function PickTile({ id, label, on, x, y, onPress }: { id: string; label: string; on: boolean; x: number; y: number; onPress: () => void }) {
@@ -53,6 +56,8 @@ export function PickSheet() {
   const a = useActions();
   const { rtl } = useUi();
   const taps = useApp((s) => s.taps);
+  const { fontScale } = usePG();
+  const rowsOf = pickRows(fontScale >= LARGE_TEXT ? LARGE_COLUMNS : PICK_COLUMNS);
   return (
     <Sheet onClose={() => a.closeSheet()} testID="pick-sheet" title={tr('pick.title')} closeLabel={tr('common.close')}
       actions={<PrimaryButton label={tr('common.done')} onPress={() => a.closeSheet()} />}>
@@ -60,7 +65,7 @@ export function PickSheet() {
       <Txt v="caption" tone={2} style={styles.centre}>{`↑ ${tr('rim.up')}`}</Txt>
       {/* :660: the board's own axes, so the grid stands left to right in both languages: most energy on top, pleasant at the right. */}
       <View testID="pick-grid" style={styles.pickGrid}>
-        {PICK_ROWS.map((row, i) => (
+        {rowsOf.map((row, i) => (
           <View key={i} testID={`pick-row.${i}`} style={styles.pickRow}>
             {row.map(([x, y, key]) => (
               <PickTile key={key} id={key} label={tr(`mood.${key}` as StrKey)}
@@ -93,10 +98,11 @@ export function ContextSheet() {
         ))}
       </View>
       {granted ? <OwnWords /> : (
-        <GlassPanel usage="tiles" radius={WORDS_RADIUS} testID="words-closed" style={{ padding: space.s12, gap: space.s2 }}>
+        // A .tile (:58, :637): radius 20, 13 by 15 inside; its link underlined (.link :114) (UI-1004).
+        <GlassPanel usage="tiles" radius={radius.tile} testID="words-closed" style={{ paddingVertical: TILE_PAD_Y, paddingHorizontal: TILE_PAD_X, gap: space.s2 }}>
           <Txt v="label" medium>{tr('words.label')}</Txt>
           <Txt v="label" tone={2}>{tr('words.closed')}</Txt>
-          <QuietButton testID="words-consent" label={tr('words.openConsent')} onPress={() => a.openConsent('session')} />
+          <QuietButton underline testID="words-consent" label={tr('words.openConsent')} onPress={() => a.openConsent('session')} />
         </GlassPanel>
       )}
     </Sheet>
@@ -106,8 +112,11 @@ export function ContextSheet() {
 /** One's own words (:637): kept by the store on this phone only, encrypted, and never sent (DEC-215). */
 const WORDS_MAX = 500;
 const WORDS_RADIUS = 16;
+/** .tile padding (:58), from the tokens. */
+const TILE_PAD_Y = PEBBLE.spacing.tile.padYDp;
+const TILE_PAD_X = PEBBLE.spacing.tile.padXDp;
 /** The text area (prototype textarea, :88): flat, white at 6%, a hairline, padding 12/14, 84 high. */
-const WORDS_BOX = { height: 84, padY: 12, padX: 14, wash: 'rgba(255,255,255,0.06)' } as const;
+const WORDS_BOX = { height: 84, padY: 12, padX: 14 } as const;
 function OwnWords() {
   const tr = useT();
   const a = useActions();
@@ -116,7 +125,7 @@ function OwnWords() {
   return (
     <View style={{ gap: space.s4 }}>
       <Txt v="label" tone={2}>{tr('words.label')}</Txt>
-      <View testID="context-words-box" style={{ height: WORDS_BOX.height, borderRadius: WORDS_RADIUS, borderWidth: stroke.hairline, borderColor: rgba(c.hairline), backgroundColor: WORDS_BOX.wash }}>
+      <View testID="context-words-box" style={{ height: WORDS_BOX.height, borderRadius: WORDS_RADIUS, borderWidth: stroke.hairline, borderColor: rgba(c.hairline), backgroundColor: TEXT_AREA_WASH }}>
         <TextInput testID="context-words" accessibilityLabel={tr('words.label')} value={words} onChangeText={(v) => a.setOwnWords(v)}
           maxLength={WORDS_MAX} multiline placeholder={tr('words.placeholder')} importantForAutofill="no" textAlignVertical="top"
           placeholderTextColor={rgba(c.text3)} style={{ flex: 1, paddingVertical: WORDS_BOX.padY, paddingHorizontal: WORDS_BOX.padX, fontSize: typeScale.body, color: rgba(c.text1), writingDirection: rtl ? 'rtl' : 'ltr', textAlign: rtl ? 'right' : 'left' }} />
@@ -132,18 +141,30 @@ function OwnWords() {
 export function SetPlanSheet() {
   const tr = useT();
   const a = useActions();
+  const store = useAppStore();
   const { nextPlan } = useApp(useShallow((s) => ({ nextPlan: s.nextPlan })));
   const [draft, setDraft] = useState<NextPlan | null>(nextPlan);
   const [saving, setSaving] = useState(false);
   // Designer must-fix 4: a save the server did not take is said so, on the sheet itself.
   const [failed, setFailed] = useState<'error' | 'conflict' | null>(null);
+  // One save per frame (UI-992): two taps before "busy" drew wrote the plan twice; a save that threw left it busy, unsaid.
+  const inFlight = useRef(false);
   if (!draft) return null;
   const one = draft.oneShot.styles;
 
   const save = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSaving(true);
-    const r = await a.editPlan((p) => ({ ...draft, planVersion: p.planVersion }));
+    const r = await a.editPlan((p) => ({ ...draft, planVersion: p.planVersion })).catch(() => 'error' as const);
+    inFlight.current = false;
     setSaving(false);
+    // The answer may come after this sheet was closed, and another opened: it closes only its own, and a failure nobody can see on
+    // the sheet is said by a toast instead (C-9).
+    if (store.getState().sheet?.kind !== 'setplan') {
+      if (r !== 'ok') a.showToast(r === 'conflict' ? 'plan.conflict' : 'plan.notSaved');
+      return;
+    }
     setFailed(r === 'ok' ? null : r);
     if (r === 'ok') a.closeSheet();
   };

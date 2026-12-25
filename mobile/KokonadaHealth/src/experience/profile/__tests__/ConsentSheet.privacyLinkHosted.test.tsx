@@ -15,7 +15,7 @@ import { createConsentFlow } from '../../../health/consentStore';
 import type { ConsentStatus } from '../../../health/consentApi';
 import { space, type ThemeName } from '../../../design/tokens';
 import { PRIVACY_POLICY_HOSTED, PRIVACY_POLICY_URL } from '../../../legal/legalLinks';
-import { mainFacesWithTheTwoPermissions } from './consentSheetMainFixture';
+import { mainFacesWithTheTwoPermissions } from './__fixtures__/consentSheetMainFixture';
 
 // HX-5 under DEC-117: what the consent sheet does once the policy page is hosted. The link sits in
 // the chrome directly below the scroll cue — outside the consent document and outside
@@ -24,7 +24,7 @@ import { mainFacesWithTheTwoPermissions } from './consentSheetMainFixture';
 // and leaves the flow where it was (Play User Data policy: navigation away is not consent). Apart
 // from the link and the designer's scroll-cue padding, the sheet is node for node main's.
 
-// Main's sheet, with the one list of permissions the owner changed (consentSheetMainFixture.ts says which words and why).
+// Main's sheet, with the one list of permissions the owner changed (__fixtures__/consentSheetMainFixture.ts says which words and why).
 const MAIN: Record<string, Record<string, any>> = mainFacesWithTheTwoPermissions();
 const FACES: ThemeName[] = ['light', 'dark'];
 const WALL_STATES = ['consent_required', 'consent_stale', 'submitting_grant', 'submit_error'] as const;

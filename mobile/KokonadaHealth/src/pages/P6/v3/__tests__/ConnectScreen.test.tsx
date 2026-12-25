@@ -163,6 +163,15 @@ describe('connect — the rows', () => {
     expect(texts(r.root)).not.toContain(he('connect.why.body').slice(0, 30));
   });
 
+  it('LOOK-1 13: no back bar on the first run (title at 58, :505); from settings the bar is there', async () => {
+    const h = await harness();
+    expect(h.s().firstRun).toBe(true);
+    const first = await open(h);
+    expect(texts(first.root)).not.toContain(he('common.back'));
+    await act(() => h.store.setState({ firstRun: false } as never));
+    expect(texts(first.root)).toContain(he('common.back'));
+  });
+
   it('the "why" row is a button.row: pressed it washes white at 5% (prototype :119) and does not scale', async () => {
     const h = await harness();
     const r = await open(h);

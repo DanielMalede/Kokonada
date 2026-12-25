@@ -19,6 +19,11 @@ describe('T-06 Pressable48', () => {
     expect(style.minHeight).toBeGreaterThanOrEqual(MIN);
   });
 
+  it('a caller may ask for a wider or a taller view (Google\'s image is 180 wide), never for a smaller one', () => {
+    const { root } = mount(<Pressable48 onPress={() => undefined} accessibilityLabel="x" style={{ minWidth: 180, minHeight: 50 }}><Text>x</Text></Pressable48>);
+    expect(flat(findPressable(root).props.style)).toMatchObject({ minWidth: 180, minHeight: 50 });
+  });
+
   it('48 comes from the token, not a literal', () => {
     expect(MIN).toBe(48);
   });

@@ -2,7 +2,7 @@
 // what changed on the way — all from the moment the server holds (H-06), never invented. Heart rate never shapes a
 // set (DEC-208); the AI service gets only taps, context and styles (DEC-215).
 import React from 'react';
-import { act, press, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
@@ -54,12 +54,43 @@ describe('receipt', () => {
     expect(texts(r.root)).toContain(he('rcpt.noActivity'));
   });
 
-  it('a lost heart-rate source in the trail: its line with its time, "the set went on as built" (L1255); the wire has no "settled" row, so that line is not drawn', async () => {
+  it('a lost heart-rate source in the trail: its line with its time, "the set went on as built" (L1255); and the strap that settled (L1254) has its own line', async () => {
     const h = await harness({ granted: true });
     const r = await open(h, moment({ trail: [{ src: 'hr', kind: 'source_lost', d: null, bodyState: null, at: '2026-12-17T10:35:00.000Z', atTrack: 4 }] }));
     expect(texts(r.root)).toContain(he('trail.source_lost'));
     expect(texts(r.root)).not.toContain(he('rcpt.noTrail'));
     expect(he('trail.source_lost')).toContain('הסט המשיך כמו שנבנה');
+  });
+
+  it('a strap that settled: its row with the time and the sentence of L1254', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ trail: [{ src: 'hr', kind: 'strap_settled', d: null, bodyState: null, at: '2026-12-17T10:14:00.000Z', atTrack: 2 }] }));
+    expect(texts(r.root)).toContain(he('trail.strap_settled'));
+    expect(he('trail.strap_settled')).toContain('הרצועה התייצבה');
+    expect(texts(r.root)).not.toContain(he('rcpt.noTrail'));
+  });
+
+  const HR = { src: 'hr' as const, kind: 'offer_accepted' as const, d: -1 as const, bodyState: 'quiet' as const, at: '2026-12-17T10:05:00.000Z', atTrack: 2 };
+  const SRC = (k: 'ble_strap' | 'health_connect') => he('rcpt.source', { src: he(`bodyScr.source.${k}` as 'bodyScr.source.ble_strap') });
+
+  it('the source of the heart-rate rows is named in section 1 (L545)', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ trail: [HR], hrSource: 'ble_strap', hrUsed: true }));
+    expect(texts(r.root)).toContain(SRC('ble_strap'));
+  });
+
+  it('a strap that ran with no row in the trail still names its source, and the heart-rate block stands in place of "no body data"', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ hrSource: 'health_connect', hrUsed: true }));
+    expect(texts(r.root)).toContain(SRC('health_connect'));
+    expect(texts(r.root)).not.toContain(he('rcpt.noBody'));
+  });
+
+  it('no source on the moment (none, or a null): no source is named', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ trail: [HR], hrSource: null }));
+    expect(texts(r.root)).not.toContain(SRC('ble_strap'));
+    expect(texts(r.root)).not.toContain(SRC('health_connect'));
   });
 
   it('a heart-rate row in the trail: heart rate does not change the set, it can only bring an offer (DEC-208)', async () => {
@@ -89,6 +120,20 @@ describe('receipt', () => {
     expect(all).toContain(he('rcpt.dir.auto'));
     expect(all).toContain(he('rcpt.head.auto'));
     expect(all).toContain(he('rcpt.noLearn'));
+  });
+
+  it('while the strap settles, the set that plays says there are no offers yet (L1244); an older moment does not', async () => {
+    const h = await harness({ granted: true });
+    await h.toPlaying();
+    const r = await open(h, moment(), 'playing');
+    await act(async () => { h.store.setState({ bleWarm: true }); });
+    expect(texts(r.root)).not.toContain(he('rcpt.head.bleWarm'));
+    expect(r.root.findAll((n: any) => n.props.testID === 'rcpt-warm' && typeof n.type === 'string')).toHaveLength(0);
+    await act(async () => { h.store.setState((s) => ({ set: { ...s.set, momentId: 'mx' } })); });
+    expect(texts(r.root)).toContain(he('rcpt.head.bleWarm'));
+    // L545 says it a second time in section 1, where the heart rate is told about.
+    expect(r.root.findAll((n: any) => n.props.testID === 'rcpt-warm' && typeof n.type === 'string')).toHaveLength(1);
+    expect(texts(r.root)).not.toContain(he('rcpt.head.auto'));
   });
 
   it('section 3: the AI disclosure in full — what it gets and what never leaves the phone — and the medical-device line', async () => {
@@ -141,7 +186,9 @@ describe('receipt', () => {
   it('"חזרה" leads where the receipt was opened from: the archive or the playing screen', async () => {
     const h = await harness({ granted: true });
     const r = await open(h, moment(), 'archive');
-    await press(r.root, he('archive.tab'));
+    // The head's way back and the tab bar's "ארכיון" tab (prototype :437, :549 draws the bar on the receipt) both stand here: the head's by its id.
+    expect(r.root.findAll((n: any) => n.props.accessibilityLabel === he('archive.tab') && n.props.onPress).length).toBeGreaterThan(1);
+    await act(() => byTestId(r.root, 'receipt-back')[0].props.onPress());
     expect(h.s().screen).toBe('archive');
     const h2 = await harness({ granted: true });
     const r2 = await open(h2, moment(), 'playing');

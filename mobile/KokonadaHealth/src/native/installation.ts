@@ -3,11 +3,11 @@
 // AndroidKeyStore and never leaves it: JS gets the public half and a signature over the server's nonce, uses them in one
 // request and keeps neither. A phone whose key store fails answers null. Nothing here is logged.
 
-import type { Installation } from '../auth/wire';
+import type { Installation, InstallationPurpose } from '../auth/wire';
 import { call, nativeModule } from './nativeModule';
 
 type Native = {
-  sign(nonce: string): Promise<Omit<Installation, 'nonce'> | null>;
+  sign(purpose: InstallationPurpose, account: string, nonce: string): Promise<Omit<Installation, 'nonce'> | null>;
   installationId(): Promise<string | null>;
 };
 
@@ -18,10 +18,11 @@ export function isSupported(): boolean {
   return mod() !== null;
 }
 
-/** The record the server checks, over its own nonce; the key is made at the first call. Null when this phone cannot sign. */
-export async function sign(nonce: string): Promise<Installation | null> {
+/** The record the server checks: its own nonce, signed with what it is for and for which account (http.md H-31). The key is made
+ * at the first call. Null when this phone cannot sign. */
+export async function sign(purpose: InstallationPurpose, account: string, nonce: string): Promise<Installation | null> {
   const m = mod();
-  const r = m ? await call(() => m.sign(nonce), null) : null;
+  const r = m ? await call(() => m.sign(purpose, account, nonce), null) : null;
   if (!r || !isText(r.installationId) || !isText(r.publicKey) || !isText(r.sig)) return null;
   return { installationId: r.installationId, publicKey: r.publicKey, model: isText(r.model) ? r.model : '', nonce, sig: r.sig };
 }

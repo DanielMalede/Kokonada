@@ -45,7 +45,7 @@ takeReminderOff(): Promise<boolean>;                     // true once, after the
 takeLaunchTarget(): Promise<'session' | 'playing' | 'genesis' | null>;   // which screen a notification tap asked for
 // events on NativeEventEmitter('KokonadaBackground'):
 //   offerShown { offerId, surface: 'notif' | 'lock' }            (after the native layer reported H-20)
-//   offerAnswered { offerId, accept, surface, result: 'ok' | 'expired' | 'consent' | 'error' }
+//   offerAnswered { offerId, accept, surface, result: 'ok' | 'expired' | 'consent' | 'error', applied?: false }   (on 'ok', `accept` is the answer the server holds; `applied: false` only when the set did not take the change, S-11)
 //   offersStopped { setId }                                       (the "לעצור את ההצעות" button, or a swipe on Android 14+)
 //   serviceStopped { reason: 'user' | 'system' | 'not_allowed' | 'strap_never_connected' }
 //   matchBodyRequested { }                                        (the optional match-body button; never under Kokonada lock)
@@ -57,8 +57,8 @@ Where it is in the code (`android/app/src/main/java/com/kokonadahealth/backgroun
 `BackgroundModule.kt` `startSetService` 53, `updateSetService` 87, `postOffer` 110, `clearOffer` 128,
 `stopSetService` 139, `notificationsState` 148, `ensureChannels` 160, `configureReminder` 171, `noteSet` 192,
 `configureRequestDone` 200, `postSetReady` 211, `clearSetReady` 220, `takeReminderOff` 227, `takeLaunchTarget` 231;
-the events come from `SetService.kt` (`offerShown` 207; `serviceStopped` 123, 221, 242), `OfferActionReceiver.kt`
-(`offersStopped` 25, `matchBodyRequested` 29, `reminderOff` 40, `offerAnswered` 63) and `BackgroundModule.kt:40`
+the events come from `SetService.kt` (`offerShown` 218; `serviceStopped` 133, 236, 258), `OfferActionReceiver.kt`
+(`offersStopped` 25, `matchBodyRequested` 29, `reminderOff` 40, `offerAnswered` 62) and `BackgroundModule.kt:40`
 (`launchTarget`). The action strings are in `OfferActions.kt` (`OFFER_ACCEPT`, `OFFER_KEEP`, `STOP_OFFERS`,
 `MATCH_BODY`, `OPEN`, `REMINDER_OFF`).
 
@@ -70,14 +70,29 @@ Guarantees:
 - **Runs only while needed** (Play FGS policy): the service stops when the set pauses (`serviceStopped` reason
   `user`; JS starts it again on resume, from the visible app) or ends, and when the strap's link stays down for
   30 s after it drops (`StrapLink.GRACE_MS`, `StrapLink.kt:62`, reason `system`; a reconnect inside the grace keeps the set).
+  After such a stop the phone starts the service again at the strap's first new reading, while the app is on screen (MB-729).
   A strap that never connects at all is given 60 s (`START_GRACE_MS`, `StrapLink.kt:65`) and then the service stops with
   reason `strap_never_connected`. The
   start answers only after `startForeground` really succeeded, or `not_allowed` within 5 s. `connectedDevice` is
-  justified by the strap's heart-rate stream only, never by music control.
+  justified by the strap's heart-rate stream only, never by music control. The strap's link is heard through the two
+  ACL broadcasts of `BluetoothDevice`, on a receiver registered `RECEIVER_EXPORTED`: the Bluetooth process is not the
+  system uid, so an unexported receiver is refused them. Both actions are protected (only the system sends them), and
+  the receiver drops any other action (MB-721).
+- **JS timers run while the service runs** (MB-720): React Native fires `setTimeout` and `setInterval` only while the
+  activity is resumed or a headless JS task is active. The service holds one task, `KokonadaSet` (`SetJsTask.kt`;
+  registered by `src/native/background.ts` before every start), from the accepted start until it stops for any
+  reason: a pause, the set's end, the strap lost, a teardown, or the JS instance going away (which also stops the
+  service, `BackgroundModule.invalidate`). The task does no work, has no time limit of its own, takes no wake lock and
+  is not a reason for the service: the strap's stream is. So the strap's relink, the socket's reconnect and the
+  player's start check go on with the screen off. **With no service running, no JS timer runs with the screen off**: a
+  paused set, a set with no strap, and a set whose strap was down past its grace. The task does not keep the CPU
+  awake; while the phone is idle a timer can be late.
+- **No Health Connect read in the background** (MB-724): with the app away, `readLatestHealthConnectSample` reads
+  nothing, though the timers that call it now run.
 - **Ongoing notification only with a strap** and while the set plays (spec r19). Channel `kokonada.bg_tuning`:
   `IMPORTANCE_DEFAULT`, `setSound(null)`, vibration off, `setOnlyAlertOnce(true)`, category `SERVICE`,
-  visibility `PUBLIC` (OPEN-19); set in `SetService.kt:161-164`, notification id `0x5e7` (`SetService.kt:248`), service
-  type `connectedDevice` at `SetService.kt:116`. Three more channels exist, all silent, and **all four are used in
+  visibility `PUBLIC` (OPEN-19); set in `SetService.kt:172-175`, notification id `0x5e7` (`SetService.kt:264`), service
+  type `connectedDevice` at `SetService.kt:125`. Three more channels exist, all silent, and **all four are used in
   this build**: `kokonada.reminder` (the reminder, below), `kokonada.set_ready` (`postSetReady`: the set is ready; id
   `0x5ea`, only while the app's process is alive, no service, no wake lock, no permission) and `kokonada.request_done`
   (`configureRequestDone`: shown by `OutboxWorker` through `RequestDoneNotice.shouldPost` only once the server
@@ -98,6 +113,9 @@ Guarantees:
   Kokonada lock off. `surface = 'lock'` when the keyguard is locked, else `'notif'`. If the screen is off at post
   time, the offer is reported when the screen turns on while it is still posted. Reported over H-20 with the
   `offer` token; the answer goes over H-21 (the socket may be dead).
+- **An answer that did not reach the server** (no network, a timeout, 408, 429 or 5xx) leaves the offer on the
+  notification, so it can be tapped again; the same answer carries the same `Idempotency-Key` (MB-722). Any other
+  refusal takes the offer down. Nothing is posted after the service stopped (MB-723).
 - **Under Kokonada lock** the notification reads only `texts.locked`, with only the stop action; `postOffer`
   returns `{ posted: false }`, so the offer is never counted (security F1, ruling DEC-210).
 - **Stop for this set** (`STOP_OFFERS`, or a swipe on Android 14+): `stopForeground(STOP_FOREGROUND_REMOVE)` +
@@ -113,11 +131,13 @@ Kotlin: `com.kokonadahealth.outbox.OutboxWorker`, `OutboxStore`, `OutboxModule`.
 type OutboxItem =
   | { kind: 'consent_withdraw'; id: string; accountId: string; grantId: string; clientAt: string; deviceId: string }
   | { kind: 'moment_delete'; id: string; accountId: string; momentId: string; forget: boolean; clientAt: string; deviceId: string }
-  | { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string };
+  | { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string; tried?: boolean };
 enqueue(item: OutboxItem): Promise<{ queued: true } | { queued: false; reason: 'not_allowed' }>;
 setEraseToken(accountId: string, token: string, expiresAt: string): Promise<void>;
 eraseTokenExpiry(accountId: string): Promise<string | null>; // when the held token ends; the token never comes back
 list(accountId?: string): Promise<Array<OutboxItem & { state: 'queued' | 'sending' | 'needs_sign_in' }>>;
+cancel(accountId: string, id: string): Promise<boolean>; // account_delete only; true = it still waited and never left the phone
+deletionConfirmed(accountId: string, id: string): Promise<boolean>; // the server answered 2xx to this account_delete
 // events: outboxSent { id, kind, result: 'done' | 'not_found' | 'needs_sign_in' }
 ```
 
@@ -134,7 +154,35 @@ Guarantees:
   moments (H-04) wait until the server confirmed it (spec r20).
 - `account_delete` is refused (`not_allowed`) on a phone that is new (< 24 h) or signed out (spec r11, r12); JS
   also checks first.
-- On sign-out by the user and on a remote sign-out, a queued `consent_withdraw` and the erase token stay (spec r19).
+- On sign-out by the user and on a remote sign-out, a queued `consent_withdraw` and the erase token stay (spec r19). Once
+  nothing of the account waits and it is not the signed-in one, the worker deletes the token it used (MB-740).
+- `consent_withdraw` is sent with `purpose: 'health_biometric_processing'`; a 404 with the code `GRANT_NOT_FOUND` is done, any
+  other 404 is not (MB-741).
+
+**Cancel (MB-716).** The server has no way to take a deletion back (H-47 deletes at once), so `cancel` answers true only while
+the item is queued and no request of it can have reached the server. The worker claims an item and `cancel` removes it under one
+lock: it is either sent or cancelled. A claimed item is `tried`; only a request that never connected, or one the server refused
+(a 4xx), undoes that. No answer and a 5xx do not. JS queues a deletion again at each start with `tried: true`: an item still in
+the queue is kept as it is, one that is gone may have been sent, so it can no longer be cancelled. False means "not known":
+the screen says so (`delpend.unknown`), and the item keeps being sent.
+
+**A confirmed deletion (MB-744).** On a 2xx to an `account_delete` the store keeps the item's `id` (`d-<key>`, encrypted) until
+`forgetAccount`. JS asks `deletionConfirmed` when it opens on a waiting deletion and after `outboxSent`, and then ends as after
+any deletion. A 404 confirms nothing. H-50 answers 401 with no code to a deleted account's refresh, the same as an expired
+sign-in, so a waiting deletion never raises "your sign-in expired".
+
+**What is "unreadable" (RA-B5, RA-B13).** `AesGcm.open` returns null only for a wrong tag or a file too short to hold one;
+any other failure (a key store that is busy or cannot give the key) is thrown, nothing is moved aside or reported, and the
+worker retries. A file that is unreadable is moved aside intact and reported, the erase token's file too. Every write is
+fsynced before the rename. The reports are read by `takeUnreadable()`; who reads it (MB-428): the account services
+(`src/app/accountServices.ts`, `outbox.onUnreadable`), when a store attaches and after each `outboxUnreadable` event. The
+store then acts for the signed-in account only (MB-432): an account deletion that waits is queued again with the same
+`id` (its `Idempotency-Key`, so the queue holds it once), after asking for a new erase token when the outbox refuses it; if
+it is still refused the screen says it is not known whether the request arrived. The deletion's mark is kept per account on
+the phone (`pebble.del.<account>.v1`) and is queued again at each start until the deletion is confirmed, so a report about
+an account that is not signed in loses nothing. An owed consent withdrawal is the store's own
+(`pebble.wd.<account>.v1`) and is sent again under its own session. One still owed when the person signs out is queued here too
+(`id` = `wd-<grantId>`), and goes with no session (MB-740).
 
 ## N-03 · `Secure` — FLAG_SECURE and recents · security F3
 
@@ -169,6 +217,10 @@ setFlag(on: boolean): Promise<void>;
 - `setFlag(on)` (`AppLockModule.kt:62`) stores that one boolean in the preferences file `kokonada.applock_flag`, key `on`
   (`security/AppLockFlag.kt`). It is the only thing the flag stores: no account, no time, no reason. The file is outside
   the encrypted store and excluded from backup and device transfer (`allowBackup="false"`, `data_extraction_rules.xml`).
+- One question at a time (RA-B4): `authenticate` keeps its promise in `OneQuestion` (`security/OneQuestion.kt`). A prompt
+  that never opened (the activity had saved its state, or the library's fragment is missing after `authenticate`; biometric
+  1.1.0 then returns with no callback) is answered `error` at once, and a later call replaces a question that was never put
+  on screen instead of being refused, so the lock cannot stay shut until the app is killed.
 - `canAuthenticate` is at `AppLockModule.kt:72`, `authenticate` at `:77`. The note that the device has a lock
   (`DeviceLockWatch`) is kept in the preferences `kokonada.applock`, key `deviceSecure`, which is how
   `deviceLockRemoved` is told after a restart.
@@ -181,14 +233,16 @@ JS: `src/native/strap.ts`.
 ```ts
 associate(): Promise<{ associationId: number; address: string; name: string } | { cancelled: true }>;
 associations(): Promise<Array<{ associationId: number; address: string; name: string }>>;
-disassociate(associationId: number): Promise<void>;
+disassociate(associationId: number): Promise<boolean>;   // true: no longer associated; false: still is, or no module (RA-B11)
 ```
-Kotlin: `strap/StrapModule.kt` (`associate` 65, `associations` 98, `disassociate` 105; the filter is built at 70-73 from
+Kotlin: `strap/StrapModule.kt` (`invalidate` removes the activity listener and answers an open picker; `associate` 65, `associations` 98, `disassociate` 105; the filter is built at 70-73 from
 `StrapRegistry.HR_SERVICE_UUID`).
 `CompanionDeviceManager.associate` with a BLE filter on service `0x180D`. **Any** Bluetooth heart-rate device —
 a chest strap, an arm band, a watch broadcasting heart rate — is a strap (DEC-211). JS connects only to the
-associated address, never to the first device a scan returns (`src/health/bleHeartRate.ts:48` reads the addresses,
-`:146-148` filters the scan by them; R-08). The
+associated address, never to the first device a scan returns (`src/health/bleHeartRate.ts:53` reads the addresses,
+`:262` filters the scan by them; R-08). A strap that went away is asked for again at its known address with
+`autoConnect`, so Android waits for it with no JavaScript timer; the scan is the fallback, tried after 5, 10, 20 and
+then every 60 s, and both start again when Bluetooth comes back on (MB-630, MB-631). The
 association is per account. Who owns the BLE link itself: OPEN-10.
 
 ## N-06 · Manifest and build (track 5) · DEC-210, DEC-212, DEC-214
@@ -236,17 +290,19 @@ nothing is sent by the app: the person picks the receiving app in the system's s
 
 Kotlin: `com.kokonadahealth.installation.InstallationModule`, `Installation`, `KeystoreVault`. JS: `src/native/installation.ts`.
 ```ts
-sign(nonce: string): Promise<{ installationId; publicKey; model; nonce; sig } | null>;   // null: this phone cannot sign
+sign(purpose: 'sign_in' | 'erase_token' | 'sign_out_others', account: string, nonce: string): Promise<{ installationId; publicKey; model; nonce; sig } | null>;   // null: this phone cannot sign
 installationId(): Promise<string | null>;                                                // null until the first signature
 ```
 - An EC P-256 key made in AndroidKeyStore, not exportable; in StrongBox when the phone has one, else a normal key. It asks for
-  no screen lock. `sig` = base64 of the DER ECDSA signature over SHA-256 of the nonce's UTF-8 text; `publicKey` = base64 of the
+  no screen lock. `sig` = base64 of the DER ECDSA signature over SHA-256 of the four lines http.md H-31 lists, which Kotlin builds
+  itself (`Installation.message`): the key signs nothing else. Another purpose, or a line break in a part, is refused (`null`).
+  `publicKey` = base64 of the
   SPKI DER, sent with every sign-in (the server accepts the same one again and refuses another).
 - The id is part of the key's alias, so both survive a sign-out and both are new after the app's data is cleared.
-- `model` is `Build.MODEL`, trimmed and cut at 64 characters (`Installation.modelName`, `MAX_MODEL`, `Installation.kt:86,90`;
-  docs/PRIVACY_DECLARATIONS.md states it). The nonce is 1 to 256 characters (`MAX_NONCE`, `Installation.kt:85`). Key
-  alias prefix `kokonada.installation.v1.` + the UUID (`Installation.kt:82`); a StrongBox key that cannot sign falls back
-  to a normal one at the first signature (`Installation.kt:54`).
+- `model` is `Build.MODEL`, trimmed and cut at 64 characters (`Installation.modelName`, `MAX_MODEL`, `Installation.kt:88,107`;
+  docs/PRIVACY_DECLARATIONS.md states it). The nonce is 1 to 256 characters (`MAX_NONCE`, `Installation.kt:87`). Key
+  alias prefix `kokonada.installation.v1.` + the UUID (`Installation.kt:84`); a StrongBox key that cannot sign falls back
+  to a normal one at the first signature (`Installation.kt:56`).
 - Every call runs on a worker thread, and any failure answers `null` (`InstallationModule.kt:23,35,40-43`).
 - The key, the signature and the id are never logged.
 
@@ -271,3 +327,57 @@ share(handle, journal, rows, title): Promise<'ok' | 'no_space' | 'gone' | 'faile
   export) is written before the first file, so a process killed on the way is cleaned up at the next resume.
 - Sharing: `ACTION_SEND_MULTIPLE`, each file in a random folder of its own, removed after an hour.
 - No storage permission. The provider serves cache/share and cache/export and nothing else (scripts/lab/assertManifests.mjs).
+
+## N-12 · `Signals` — why the music is silent · MB-595, MB-596, MB-597, MB-600
+
+Kotlin: `com.kokonadahealth.signals.SignalsModule` (`KokonadaSignals`), decisions in `PauseSignals` and `ExitCause`. JS: `src/native/signals.ts`.
+```ts
+watch(on: boolean): void;                                        // the player calls it: true while a set is on, false after it
+sounding(): Promise<boolean | null>;                             // is any media player active on this phone; null: not known
+onSound(cb: (on: boolean) => void): () => void;                  // event `phoneSoundChanged`: at the start of a watch, then each change
+pauseCause(agoMs: number): Promise<'call' | 'ear' | 'app' | null>;  // what stopped the music that long ago; null: not known
+lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last run ended with a set playing; answered once in a run
+```
+- No permission and no exported component. It listens only between `watch(true)` and `watch(false)`; what it heard is in memory,
+  is never logged and is never sent to the server.
+- `call` is the audio mode, `ear` the "becoming noisy" broadcast, `app` a rise in the number of active media players around the
+  pause: up to 3 s before it (1 s for `app`) and 2 s after it, however late the question comes. The phone sends the pause's real age by the
+  elapsed clock, since its timer stands still in the background (MB-745). Android gives that list without names, so whose player it is stays unknown, and no name is shown. Order: call, ear, app.
+- `lastExit` reads `ApplicationExitInfo` (API 30 and later). While a set is on the module leaves one byte with Android
+  (`setProcessStateSummary`), and only an exit that carries it is told. The song queue lives in JS, so after such an exit the
+  set does not go on by itself: no words may say that it did.
+- App Remote (`modules/spotify-remote`): `spotifyClosed` is the SDK's `SpotifyConnectionTerminatedException`, that is
+  Spotify's process ended; the note appears only when this phone is silent too. `canPlayOnDemand` is Spotify's word on Premium.
+  `switchToLocalDevice` moves the playback here. App Remote names neither the playing device nor the account: "another device" is
+  concluded in `src/app/soundPlace.ts`, and "another account" (MB-598) is never told.
+- `getPlayOrder` (MB-755) reads Spotify's shuffle and repeat (`PlayerState.playbackOptions`). `src/app/playOrder.ts` keeps them when a
+  set's first song is asked for, turns both off, and puts them back when the set is over, unless the person changed them meanwhile.
+  They wait in the encrypted store: if Android stopped Kokonada, or the link was gone, they come back when it is opened. With "keep the
+  set's order" off nothing is touched.
+- A pause at its limit (MB-754): the player is asked before the set is ended. Our music playing ends the pause; another music is left to
+  play; with no answer nothing is ended and it is asked again after 30 s.
+- Two at once (`src/state/v3/playNote.ts`): a song on its way, a song that did not start, Spotify closed, another device, the cause of
+  the pause (call, headphones, another app, then "outside"), a lost strap. A pause of music that played on another device asks for no
+  cause here. Spotify closed while the set was already paused claims nothing; "continue" then starts the set's song again.
+
+## N-13 · `Clipboard` — plain text out · MB-787
+
+Kotlin: `com.kokonadahealth.clipboard.ClipboardModule` (`KokonadaClipboard`). JS: `src/native/clipboard.ts`.
+```ts
+copyText(text: string): Promise<'copied' | 'shown' | null>;  // 'shown': Android 13 and up confirms it itself, so the app says nothing; null: not copied
+```
+- Write only: the app never reads the clipboard and never listens to it. No permission. An empty text is not written.
+- Used by the no-mail sheet: the support address, and the details (version, phone model, Android version). Neither holds an
+  identifier, so the clip is not marked sensitive; a text that could hold one must be marked, and a token or a health value is never copied.
+
+## N-14 · `Mail` — the phone's inbox · MB-804
+
+Kotlin: `com.kokonadahealth.mail.MailModule` (`KokonadaMail`). JS: `src/native/mail.ts`.
+```ts
+inboxAvailable(): Promise<boolean>;  // a mail app is on the phone
+openInbox(): Promise<boolean>;       // false: nothing opened
+```
+- Opens the mail app as its icon does (`ACTION_MAIN` with `CATEGORY_APP_EMAIL`), not a draft. Nothing is handed to it.
+- The manifest's `<queries>` holds that one intent (Android 11 and up answers "no mail app" without it). No permission, no
+  `QUERY_ALL_PACKAGES`, no `mailto` scheme.
+- Used by the e-mail code step (`EMAIL_ACCOUNTS_ENABLED`): the link is drawn only when `inboxAvailable()` is true.

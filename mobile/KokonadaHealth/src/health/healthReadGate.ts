@@ -6,7 +6,8 @@
 // Two facts, both per account and both on this phone:
 //   • the owed-withdrawal marker `koko.consent.<uid>.owedWithdraw` (B3X-3 rule 1). Its writer is
 //     consentOwedWithdrawal.ts (the held consent branch); this module only READS it, by presence: while
-//     the key exists, whatever its value parses to, no health read may start (rule 2);
+//     the key exists, whatever its value parses to, no health read may start (rule 2). The v3 store keeps the same
+//     debt under its own key, `pebble.wd.<uid>.v1` (accountKeys.ts owedKey; SP-9), and it counts the same;
 //   • the Health Connect read switch `koko.prefs.<uid>.hcRead` (C-P6-4; default on). Off stops Health
 //     Connect reads only; the strap and the lane's other starts do not read Health Connect.
 //
@@ -15,8 +16,13 @@
 // Connect row, not built yet) call notifyHealthReadGateChanged after a write, so a running reader (the
 // REST fallback) stops at once rather than at its next tick. The gate reads both facts live, at each call.
 
+import { owedKey } from '../state/v3/accountKeys';
+
 export const OWED_WITHDRAW_KEY_PREFIX = 'koko.consent';
 export const owedWithdrawKey = (uid: string): string => `${OWED_WITHDRAW_KEY_PREFIX}.${uid}.owedWithdraw`;
+
+/** Every key that says this account owes the server a withdrawal (src/__tests__/owedWithdrawalKeys.test.ts finds them all). */
+const OWED_KEYS: ReadonlyArray<(uid: string) => string> = [owedWithdrawKey, owedKey];
 
 export const HEALTH_PREFS_KEY_PREFIX = 'koko.prefs';
 export const hcReadKey = (uid: string): string => `${HEALTH_PREFS_KEY_PREFIX}.${uid}.hcRead`;
@@ -49,14 +55,14 @@ function switchOn(uid: string, store: HealthReadGateKV): boolean {
 }
 
 /**
- * May a health read start for this account now? False while the owed marker exists, and for Health
+ * May a health read start for this account now? False while an owed withdrawal is kept, and for Health
  * Connect reads while the read switch is off. Never throws.
  */
 export function healthReadAllowed(uid: string | null, kind: HealthReadKind = 'healthConnect'): boolean {
   const store = kv;
   if (!uid || !store) return false;
   try {
-    if (present(store.getString(owedWithdrawKey(uid)))) return false;
+    if (OWED_KEYS.some((key) => present(store.getString(key(uid))))) return false;
     if (kind === 'healthConnect' && !switchOn(uid, store)) return false;
     return true;
   } catch {

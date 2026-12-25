@@ -11,6 +11,7 @@
 import { createAgeGate } from '../../auth/ageGate';
 import { t, type StrKey } from '../../i18n/v3/t';
 import { newId } from '../../app/ids';
+import { within } from '../../app/within';
 import type { AuthRevokedReason, Lang } from '../../net/wire';
 import { clearSignupSecret, holdSignupSecret, peekSignupSecret } from './signupSecret';
 import type {
@@ -26,7 +27,8 @@ import { legalKeeper, NOTHING_DUE } from './legalVersions';
 const afterSignIn = (svc: AppServices, st: AppState): Screen => (svc.device && st.device.spotify !== 'connected' ? 'connect' : 'session');
 
 export type EmailMode = 'signup' | 'login' | 'reset';
-export type EmailEntry = { mode: EmailMode; step: 'form' | 'code'; lockEmail: string | null; relog: boolean };
+/** `restored`: the person came back to the app while the code that was sent still holds (MB-804); whole minutes it has left. */
+export type EmailEntry = { mode: EmailMode; step: 'form' | 'code'; lockEmail: string | null; relog: boolean; restored: { minutesLeft: number } | null };
 export type EmailResult = { ok: true } | { ok: false; code: string; retryAfterSec?: number; triesLeft?: number };
 export type GoogleResult = 'ok' | 'terms' | 'cancelled' | GoogleFailKind;
 export type RemoteKind = 'deleted' | 'signed_out' | 'other_phone';
@@ -37,6 +39,8 @@ export type ExportOutcome = 'ready' | 'failed' | 'offline' | 'stepup' | 'reauth_
 export type PasswordOutcome = 'ok' | 'wrong' | 'short' | 'weak' | 'offline' | 'stepup' | 'locked' | 'failed';
 export type EmailChangeOutcome = 'sent' | 'wrong' | 'mail' | 'same' | 'offline' | 'stepup' | 'google' | 'locked' | 'failed';
 export type ConfirmEmailOutcome = 'ok' | 'wrong' | 'offline' | 'failed';
+/** What the action that waited for the mailed code answered (MB-777): the sheet it goes back to says it. */
+export type Resumed = { action: StepUpAction; outcome: DeleteOutcome | ExportOutcome | PasswordOutcome | EmailChangeOutcome };
 export type StepUpView = {
   action: StepUpAction;
   sent: boolean;
@@ -47,11 +51,17 @@ export type StepUpView = {
 /** `sent`: the server accepted the deletion (H-47) and has not finished; `queued`: waiting in the outbox for a connection. */
 export type DeletionView = { phase: 'idle' | 'busy' | 'failed' | 'queued' | 'sent'; receipt: string | null; since: string | null; tries: number; check: 'idle' | 'checking' | 'unknown' };
 export const NO_EXPORT = { phase: 'idle', handle: null, sizeLabel: null } as const;
-export const EMPTY_ENTRY = { mode: 'login', step: 'form', lockEmail: null, relog: false } as const;
+export const EMPTY_ENTRY = { mode: 'login', step: 'form', lockEmail: null, relog: false, restored: null } as const;
+/** H-30, H-35: how long a mailed code holds. */
+const CODE_HOLDS_MS = 10 * 60_000;
+/** RA-A10: how long a sign-out waits for what is still owed to be sent; the rest stays owed. */
+const SIGN_OUT_FLUSH_MS = 5_000;
 const IDLE_DELETION: DeletionView = { phase: 'idle', receipt: null, since: null, tries: 0, check: 'idle' };
 export type ExportView = { phase: 'idle' | 'busy' | 'ready' | 'failed'; handle: string | null; sizeLabel: string | null };
 /** prototype L677 (exp.saveNote): the copy waiting on the phone is deleted after 24 hours or at a sign-out. */
 export const EXPORT_WAITS_MS = 24 * 3_600_000;
+/** SP-10: how long the proof given for the export (the phone's lock, a password, Google) also covers saving and sharing it. PROPOSED. */
+export const EXPORT_PROOF_MS = 5 * 60_000;
 export type WdHeld = { at: string; model: string; deleteAt: string };
 /** What the age check opens with after an account ended here (prototype S.endNote, L460). `at`: a ready date. */
 export type EndNote = { kind: 'out' } | { kind: 'deleted' } | { kind: 'deletedOn'; at: string };
@@ -72,6 +82,8 @@ export type AccountState = {
   stepUp: StepUpView | null;
   /** One-use token of a verified step-up (typ:'stepup'), in memory only. */
   stepUpToken: string | null;
+  /** The last answer after a mailed code; null once a sheet is opened. */
+  resumed: Resumed | null;
   deletion: DeletionView;
   exportView: ExportView;
   /** Whether the phone has a screen lock to confirm with: null until asked. */
@@ -96,6 +108,8 @@ export type AccountActions = {
   openDoc(id: DocId): void;
   /** Drops what an email flow holds in memory (the signup password, the reset token). */
   emailForget(): void;
+  /** The app is in front again (MB-804). */
+  emailCameBack(): void;
   checkAge(month: number, year: number, consented: boolean): 'ok' | 'blocked' | 'invalid' | 'consent';
   signInGoogle(termsAccepted: boolean): Promise<GoogleResult>;
   emailGo(mode: 'signup' | 'login', termsAccepted: boolean): 'ok' | 'terms' | 'disabled';
@@ -114,8 +128,10 @@ export type AccountActions = {
   cancelDeletion(): Promise<'ok' | 'unavailable'>;
   checkDeletion(): Promise<void>;
   retryDeletion(): Promise<DeleteOutcome>;
-  /** A deletion that was under way when the app was closed: the phone waits for it again and asks how it went. */
-  resumeDeletion(held: { receipt: string; since: string }): void;
+  /** A deletion that was under way when the app was closed: the phone waits for it again and, with a receipt, asks how it went. */
+  resumeDeletion(held: { receipt: string | null; since: string; id?: string; tried?: true; tries?: number }): void;
+  /** MB-428: makes sure the deletion that waits is in the phone's outbox; the same request, so a queue that has it keeps one. */
+  requeueDeletion(): Promise<void>;
   exportAll(opts?: { password?: string; reauth?: boolean }): Promise<ExportOutcome>;
   saveExport(): Promise<DeviceResult>;
   shareExport(): Promise<DeviceResult>;
@@ -173,8 +189,11 @@ type Ctx = {
   closeSession: () => void;
   /** The account is gone (deleted): what the encrypted store kept for it goes too. */
   forgetAccount: (accountId: string) => void;
-  /** The receipt of a deletion the server accepted, kept in the encrypted store until it is finished; null forgets it. */
-  keepReceipt: (accountId: string, held: { receipt: string; since: string } | null) => void;
+  /** A deletion that is not finished, kept in the encrypted store: with the receipt of one the server accepted, with
+   *  none while it waits in the outbox (RA-A11); null forgets it. */
+  keepReceipt: (accountId: string, held: { receipt: string | null; since: string; id?: string; /** A request of it may have reached the server. */ tried?: true; /** "Try now" that failed. */ tries?: number } | null) => void;
+  /** The moments that never went up are deleted from this phone (a sign-out the person chose, MB-717). */
+  dropUnsent: () => void;
   /** Where the person is now, behind the app lock too. */
   whereNow: () => Omit<ReturnPoint, 'accountId'>;
   /** Goes back there. */
@@ -190,7 +209,11 @@ type Ctx = {
   wordsForExport: () => OnPhoneExport;
 };
 
+/** Answers that say the deletion was not carried out; after any other failure it may have been (MB-716). */
+const NOT_DONE = new Set(['CANCELLED', 'WRONG_ACCOUNT', 'NOT_BUILT', 'WRONG_PASSWORD', 'RATE_LIMITED', 'STEPUP_REQUIRED']);
 const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
+/** A call that threw (MB-805): a failure like any other, so no phase stays busy and no used token is kept. */
+const threw = (): PortFail => ({ ok: false, code: 'THREW' });
 const OFFLINE: EmailResult = { ok: false, code: 'NETWORK' };
 const fail = (r: PortFail): EmailResult => ({ ok: false, code: r.code, retryAfterSec: r.retryAfterSec, triesLeft: r.triesLeft });
 const gate = createAgeGate();
@@ -204,7 +227,16 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   const { svc, set, get, toast, reachable, now } = c;
   const port = (): AccountPort | null => svc.account ?? null;
   let resume: (() => Promise<unknown>) | null = null;
+  /** RA-A15: which identity check is on; a cancel moves it, so an answer to an older one changes nothing. */
+  let check = 0;
   let resetToken: string | null = null;
+  /** When the code the person is asked for stops holding; null: none is waited for. Neither the code nor its address is here. */
+  let codeUntil: number | null = null;
+  const codeWaits = (until: number | null) => { codeUntil = until; unsayBack(); };
+  const unsayBack = () => { if (get().emailEntry.restored) set((s) => ({ emailEntry: { ...s.emailEntry, restored: null } })); };
+  const codeSent = () => codeWaits(now().getTime() + CODE_HOLDS_MS);
+  /** A code was checked: a right one, or one that is dead, is not waited for any more. */
+  const codeAnswer = (r: { ok: boolean; code?: string }) => { if (r.ok || ['CODE_LOCKED', 'CODE_EXPIRED', 'CODE_STALE'].includes(r.code ?? '')) codeWaits(null); };
   const newPhone = () => isNewPhone(get().session, now().getTime());
   const lang = (): Lang => get().lang;
   let returnTo: ReturnPoint | null = null;
@@ -223,6 +255,23 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   // ── the export waiting on this phone (L677, L817) ──
   /** When the waiting copy is deleted. */
   let exportUntil = 0;
+  /** The export that is out now, and the sign-ins it began under: an answer from an earlier one sets nothing (LOOK-3 10). */
+  let exportRun = 0;
+  let exportEpoch = 0;
+  /**
+   * SP-10: when the person last proved who they are for the waiting copy, on both of the phone's clocks (one of them can be set
+   * back). Only in memory, so an app that was started again asks.
+   */
+  let proven: { handle: string; at: ReturnType<typeof clocks> } | null = null;
+  const clocks = () => ({ wall: now().getTime(), up: svc.appLock?.elapsedRealtime?.() ?? null });
+  const provenFor = (handle: string): boolean => {
+    if (proven?.handle !== handle) return false;
+    const { wall, up } = clocks();
+    const held = (then: number | null, is: number | null) => then === is || (then !== null && is !== null && is >= then && is - then < EXPORT_PROOF_MS);
+    return held(proven.at.wall, wall) && held(proven.at.up, up);
+  };
+  /** The save or share that waits for the password dialog (a phone with no screen lock). */
+  let asked: { how: 'save' | 'share'; handle: string } | null = null;
   const waitingExport = (id: string | undefined): ExportView => {
     if (!id || !svc.local) return NO_EXPORT;
     try {
@@ -240,10 +289,12 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   const dropExport = () => {
     const id = get().session?.id ?? bound;
     if (id) svc.local?.removeItem(exportKey(id));
+    proven = null;
+    asked = null;
     set({ exportView: NO_EXPORT });
   };
   /** The end of a session also erases the waiting copy (clearShared) and what this store keeps of it. */
-  const closeSession = () => { dropExport(); c.closeSession(); };
+  const closeSession = () => { exportEpoch += 1; dropExport(); c.closeSession(); };
   /** The phone's answer about the copy: one that is gone is asked for again. */
   const fileAnswer = (r: DeviceResult): DeviceResult => {
     if (r === 'gone') dropExport();
@@ -251,11 +302,72 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     return r;
   };
 
+  /** Hands the waiting copy to the phone. Only ever called after the proof was checked. */
+  const handOut = async (how: 'save' | 'share', handle: string): Promise<DeviceResult> => {
+    const phone = svc.phone;
+    if (!phone) return 'unsupported';
+    const r = await c.during(() => (how === 'save' ? phone.saveExport(handle, c.wordsForExport()) : phone.shareExport(handle, c.wordsForExport())));
+    if (how === 'save' && r === 'ok') { set({ sheet: null }); toast('exp.savedWhere'); }
+    return fileAnswer(r);
+  };
+  /**
+   * SP-10: the file holds health data, so it leaves the phone only within EXPORT_PROOF_MS of a proof; otherwise the person is
+   * asked once more. 'cancelled': nothing left, and the file still waits.
+   */
+  const fileOut = async (how: 'save' | 'share'): Promise<DeviceResult> => {
+    if (get().expireExport()) return 'gone';
+    const { handle } = get().exportView;
+    if (!handle || !svc.phone) return 'unsupported';
+    if (!provenFor(handle)) {
+      const lock = svc.appLock;
+      if (!lock || (await lock.canAuthenticate()) !== 'ok') {
+        if (!reachable()) { toast('notme.offline'); return 'cancelled'; }
+        if (get().exportView.handle !== handle) return 'cancelled';
+        asked = { how, handle };
+        set({ sheet: { kind: 'expauth', then: 'export' } });
+        return 'cancelled';
+      }
+      const r = await askPhone(lock, 'bio.exp');
+      if (r === 'error') toast('bio.failed');
+      if (r !== 'ok') return 'cancelled';
+      // While the phone asked: the session may have ended, and the file's 24 hours too.
+      if (get().expireExport()) return 'gone';
+      if (get().exportView.handle !== handle) return 'cancelled';
+      proven = { handle, at: clocks() };
+    }
+    return handOut(how, handle);
+  };
+  /** The dialog's answer for a file that waits (`asked`): it goes on to the save or the share, and no new export is made. */
+  const provenInDialog = async (p: AccountPort, want: { how: 'save' | 'share'; handle: string }, proof: Proof): Promise<ExportOutcome> => {
+    if (!reachable()) { toast('notme.offline'); return 'cancelled'; }
+    const r: PortResult<Record<string, never>> = p.confirmIdentity ? await ask(proof, () => p.confirmIdentity!(proof)) : NOT_BUILT;
+    if (asked !== want || get().exportView.handle !== want.handle) return 'cancelled'; // the session or the file ended meanwhile
+    if (!r.ok) {
+      if (r.code === 'WRONG_PASSWORD' || r.code === 'RATE_LIMITED') return wrongOrLocked(r.code) as ExportOutcome;
+      if (r.code !== 'CANCELLED') toast(r.code === 'NETWORK' ? 'notme.offline' : 'bio.failed');
+      return 'cancelled';
+    }
+    if (get().sheet?.kind !== 'expauth') { asked = null; return 'cancelled'; } // closed while it was checked: a cancel
+    asked = null;
+    set({ sheet: { kind: 'exp' } });
+    if (get().expireExport()) { toast('exp.gone'); return 'ready'; }
+    proven = { handle: want.handle, at: clocks() };
+    // The sheet's own note was not there to hear the answer; 'ok' and 'no_space' have said theirs.
+    const out = await handOut(want.how, want.handle).catch((): DeviceResult => 'failed');
+    if (out === 'gone') toast('exp.gone');
+    else if (out === 'left_behind') toast('exp.saveLeft');
+    else if (out === 'unsupported') toast('exp.noSave');
+    else if (out === 'failed') toast(want.how === 'save' ? 'exp.saveFailed' : 'share.shareFailed');
+    return 'ready';
+  };
+
   const signedInTo = async (s: AccountSession, toastKey: StrKey) => {
     // SEC-378-1: another account than the one whose moments, deletions and withdrawal this store holds: wipe them
     // before anything can be sent under the new session.
     if (bound !== null && bound !== s.id) await c.wipeLocal();
     bound = s.id;
+    // A deletion that waits is its own account's: never this one's screen, and never queued under it.
+    if (queuedAs && queuedAs.accountId !== s.id) { queuedAs = null; set({ deletion: IDLE_DELETION }); }
     startSession(s);
     // Kept for the mount, which builds this account's new store right after this and reads it there; nobody else gets it.
     if (returnTo?.accountId !== s.id) returnTo = null;
@@ -290,6 +402,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     set({ deviceLock: lock === 'ok' ? 'ok' : 'none' });
     if (lock === 'ok' && svc.appLock) {
       const r = await askPhone(svc.appLock, action === 'delete' ? 'bio.del' : 'bio.exp');
+      if (r === 'cancel') toast(action === 'delete' ? 'del.notConfirmed' : 'exp.notConfirmed'); // prototype L909, L970
       return r === 'ok' ? { proof: {} } : { stop: r === 'cancel' ? 'cancelled' : 'failed' };
     }
     if (!reachable()) return { stop: 'no_lock_offline' };
@@ -303,6 +416,34 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   let gone: string | null = null;
   /** When a deletion this start found under way was asked for. */
   let resumedAt: string | null = null;
+  /** The deletion that waits in the outbox: whose it is, and the request's own id, the same however often it is queued. */
+  let queuedAs: { accountId: string; id: string } | null = null;
+  /** The account whose deletion was asked of the server with no clear answer: it may have arrived (MB-716). */
+  let tried: string | null = null;
+  /** The last queueing, which a cancel waits for. */
+  let queueing: Promise<unknown> = Promise.resolve();
+  const queueDeletion = async (accountId: string, id: string, since: string, again: boolean): Promise<boolean> => {
+    if (!svc.outbox) return false;
+    const sent = svc.outbox.enqueue({ kind: 'account_delete', id, accountId, clientAt: since, deviceId: svc.deviceId?.() ?? '', ...(again ? { tried: true } : {}) });
+    queueing = sent.catch(() => undefined);
+    return (await sent).queued;
+  };
+  /** The mark of the queued deletion, for the next start. */
+  const markQueued = (q: { accountId: string; id: string }, since: string, tries: number) =>
+    void step(() => c.keepReceipt(q.accountId, { receipt: null, since, id: q.id, ...(tried === q.accountId ? { tried: true } : {}), ...(tries ? { tries } : {}) }));
+  /** MB-744: the server confirmed the queued deletion to the outbox, perhaps while the app was closed: it ends as any deletion. */
+  const carriedOut = async (q: { accountId: string; id: string }): Promise<boolean> => {
+    if (!(await svc.outbox?.deletionConfirmed?.(q.accountId, q.id).catch(() => false))) return false;
+    if (get().session?.id === q.accountId && gone !== q.accountId) await deletedOnServer();
+    return true;
+  };
+  /** The sign-in was refused while a deletion waited; said only if the deletion is taken back. */
+  let refused = false;
+  /** This start opened on a queued deletion, so nothing of the account was read yet. */
+  let unread = false;
+
+  /** One step of an ending: what throws never stops the steps after it (MB-718, MB-719). */
+  const step = async (run: () => unknown) => { try { await run(); } catch { /* the next step still runs */ } };
 
   const wrongOrLocked = (code: string) => (code === 'WRONG_PASSWORD' ? 'wrong_password' : 'locked');
 
@@ -311,12 +452,17 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     resumedAt = null;
     const id = get().session?.id ?? bound;
     gone = id;
+    queuedAs = null;
     set({ session: null, deletion: IDLE_DELETION, stepUp: null, stepUpToken: null });
-    if (id) { c.forgetAccount(id); c.keepReceipt(id, null); void svc.outbox?.forget?.(id).catch(() => undefined); }
+    if (id) {
+      void step(() => c.forgetAccount(id));
+      void step(() => c.keepReceipt(id, null));
+      void svc.outbox?.forget?.(id).catch(() => undefined);
+    }
     bound = null;
-    closeSession();
-    await port()?.ended?.('account_deleted');
-    await c.wipeLocal();
+    void step(closeSession);
+    await step(() => port()?.ended?.('account_deleted'));
+    await step(c.wipeLocal);
     const note: EndNote = resumed ? { kind: 'deletedOn', at: new Date(resumed).toLocaleDateString(lang() === 'he' ? 'he-IL' : 'en-GB') } : { kind: 'deleted' };
     set({ screen: 'age', sheet: null, endNote: note }); // the age check says it (prototype L826: a note, no toast)
   };
@@ -324,12 +470,13 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   const slice: AccountSlice = {
     emailAccounts: !!svc.emailAccounts,
     session: svc.account?.session() ?? null,
-    minor: false,
+    minor: !!svc.minor,
     emailEntry: EMPTY_ENTRY,
     remote: null,
     remoteAccountKind: null,
     stepUp: null,
     stepUpToken: null,
+    resumed: null,
     deletion: IDLE_DELETION,
     exportView: waitingExport(svc.account?.session()?.id),
     deviceLock: null,
@@ -351,7 +498,14 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const cur = get().screen;
       set({ doc: { id, back: cur === 'doc' ? get().doc.back : cur }, screen: 'doc', sheet: null });
     },
-    emailForget() { clearSignupSecret(); resetToken = null; },
+    emailForget() { clearSignupSecret(); resetToken = null; codeWaits(null); },
+    emailCameBack() {
+      if (codeUntil === null || get().screen !== 'email') return;
+      const left = codeUntil - now().getTime();
+      const minutesLeft = left <= CODE_HOLDS_MS ? Math.floor(left / 60_000) : 0; // more than it can have: the clock was set back
+      if (minutesLeft < 1) unsayBack();
+      else set((s) => ({ emailEntry: { ...s.emailEntry, restored: { minutesLeft } } }));
+    },
 
     checkAge(month, year, consented) {
       const today = gate.trustedToday(now());
@@ -386,13 +540,15 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     isNewPhone() { return newPhone(); },
 
     openEmail(entry) {
-      set({ emailEntry: { mode: 'login', step: 'form', lockEmail: null, relog: false, ...entry }, screen: 'email', sheet: null });
+      codeWaits(null);
+      set({ emailEntry: { ...EMPTY_ENTRY, ...entry }, screen: 'email', sheet: null });
     },
 
     emailBack() {
       clearSignupSecret();
       resetToken = null;
-      set({ screen: 'signin' });
+      codeWaits(null);
+      set({ screen: get().session ? 'session' : 'signin' }); // "forgot" from inside the app goes back into it (MB-779)
     },
 
     async emailSignup(email, password) {
@@ -402,6 +558,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const r = await p.signup(email, password, lang());
       if (!r.ok) { clearSignupSecret(); return fail(r); }
       holdSignupSecret(password); // memory only; cleared on verify, on back and on unmount (BE-494)
+      codeSent();
       return { ok: true };
     },
 
@@ -410,8 +567,10 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       const password = peekSignupSecret();
-      if (password === null) return { ok: false, code: 'CODE_STALE' };
+      if (password === null) { codeWaits(null); return { ok: false, code: 'CODE_STALE' }; }
+      unsayBack();
       const r = await p.verify(email, code, password);
+      codeAnswer(r);
       if (!r.ok) return fail(r);
       clearSignupSecret();
       await signedInTo(r.data, get().emailEntry.mode === 'signup' ? 'e.toast.created' : 'e.toast.verified');
@@ -424,6 +583,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!reachable()) return OFFLINE;
       const r = await p.resendCode(email, purpose);
       if (!r.ok) return fail(r);
+      codeSent();
       toast('e.toast.resent');
       return { ok: true };
     },
@@ -435,7 +595,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const r = await p.login(email, password);
       if (!r.ok) {
         // A correct password on an unverified account: the code step needs it (H-31), held in memory only.
-        if (r.code === 'UNVERIFIED') holdSignupSecret(password);
+        if (r.code === 'UNVERIFIED') { holdSignupSecret(password); codeSent(); }
         return fail(r);
       }
       await signedInTo(r.data, 'e.toast.signedIn');
@@ -447,14 +607,18 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       const r = await p.resetRequest(email);
-      return r.ok ? { ok: true } : fail(r);
+      if (!r.ok) return fail(r);
+      codeSent();
+      return { ok: true };
     },
 
     async resetVerify(email, code) {
       const p = port();
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
+      unsayBack();
       const r = await p.resetVerify(email, code);
+      codeAnswer(r);
       if (!r.ok) return fail(r);
       resetToken = r.data.resetToken;
       return { ok: true };
@@ -475,17 +639,32 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async signOut() {
+      // MB-742: a sign-out takes from this phone the right to delete the account (BE-824), so it waits for a deletion that
+      // was already confirmed: it goes out, or it is cancelled, on its own screen.
+      const who = get().session?.id;
+      if (who && queuedAs?.accountId === who) { set({ screen: 'delpend', sheet: null }); return; }
       clearSignupSecret();
       leaving = true;
-      // What this account still owes (an offline withdrawal, notes, deletions) goes under its own session while it
+      // MB-717 (prototype L931): the dialog said the moments that never went up are deleted and will not go up.
+      void step(c.dropUnsent);
+      // What this account still owes (an offline withdrawal, deletions) goes under its own session while it
       // has one; what cannot be sent now stays owed in the encrypted store for its next sign-in (SEC-378-2).
-      if (reachable()) await get().flushPending();
-      await port()?.signOut().catch(() => undefined); // the session ended in memory whatever the keychain said
-      closeSession();
+      if (reachable()) await step(() => within(get().flushPending(), SIGN_OUT_FLUSH_MS, () => undefined));
+      // MB-740: a withdrawal still owed is sent by the phone's outbox with no session. It stays the store's own debt too, and
+      // the next sign-in settles it: the same withdrawal twice is one (H-25).
+      const grantId = get().withdrawPending;
+      if (who && grantId) {
+        await step(() => svc.outbox?.enqueue({
+          kind: 'consent_withdraw', id: `wd-${grantId}`, accountId: who, grantId, clientAt: get().withdrawSince ?? now().toISOString(), deviceId: svc.deviceId?.() ?? '',
+        }));
+      }
+      await step(() => port()?.signOut()); // the session ended in memory whatever the keychain said
+      void step(closeSession);
       bound = null;
       returnTo = null;
       set({ session: null, remote: null, sheet: null });
-      await c.wipeLocal();
+      if (who) await step(() => svc.outbox?.forget?.(who)); // refused natively while the withdrawal waits; the worker forgets it then
+      await step(c.wipeLocal);
       leaving = false;
       set({ screen: 'age', sheet: null, endNote: { kind: 'out' } }); // prototype L824: a note, no toast
     },
@@ -500,47 +679,81 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const sess = get().session;
       if (!p || !sess) return 'failed';
       const again = () => get().deleteAccount(opts);
+      // "לנסות עכשיו" on a queued one: a try that fails leaves it queued, on the phone and on the screen.
+      const held = queuedAs?.accountId === sess.id ? queuedAs : null;
+      const waiting = held && get().deletion.phase === 'queued' ? get().deletion : null;
       if (!reachable()) {
         if (newPhone()) return 'needs_connection';
         const lock = svc.appLock ? await svc.appLock.canAuthenticate() : 'unsupported';
         if (lock !== 'ok' || !svc.appLock) return 'no_lock_offline';
         const ok = await askPhone(svc.appLock, 'bio.del');
+        if (ok === 'cancel') toast('del.notConfirmed'); // prototype L909
         if (ok !== 'ok') return ok === 'cancel' ? 'cancelled' : 'failed';
-        const q = svc.outbox
-          ? await svc.outbox.enqueue({ kind: 'account_delete', id: newId(), accountId: sess.id, clientAt: now().toISOString(), deviceId: svc.deviceId?.() ?? '' })
-          : { queued: false as const };
-        if (!q.queued) { set({ deletion: { ...IDLE_DELETION, phase: 'failed' } }); return 'failed'; }
-        set({ deletion: { ...IDLE_DELETION, phase: 'queued', since: now().toISOString() }, screen: 'delpend', sheet: null });
+        const since = waiting?.since ?? now().toISOString();
+        const id = held?.id ?? newId();
+        if (!(await queueDeletion(sess.id, id, since, !!held || tried === sess.id))) { set({ deletion: waiting ?? { ...IDLE_DELETION, phase: 'failed' } }); return 'failed'; }
+        queuedAs = { accountId: sess.id, id };
+        const tries = waiting?.tries ?? 0; // nothing was sent now, so this press is not one more
+        markQueued(queuedAs, since, tries); // RA-A11: the next start waits for it too
+        set({ deletion: { ...IDLE_DELETION, phase: 'queued', since, tries }, screen: 'delpend', sheet: null });
         return 'queued';
       }
       const got = await proofFor('delete', { kind: 'del' }, opts, again);
       if ('stop' in got) return got.stop;
       set({ deletion: { ...IDLE_DELETION, phase: 'busy' } });
-      const r = await ask(got.proof, () => p.deleteAccount(got.proof));
+      const before = tried;
+      const remark = (tries = waiting?.tries ?? 0) => { if (waiting && held) markQueued(held, waiting.since ?? now().toISOString(), tries); };
+      tried = sess.id; // on the phone too, before it is sent: the app may be closed before the answer
+      remark();
+      const r = await ask(got.proof, async () => p.deleteAccount(got.proof)).catch((): PortFail => ({ ok: false, code: 'NETWORK' }));
       set({ stepUpToken: null });
       if (gone === sess.id) return 'done'; // the server said so on the socket before this answer came (S-17)
       if (get().session?.id !== sess.id) { set({ deletion: IDLE_DELETION }); return 'failed'; } // the session ended meanwhile; that end has its own screen
       if (r.ok) {
-        c.keepReceipt(sess.id, { receipt: r.data.receipt, since: now().toISOString() });
+        void step(() => c.keepReceipt(sess.id, { receipt: r.data.receipt, since: now().toISOString() })); // MB-805: accepted is accepted, kept or not
         // 202 with a receipt: the server finishes on its own. Ask once; if it is not done the phone waits on delpend.
-        const done = await p.deletionStatus(r.data.receipt);
+        const done = await p.deletionStatus(r.data.receipt).catch(() => null);
         if (gone === sess.id) return 'done';
-        if (done.ok && done.data.state === 'done') { await deletedOnServer(); return 'done'; }
+        if (done?.ok && done.data.state === 'done') { await deletedOnServer(); return 'done'; }
         set({ deletion: { ...IDLE_DELETION, phase: 'sent', receipt: r.data.receipt, since: now().toISOString() }, screen: 'delpend', sheet: null });
         return 'sent';
       }
-      set({ deletion: IDLE_DELETION });
-      if (r.code === 'CANCELLED') return 'cancelled';
+      // MB-778: one more try that did not delete; a refusal the person can answer (a password, a code, a cancel) is not one.
+      const tries = (waiting?.tries ?? 0) + (NOT_DONE.has(r.code) ? 0 : 1);
+      if (NOT_DONE.has(r.code)) tried = before;
+      remark(tries);
+      set({ deletion: waiting ? { ...waiting, tries } : IDLE_DELETION });
+      if (waiting) void get().requeueDeletion(); // a queue lost while this try was out was not made again then
+      if (r.code === 'CANCELLED') { toast('del.notConfirmed'); return 'cancelled'; }
       if (r.code === 'WRONG_PASSWORD' || r.code === 'RATE_LIMITED') return wrongOrLocked(r.code);
       if (r.code === 'STEPUP_REQUIRED') { get().requestStepUp('delete', { kind: 'del' }, again); return 'stepup'; }
-      set({ deletion: { ...IDLE_DELETION, phase: 'failed' } });
+      if (!waiting) set({ deletion: { ...IDLE_DELETION, phase: 'failed' } });
       return 'failed';
     },
 
     async cancelDeletion() {
-      if (!svc.outbox?.cancel) return 'unavailable';
-      await svc.outbox.cancel('account_delete');
+      // MB-716: "cancelled" is said only when the deletion certainly never left this phone. The server cannot take one back
+      // (H-47 deletes at once), so for the rest the screen says that whether it arrived is not known (delpend.unknown).
+      const mine = queuedAs;
+      const here = () => !!mine && get().session?.id === mine.accountId && get().deletion.phase === 'queued';
+      if (!mine || !here()) return 'unavailable';
+      let taken = false;
+      if (svc.outbox?.cancel && tried !== mine.accountId) {
+        queuedAs = null; // nothing queues it again meanwhile
+        await queueing;
+        taken = await svc.outbox.cancel(mine.accountId, mine.id).catch(() => false);
+      }
+      if (!taken) {
+        if (get().session?.id === mine.accountId) queuedAs = mine;
+        if (!(await carriedOut(mine)) && here()) set((s) => ({ deletion: { ...s.deletion, check: 'unknown' } }));
+        return 'unavailable';
+      }
+      c.keepReceipt(mine.accountId, null);
+      if (!here()) return 'ok';
       set({ deletion: IDLE_DELETION, screen: 'vault' });
+      toast('delpend.cancelled');
+      if (refused) { refused = false; get().sessionExpired(); }
+      if (unread) { unread = false; void get().boot(); }
       return 'ok';
     },
 
@@ -551,7 +764,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const receipt = get().deletion.receipt;
       if (!p || !receipt || !reachable()) { set((s) => ({ deletion: { ...s.deletion, check: 'unknown' } })); return; }
       set((s) => ({ deletion: { ...s.deletion, check: 'checking' } }));
-      const r = await p.deletionStatus(receipt);
+      const r = await p.deletionStatus(receipt).catch((): PortFail => ({ ok: false, code: 'NETWORK' }));
       if (get().deletion.receipt !== receipt) return; // answered already, by S-17
       if (r.ok && r.data.state === 'done') { await deletedOnServer(); return; }
       set((s) => ({ deletion: { ...s.deletion, check: r.ok ? 'idle' : 'unknown' } }));
@@ -559,41 +772,74 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     async retryDeletion() { return get().deleteAccount(); },
     resumeDeletion(held) {
-      resumedAt = held.since;
-      set({ deletion: { ...IDLE_DELETION, phase: 'sent', receipt: held.receipt, since: held.since }, screen: 'delpend', sheet: null });
-      void get().checkDeletion();
+      resumedAt = held.receipt ? held.since : null; // when a queued one was carried out is not known
+      unread = !held.receipt;
+      set({ deletion: { ...IDLE_DELETION, phase: held.receipt ? 'sent' : 'queued', receipt: held.receipt, since: held.since, tries: held.tries ?? 0 }, screen: 'delpend', sheet: null });
+      if (held.receipt) { void get().checkDeletion(); return; }
+      const id = get().session?.id;
+      if (id) queuedAs = { accountId: id, id: held.id ?? newId() };
+      if (id && held.tried) tried = id;
+      void get().requeueDeletion(); // the queue may have been lost while nobody looked (MB-428)
+    },
+    async requeueDeletion() {
+      const mine = queuedAs;
+      const { session, deletion } = get();
+      const waits = () => queuedAs === mine && get().session?.id === mine?.accountId && get().deletion.phase === 'queued';
+      if (!mine || session?.id !== mine.accountId || !waits()) return;
+      if ((await carriedOut(mine)) || !waits()) return;
+      const since = deletion.since ?? now().toISOString();
+      // One that is not in the queue any more may have gone out: added again, it is one that cannot be cancelled (MB-716).
+      let kept = await queueDeletion(mine.accountId, mine.id, since, true);
+      if (!kept && waits() && svc.outbox?.renewToken) { // the token it is sent with may be what was lost
+        await svc.outbox.renewToken(mine.accountId);
+        if (waits()) kept = await queueDeletion(mine.accountId, mine.id, since, true);
+      }
+      // Not in the queue: the screen says that whether it arrived is not known (delpend.unknown), and "try now" is there.
+      // Queued again is not an answer to that question, so "not known" stays once it was said.
+      if (waits() && !kept) set((s) => ({ deletion: { ...s.deletion, check: 'unknown' } }));
     },
 
     async exportAll(opts = {}) {
       const p = port();
       if (!p) return 'failed';
+      // SP-10: the dialog that asked for a file already made.
+      if (asked && get().sheet?.kind === 'expauth' && get().exportView.handle === asked.handle && (opts.password || opts.reauth)) {
+        return provenInDialog(p, asked, opts.password ? { password: opts.password } : { google: true });
+      }
+      asked = null;
       if (!reachable()) { set({ exportView: { phase: 'idle', handle: null, sizeLabel: null } }); return 'offline'; }
       // L817: a file that is ready after its sheet was closed is said in a toast; the sheet is not opened again.
       const wasOpen = get().sheet?.kind === 'exp';
       const got = await proofFor('export', { kind: 'exp' }, opts, () => get().exportAll(opts));
       if ('stop' in got) return got.stop === 'needs_connection' || got.stop === 'no_lock_offline' ? 'offline' : got.stop === 'failed' ? 'failed' : got.stop;
+      const provenAt = clocks();
       const who = get().session?.id;
       const asking = get().sheet?.kind; // the sheet, or the dialog that took the password
+      const run = ++exportRun;
+      const epoch = exportEpoch;
       set({ exportView: { phase: 'busy', handle: null, sizeLabel: null } });
-      const r = await ask(got.proof, () => p.exportData(got.proof));
+      // A request that throws is a failed export, as it is for a deletion: the view is never left busy for good (review D-5).
+      const r = await ask(got.proof, async () => p.exportData(got.proof)).catch(threw); // async: one that throws at once is caught too (MB-805)
       set({ stepUpToken: null });
-      if (get().session?.id !== who) { // the person left while it was made: nothing of theirs stays on the phone
-        void svc.phone?.clearShared?.().catch(() => undefined);
-        set({ exportView: NO_EXPORT });
+      if (get().session?.id !== who || epoch !== exportEpoch) { // the person left while it was made (even to come back): nothing of theirs stays on the phone
+        // A newer export owns the shared folder now; clearing it would take that one's file.
+        if (run === exportRun) { void svc.phone?.clearShared?.().catch(() => undefined); set({ exportView: NO_EXPORT }); }
         return 'failed';
       }
       if (r.ok) {
         const open = get().sheet?.kind;
         const closed = (wasOpen || !!asking) && open !== 'exp' && (!open || open !== asking);
         exportUntil = now().getTime() + EXPORT_WAITS_MS;
-        if (who) svc.local?.setItem(exportKey(who), JSON.stringify({ handle: r.data.handle, size: r.data.sizeLabel, until: exportUntil }));
+        proven = { handle: r.data.handle, at: provenAt };
+        // MB-805: a phone that cannot write this down still has the copy; only the next start does not know of it.
+        if (who) void step(() => svc.local?.setItem(exportKey(who), JSON.stringify({ handle: r.data.handle, size: r.data.sizeLabel, until: exportUntil })));
         set({ exportView: { phase: 'ready', handle: r.data.handle, sizeLabel: r.data.sizeLabel }, ...(closed ? {} : { sheet: { kind: 'exp' } as Sheet }) });
         if (closed) toast('exp.readyLater');
         return 'ready';
       }
       if (r.code === 'STEPUP_REQUIRED' || r.code === 'CANCELLED' || r.code === 'WRONG_PASSWORD' || r.code === 'RATE_LIMITED') {
         set({ exportView: { phase: 'idle', handle: null, sizeLabel: null } });
-        if (r.code === 'CANCELLED') return 'cancelled';
+        if (r.code === 'CANCELLED') { toast('exp.notConfirmed'); return 'cancelled'; }
         if (r.code !== 'STEPUP_REQUIRED') return wrongOrLocked(r.code) as ExportOutcome;
         get().requestStepUp('export', { kind: 'exp' }, () => get().exportAll(opts));
         return 'stepup';
@@ -602,21 +848,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       return 'failed';
     },
 
-    async saveExport() {
-      if (get().expireExport()) return 'gone';
-      const { handle } = get().exportView;
-      const phone = svc.phone;
-      if (!handle || !phone) return 'unsupported';
-      const r = await c.during(() => phone.saveExport(handle, c.wordsForExport()));
-      if (r === 'ok') { set({ sheet: null }); toast('exp.savedWhere'); }
-      return fileAnswer(r);
-    },
-    async shareExport() {
-      if (get().expireExport()) return 'gone';
-      const h = get().exportView.handle;
-      const phone = svc.phone;
-      return h && phone ? fileAnswer(await c.during(() => phone.shareExport(h, c.wordsForExport()))) : 'unsupported';
-    },
+    async saveExport() { return fileOut('save'); },
+    async shareExport() { return fileOut('share'); },
     expireExport() {
       if (get().exportView.phase !== 'ready' || now().getTime() < exportUntil) return false;
       dropExport();
@@ -625,7 +858,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     requestStepUp(action, back, again) {
       resume = again;
-      set({ sheet: { kind: 'stepup', back }, stepUp: { action, sent: false, sendErr: null, err: null, busy: false } });
+      check += 1;
+      set({ resumed: null, sheet: { kind: 'stepup', back }, stepUp: { action, sent: false, sendErr: null, err: null, busy: false } });
       void get().sendStepUpCode();
     },
 
@@ -634,9 +868,10 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const p = port();
       if (!su || !p) return;
       if (!reachable()) { set({ stepUp: { ...su, sendErr: get().online ? 'server' : 'offline' } }); return; }
-      const r = await p.stepUpCode(su.action, lang());
+      const mine = check;
+      const r = await p.stepUpCode(su.action, lang()).catch(threw);
       const cur = get().stepUp;
-      if (!cur) return;
+      if (!cur || mine !== check) return;
       if (r.ok) {
         set({ stepUp: { ...cur, sent: true, sendErr: null, err: null } });
         if (su.sent) toast('su.resent'); // a second code; the first one goes without a word
@@ -651,7 +886,15 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!su || !p) return { ok: false, code: 'CODE_STALE' };
       if (!reachable()) { set({ stepUp: { ...su, sendErr: 'offline' } }); return OFFLINE; }
       set({ stepUp: { ...su, busy: true } });
-      const r = await p.stepUpVerify(su.action, code);
+      const mine = check;
+      const r = await p.stepUpVerify(su.action, code).catch(threw);
+      // RA-A15: cancelled (or the session ended) while the answer was out: its token is dropped and no sheet moves.
+      if (mine !== check || !get().stepUp) return { ok: false, code: 'CANCELLED' };
+      if (!r.ok && ['NETWORK', 'SERVER', 'THREW'].includes(r.code)) {
+        // The code was not judged, so nothing is said about it (it was "too many wrong tries").
+        set({ stepUp: { ...su, busy: false, err: null, sendErr: r.code === 'NETWORK' ? 'offline' : 'server' } });
+        return fail(r);
+      }
       if (!r.ok) {
         const err: StepUpView['err'] =
           r.code === 'CODE_WRONG' ? { key: 'su.err.wrong', vars: { n: r.triesLeft ?? 0 } }
@@ -665,13 +908,21 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       set({ stepUpToken: r.data.stepUpToken, stepUp: null, sheet: back });
       const again = resume;
       resume = null;
-      if (again) await again();
+      if (!again) return { ok: true };
+      // MB-777: the button that asked is long done, so the answer stays in the store for the sheet that is back on the screen.
+      const who = get().session?.id;
+      const out = await again().catch(() => 'failed');
+      if (typeof out !== 'string' || out === 'stepup') return { ok: true };
+      set({ resumed: { action: su.action, outcome: out as Resumed['outcome'] } });
+      const said = ['done', 'sent', 'queued', 'cancelled'].includes(out);
+      if (su.action === 'delete' && !said && who && get().session?.id === who && get().deletion.phase === 'idle') set({ deletion: { ...IDLE_DELETION, phase: 'failed' } });
       return { ok: true };
     },
 
     cancelStepUp() {
       const sh = get().sheet;
       resume = null;
+      check += 1;
       set({ stepUp: null, stepUpToken: null, sheet: sh?.kind === 'stepup' ? sh.back : null });
       toast('su.nothing');
     },
@@ -685,7 +936,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         get().requestStepUp('password', { kind: 'pwchg' }, () => get().changePassword(current, next));
         return 'stepup';
       }
-      const r = await p.changePassword(current, next, { stepUpToken: get().stepUpToken ?? undefined });
+      const r = await p.changePassword(current, next, { stepUpToken: get().stepUpToken ?? undefined }).catch(threw);
       set({ stepUpToken: null });
       if (r.ok) { startSession(r.data); set({ sheet: null }); toast('pwchg.done'); return 'ok'; }
       if (r.code === 'WRONG_PASSWORD') return 'wrong';
@@ -705,7 +956,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         get().requestStepUp('email', { kind: 'emchg' }, () => get().requestEmailChange(current, newEmail));
         return 'stepup';
       }
-      const r = await p.requestEmailChange(current, newEmail, { stepUpToken: get().stepUpToken ?? undefined });
+      const r = await p.requestEmailChange(current, newEmail, { stepUpToken: get().stepUpToken ?? undefined }).catch(threw);
       set({ stepUpToken: null });
       if (r.ok) return 'sent';
       if (r.code === 'WRONG_PASSWORD') return 'wrong';
@@ -721,7 +972,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const p = port();
       if (!p) return 'failed';
       if (!reachable()) return 'offline';
-      const r = await p.confirmEmailChange(code);
+      const r = await p.confirmEmailChange(code).catch(threw);
       if (r.ok) { startSession(r.data); set({ sheet: null }); toast('emchg.done'); return 'ok'; }
       return r.code === 'CODE_WRONG' ? 'wrong' : r.code === 'NETWORK' ? 'offline' : 'failed';
     },
@@ -732,11 +983,13 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!get().online) { toast('notme.offline'); return 'failed'; }
       if (!p || !sess || !reachable()) { toast('notme.failed'); return 'failed'; }
       const r = await p.revokeOthers('not_me');
-      if (!r.ok) { toast('notme.failed'); return 'failed'; }
+      // CONFLICT: the session is bound to no phone (http.md H-42); a new sign-in binds this one.
+      if (!r.ok) { toast(r.code === 'CONFLICT' ? 'expired.title' : 'notme.failed'); return 'failed'; }
       startSession(r.data);
       if (sess.kind === 'email') {
         // The server has sent the reset code already (H-42 not_me).
         get().openEmail({ mode: 'reset', step: 'code', lockEmail: sess.email });
+        codeSent();
         return 'ok';
       }
       set({ sheet: null });
@@ -746,7 +999,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     endedRemotely(reason) {
       // The person's own deletion, finished: the server says so here before (or instead of) answering the request.
-      if (reason === 'account_deleted' && (get().deletion.phase === 'busy' || get().deletion.phase === 'sent')) { void deletedOnServer(); return; }
+      if (reason === 'account_deleted' && ['busy', 'sent', 'queued'].includes(get().deletion.phase)) { void deletedOnServer(); return; }
       const kind: RemoteKind = reason === 'other_phone' ? 'other_phone' : reason === 'account_deleted' ? 'deleted' : 'signed_out';
       clearSignupSecret();
       // SEC-378-9: the server ended the account itself; what this phone kept for it (the owed withdrawal, the offline
@@ -780,6 +1033,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const id = get().session?.id;
       if (!id || leaving || get().sheet?.kind === 'expired') return;
       if (get().deletion.phase === 'sent') return; // the session ends with the account; the receipt says how it went
+      // MB-744: the refresh of a deleted account is refused too, so nobody is asked to sign in to an account they deleted.
+      if (get().deletion.phase === 'queued' || queuedAs?.accountId === id) { refused = true; set((s) => ({ deletion: { ...s.deletion, check: 'unknown' } })); return; }
       returnTo = { accountId: id, ...c.whereNow() };
       set({ sheet: { kind: 'expired' }, ...(get().withdrawPending ? { withdrawNeedsLogin: true } : {}) });
     },
@@ -797,7 +1052,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     refreshSession() {
       const now = port()?.session() ?? null;
       const held = get().session;
-      if (now && held && now.id === held.id && (now.email !== held.email || now.newPhoneUntil !== held.newPhoneUntil || (now.name ?? null) !== (held.name ?? null) || JSON.stringify(now.legal) !== JSON.stringify(held.legal))) set({ session: now, ...dueOf(now) });
+      if (now && held && now.id === held.id && (now.email !== held.email || now.newPhoneUntil !== held.newPhoneUntil || (now.name ?? null) !== (held.name ?? null) || JSON.stringify(now.legal) !== JSON.stringify(held.legal) || JSON.stringify(now.previousPhone) !== JSON.stringify(held.previousPhone))) set({ session: now, ...dueOf(now) });
     },
 
     relogin() {
@@ -828,7 +1083,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       }
       const r = await askPhone(lock, `bio.${reason}` as StrKey);
       if (reason === 'unlock' && get().locked) {
-        if (r) c.unlock();
+        if (r === 'ok') c.unlock();
         // N-04: a phone with no screen lock can never answer 'ok'; only its own word for that opens the app.
         else if ((await lock.canAuthenticate()) === 'no_device_lock') c.deviceLockGone();
         return r;
@@ -881,8 +1136,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     async copySupport(what) {
       if (!svc.phone) return;
-      const ok = await svc.phone.copy(what === 'address' ? t('support.address', lang()) : svc.phone.supportDetails());
-      if (ok) toast('nomail.copied');
+      const done = await svc.phone.copy(what === 'address' ? t('support.address', lang()) : svc.phone.supportDetails());
+      if (done === true) toast('nomail.copied');
     },
   };
   return slice;

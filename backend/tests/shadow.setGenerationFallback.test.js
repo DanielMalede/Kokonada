@@ -111,5 +111,23 @@ describe.each([
     await new Promise((r) => setTimeout(r, 30));
     const pending = await live.get(keyOf.pending('user-set', setId));
     expect(pending.tracks.map((t) => t.uri)).toEqual(['spotify:track:f1ffffffffffffffffffff']);
+
+    // BE-807: what the real build left with the pending set answers a repeat of the set_start as the first one did.
+    const engine = require('../app/services/set/setEngine');
+    const start = jest.spyOn(engine, 'start').mockResolvedValue({ ok: true, setId, duplicate: true });
+    try {
+      const handlers = new Map();
+      const again = [];
+      const socket = { id: 'sock-again', data: { user: { _id: 'user-set' }, wire: 3 }, on: (e, f) => handlers.set(e, f), emit: (e, p) => again.push([e, p]) };
+      for (const register of require('../app/sockets/handlers.d/set')) register(socket, {});
+      await new Promise((resolve) => { handlers.get('set_start')({ v: 3, reqId: 9 }, resolve); });
+      await new Promise((r) => setTimeout(r, 30));
+      const { params, ...first } = ready[1]; // the generation's own parameters are not held (the v3 phone does not read them)
+      expect(params).toBeDefined();
+      expect(again).toEqual([['playlist_ready', first]]);
+      expect(fallback).toHaveBeenCalledTimes(1);
+    } finally {
+      start.mockRestore();
+    }
   });
 });

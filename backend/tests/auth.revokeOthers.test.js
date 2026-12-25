@@ -20,7 +20,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const mockStore = new Map();
 const mockRedis = {
-  async set(k, v) { mockStore.set(k, v); return 'OK'; },
+  async set(k, v, ...opts) { if (opts.includes('NX') && mockStore.has(k)) return null; mockStore.set(k, v); return 'OK'; },
   async get(k) { return mockStore.has(k) ? mockStore.get(k) : null; },
 };
 jest.mock('../app/config/redis', () => ({ getRedis: () => mockRedis, connectRedis: async () => {}, createConnection: () => null }));
@@ -30,6 +30,9 @@ jest.mock('google-auth-library', () => ({ OAuth2Client: jest.fn().mockImplementa
 
 const User = require('../app/models/User');
 const RefreshToken = require('../app/models/RefreshToken');
+const Device = require('../app/models/Device');
+const devices = require('../app/services/auth/devices');
+const { newPhone, signedInstallation } = require('./helpers/installationProof');
 const tokenService = require('../app/services/auth/tokenService');
 const { createAuthRouter } = require('../app/routes/auth');
 const { createSocketServer } = require('../app/sockets/index');
@@ -70,6 +73,7 @@ beforeEach(async () => {
   mockStore.clear();
   await User.deleteMany({});
   await RefreshToken.deleteMany({});
+  await Device.deleteMany({});
   user = await User.create({ ssoProvider: 'google', ssoId: `sso-${crypto.randomUUID()}`, email: 'two@example.test' });
 });
 
@@ -95,16 +99,21 @@ const waitFor = async (pred, ms = 5000) => {
 
 describe('H-42 · POST /api/auth/sessions/revoke-others', () => {
   it('the other phone is signed out everywhere it holds a credential; this phone gets a new session', async () => {
-    const a = await tokenService.issueSession(uid(), { ep: 0, did: 'inst-a' });
+    const phone = newPhone();
+    const did = phone.installationId;
+    await Device.create({ userId: user._id, installationId: did, publicKey: phone.publicKey, firstSeenAt: new Date() });
+    await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: did } });
+    const installation = signedInstallation(phone, { nonce: (await devices.issueNonce()).nonce, purpose: 'sign_out_others', account: `user:${uid()}` });
+    const a = await tokenService.issueSession(uid(), { ep: 0, did });
     const b = await tokenService.issueSession(uid(), { ep: 0, did: 'inst-b' });
     const sockA = await openSocket(a.token);
     const sockB = await openSocket(b.token);
 
-    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(a.token)).send({ reason: 'user' });
+    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(a.token)).send({ reason: 'user', installation });
     expect(res.status).toBe(200);
     expect(res.body).toEqual(expect.objectContaining({ token: expect.any(String), refreshToken: expect.stringMatching(/^krt_/) }));
     expect(res.body.user).toEqual(expect.objectContaining({ id: uid() }));
-    expect(jwt.decode(res.body.token)).toMatchObject({ typ: 'access', ep: 1, did: 'inst-a' });
+    expect(jwt.decode(res.body.token)).toMatchObject({ typ: 'access', ep: 1, did });
     expect((await User.findById(user._id).lean()).authEpoch).toBe(1);
 
     // The other phone: auth_revoked, then the socket closes; its refresh answers SESSION_REVOKED (R-33).
@@ -121,6 +130,54 @@ describe('H-42 · POST /api/auth/sessions/revoke-others', () => {
     expect((await request(app).get('/api/auth/me').set(bearer(res.body.token))).status).toBe(200);
     const refreshA = await request(app).post('/api/auth/refresh').send({ refreshToken: res.body.refreshToken });
     expect(refreshA.status).toBe(200);
+  });
+
+  // BE-856 (W-3): the phone answers a closed socket with a refresh at once; one that met the revoked pair ended its session.
+  describe('the asking phone is told by its answer first, by its socket after', () => {
+    const sessions = require('../app/services/auth/sessions');
+    afterEach(() => jest.restoreAllMocks());
+    async function asked() {
+      const phone = newPhone();
+      const did = phone.installationId;
+      await Device.create({ userId: user._id, installationId: did, publicKey: phone.publicKey, firstSeenAt: new Date() });
+      await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: did } });
+      const installation = signedInstallation(phone, { nonce: (await devices.issueNonce()).nonce, purpose: 'sign_out_others', account: `user:${uid()}` });
+      const a = await tokenService.issueSession(uid(), { ep: 0, did });
+      const b = await tokenService.issueSession(uid(), { ep: 0, did: 'inst-b' });
+      const [sockA, sockB] = [await openSocket(a.token), await openSocket(b.token)];
+      const send = () => request(app).post('/api/auth/sessions/revoke-others').set(bearer(a.token)).send({ reason: 'user', installation }).then((r) => r);
+      return { a, b, sockA, sockB, send };
+    }
+    const refresh = (refreshToken) => request(app).post('/api/auth/refresh').send({ refreshToken });
+
+    it('while the answer is not out: both old pairs are refused and no socket has been closed; after it both are, the asking one quietly', async () => {
+      const h = await asked();
+      const real = sessions.issueFor;
+      let release;
+      const gate = new Promise((r) => { release = r; });
+      let held = false;
+      jest.spyOn(sessions, 'issueFor').mockImplementation(async (...args) => { held = true; await gate; return real(...args); });
+      const going = h.send();
+      expect(await waitFor(() => held)).toBe(true);
+      await new Promise((r) => setTimeout(r, 150));
+      expect([h.sockA.events, h.sockB.events]).toEqual([[], []]);
+      for (const s of [h.a, h.b]) expect((await refresh(s.refreshToken)).body.code).toBe('SESSION_REVOKED');
+      release();
+      const res = await going;
+      expect(res.status).toBe(200);
+      expect(await waitFor(() => [h.sockA, h.sockB].every((s) => s.events.some(([e]) => e === 'disconnect')))).toBe(true);
+      expect(h.sockA.events.map(([e]) => e)).toEqual(['disconnect']);
+      expect(h.sockB.events[0]).toEqual(['auth_revoked', { v: 3, reason: 'signed_out_everywhere' }]);
+      expect((await refresh(res.body.refreshToken)).status).toBe(200);
+      expect((await refresh(h.b.refreshToken)).status).toBe(401);
+    });
+
+    it('an answer that fails closes the sockets all the same', async () => {
+      const h = await asked();
+      jest.spyOn(sessions, 'issueFor').mockRejectedValue(new Error('boom'));
+      expect((await h.send()).status).toBe(500);
+      expect(await waitFor(() => [h.sockA, h.sockB].every((s) => s.events.some(([e]) => e === 'disconnect')))).toBe(true);
+    });
   });
 
   it('refuses a token that is not access', async () => {

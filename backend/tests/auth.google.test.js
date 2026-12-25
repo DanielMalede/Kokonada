@@ -228,7 +228,7 @@ describe('H-51 · POST /api/auth/google', () => {
     const { nonce } = await devices.issueNonce();
     const installation = {
       installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
-      model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(nonce), privateKey).toString('base64'),
+      model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(`kokonada:installation:v2\nsign_in\ngoogle:g-sub-1\n${nonce}`), privateKey).toString('base64'),
     };
     const res = await google({ installation });
     expect(res.status).toBe(200);

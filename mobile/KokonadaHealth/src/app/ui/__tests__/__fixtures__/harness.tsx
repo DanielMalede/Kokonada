@@ -11,6 +11,7 @@ import { ConsentClient } from '../../../../state/v3/consentClient';
 import { PulseClient } from '../../../../state/v3/pulseClient';
 import { FakeDevice } from '../../../../state/v3/__tests__/__fixtures__/fakeDevice';
 import { AppProvider } from '../../../AppContext';
+import type { ThemeName } from '../../../theme/pebble';
 import { render, act, type R } from './rt';
 
 export const flush = async (n = 3) => { for (let i = 0; i < n; i++) await act(() => new Promise((r) => setTimeout(r, 0))); };
@@ -34,7 +35,8 @@ export async function harness(opts: FakeOptions & { granted?: boolean; boot?: bo
   });
   if (opts.boot !== false) await store.getState().boot();
   const s = () => store.getState();
-  const mount = async (el: React.ReactElement): Promise<R> => render(<AppProvider store={store}>{el}</AppProvider>);
+  /** `theme`: day or night for the whole tree (the real surface and its palette follow it); night when absent. */
+  const mount = async (el: React.ReactElement, opts?: { theme?: ThemeName }): Promise<R> => render(<AppProvider store={store} theme={opts?.theme}>{el}</AppProvider>);
   const toPlaying = async () => { s().tapPlate({ x: 0.3, y: -0.4 }); await s().makeSet(); await flush(); };
   return { srv, player, device, store, s, mount, toPlaying };
 }

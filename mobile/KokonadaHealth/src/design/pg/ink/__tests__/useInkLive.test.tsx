@@ -6,8 +6,9 @@ import renderer, { act } from 'react-test-renderer';
 import { bodyPalette, moodPalette, neutralPalette } from '../../color/mood';
 import type { MoodTarget } from '../../color/moodField';
 import { inkOpacity } from '../inkModel';
-import { inkSignals, inkTapBloom, useInkGenesis } from '../inkSignals';
+import { inkSignals, inkTapBloom, useInkCover, useInkGenesis } from '../inkSignals';
 import { genesisAt } from '../liveMotion';
+import { breathScale } from '../pebbleModel';
 import { moodRgb9, rgb9 } from '../moodLive';
 import { useInkLive, type InkLive, type InkLiveArgs } from '../useInkLive';
 
@@ -155,6 +156,113 @@ describe('what a resting screen costs', () => {
     s.play(2);
     expect(t()).toBe(60);
     expect(others.map((n) => n())).toEqual([0, 0, 0, 0, 0]);
+  });
+});
+
+describe('battery saver (UI-1068)', () => {
+  it('a resting screen is written 15 times a second, and its clock still keeps real time, so the breath is as slow as ever', () => {
+    const s = mount({ saver: true, blooms: false });
+    const t = writes(s.live.t);
+    const from = s.live.t.value;
+    s.play(2);
+    expect(t()).toBeGreaterThan(0);
+    expect(t()).toBeLessThanOrEqual(30);
+    expect(s.live.t.value - from).toBeCloseTo(2, 1);
+    expect(breathScale(s.live.t.value)).toBeCloseTo(breathScale(from + 2), 3);
+  });
+  it('a glide is as smooth as without it', () => {
+    const s = mount({ saver: true, blooms: false });
+    s.set({ place: { x: 195, y: 212, r: 64, ink: 1 } });
+    const n = writes(s.live.place);
+    s.play(0.5);
+    expect(n()).toBe(30);
+  });
+  it('turned on over a resting screen it slows it, and turned off it lets it go', () => {
+    const s = mount();
+    const t = writes(s.live.t);
+    s.set({ saver: true });
+    s.play(2);
+    expect(t()).toBeLessThanOrEqual(31);
+    s.set({ saver: false });
+    const before = t();
+    s.play(2);
+    expect(t() - before).toBeGreaterThanOrEqual(59);
+  });
+});
+
+describe('where nothing is drawn, nothing is written (UI-1069)', () => {
+  const SCREEN = 844;
+  /** A layer that hides the scene from the bottom edge up to this height. */
+  const Covered = ({ to }: { to: number }) => { useInkCover(to); return null; };
+  const everything = (live: InkLive) => [live.t, live.ink, live.place, live.look, live.opacity, live.genesis, live.blooms].map(writes);
+  const sum = (all: Array<() => number>) => all.reduce((n, w) => n + w(), 0);
+
+  it('no pebble and the living background off: not one write in 2 s; a pebble that comes back wakes the clock', () => {
+    const s = mount({ place: { x: 195, y: 400, r: 0, ink: 1 }, fieldOn: false });
+    const all = everything(s.live);
+    s.play(2);
+    expect(sum(all)).toBe(0);
+    s.set({ place: { x: 195, y: 400, r: 124, ink: 1 } });
+    s.play(3);
+    expect(s.live.place.value.r).toBe(124);
+    const t = writes(s.live.t);
+    s.play(2);
+    expect(t()).toBe(60);
+  });
+  it('no pebble and the living background on: the field alone is drawn, 30 times a second', () => {
+    const s = mount({ place: { x: 195, y: 400, r: 0, ink: 1 } });
+    s.live.speed.value = 1.05;
+    const [t, ink] = [writes(s.live.t), writes(s.live.ink)];
+    s.play(2);
+    expect(t()).toBe(0);
+    expect(ink()).toBe(60);
+  });
+  // The prototype keeps drawing behind every sheet, and the strip above one of 86% shows it (the owner's rule: the prototype's level, motion included).
+  it('above a sheet that leaves a strip the scene goes on at its resting 30 a second, and neither opening nor closing it makes a leap', () => {
+    const s = mount({ height: SCREEN });
+    s.live.speed.value = 1.05;
+    const [t, ink] = [writes(s.live.t), writes(s.live.ink)];
+    const steps: number[] = [];
+    let last = s.live.t.value;
+    (s.live.t as unknown as { __listeners: Set<() => void> }).__listeners.add(() => { steps.push(s.live.t.value - last); last = s.live.t.value; });
+    let sheet!: renderer.ReactTestRenderer;
+    act(() => { sheet = renderer.create(<Covered to={SCREEN * 0.86} />); });
+    s.play(3);
+    act(() => sheet.update(<Covered to={0} />));
+    s.play(1);
+    expect([t(), ink()]).toEqual([120, 120]);
+    for (const step of steps) expect(step).toBeCloseTo(1 / 30, 3);
+  });
+  it('under a sheet over the whole screen it stands once the sheet is up, and goes on from there when the sheet leaves', () => {
+    const s = mount({ height: SCREEN });
+    s.live.speed.value = 1.05;
+    let sheet!: renderer.ReactTestRenderer;
+    act(() => { sheet = renderer.create(<Covered to={SCREEN} />); });
+    const rising = s.live.t.value;
+    s.play(0.2);
+    expect(s.live.t.value).toBeGreaterThan(rising); // the sheet is still on its way up
+    s.play(1);
+    const all = everything(s.live);
+    const [t, ink] = [s.live.t.value, s.live.ink.value];
+    s.play(5);
+    expect(sum(all)).toBe(0);
+    act(() => sheet.update(<Covered to={0} />));
+    s.play(0.1);
+    expect(s.live.t.value - t).toBeGreaterThan(0);
+    expect(s.live.t.value - t).toBeLessThan(0.15); // no leap over the five seconds
+    expect(s.live.ink.value - ink).toBeLessThan(0.2);
+  });
+  it('a change under the sheet still reaches its end (a legal sheet turns the field neutral), and then it stands', () => {
+    const s = mount({ mood: TAPPED, height: SCREEN });
+    act(() => { renderer.create(<Covered to={SCREEN} />); });
+    s.play(1);
+    s.set({ mood: NOTHING, place: { x: 195, y: 212, r: 64, ink: 0.85 } });
+    s.play(15);
+    expect(s.live.look.value.mk).toBe(0);
+    expect(s.live.place.value).toEqual({ x: 195, y: 212, r: 64, ink: 0.85 });
+    const all = everything(s.live);
+    s.play(2);
+    expect(sum(all)).toBe(0);
   });
 });
 

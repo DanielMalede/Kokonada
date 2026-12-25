@@ -85,9 +85,13 @@ it('the account\'s details arriving later are shown; another account\'s never ar
   h.account.current = { ...h.account.current!, email: 'new@example.com' };
   h.s().refreshSession();
   expect(h.s().session?.email).toBe('new@example.com');
-  h.account.current = { ...h.account.current!, id: 'other' };
+  const previousPhone = { model: 'Pixel 6', platform: 'android' as const, signedOutAt: '2026-12-20T08:00:00.000Z', how: 'replaced' as const };
+  h.account.current = { ...h.account.current!, previousPhone };
   h.s().refreshSession();
-  expect(h.s().session?.id).toBe('u1');
+  expect(h.s().session?.previousPhone).toEqual(previousPhone);
+  h.account.current = { ...h.account.current!, id: 'other', previousPhone: { ...previousPhone, model: 'Galaxy S24' } };
+  h.s().refreshSession();
+  expect([h.s().session?.id, h.s().session?.previousPhone?.model]).toEqual(['u1', 'Pixel 6']);
 });
 
 it('a withdrawal stops the health lane on this phone, made here or on another one', async () => {

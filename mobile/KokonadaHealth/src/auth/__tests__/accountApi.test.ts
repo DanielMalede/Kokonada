@@ -156,7 +156,7 @@ describe('signed-in calls', () => {
 
   it('sign out every other phone installs the fresh session (this phone stays signed in)', async () => {
     const h = await signedIn({ 'POST /api/auth/sessions/revoke-others': { status: 200, body: SESSION } });
-    expect((await h.account.revokeOthers({ reason: 'user' })).ok).toBe(true);
+    expect((await h.account.revokeOthers({ reason: 'user', installation: INST })).ok).toBe(true);
     expect(h.session.getAccessToken()).toBe('acc-1');
   });
 
@@ -177,7 +177,7 @@ describe('signed-in calls', () => {
   it('an erase token that arrives after another account signed in stays with the account that asked', async () => {
     const h = await signedIn({ 'POST /api/auth/erase-token': { status: 200, body: { eraseToken: 'e2', expiresAt: '2027-01-01T00:00:00.000Z' } } });
     h.erase.length = 0;
-    const asked = h.account.refreshEraseToken();
+    const asked = h.account.refreshEraseToken({ installation: INST });
     await h.session.setSession({ v: 2, access: 'x', refresh: 'y', uid: 'c'.repeat(24) });
     await asked;
     expect(h.erase).toEqual([[UID, 'e2', '2027-01-01T00:00:00.000Z']]);
@@ -185,8 +185,9 @@ describe('signed-in calls', () => {
 
   it('a fresh erase token is handed to the outbox under the held account', async () => {
     const h = await signedIn({ 'POST /api/auth/erase-token': { status: 200, body: { eraseToken: 'e2', expiresAt: '2027-01-01T00:00:00.000Z' } } });
-    expect(await h.account.refreshEraseToken()).toEqual({ ok: true, data: { eraseToken: 'e2', expiresAt: '2027-01-01T00:00:00.000Z' } });
+    expect(await h.account.refreshEraseToken({ installation: INST })).toEqual({ ok: true, data: { eraseToken: 'e2', expiresAt: '2027-01-01T00:00:00.000Z' } });
     expect(h.erase).toEqual([[UID, 'e2', '2027-01-01T00:00:00.000Z']]);
+    expect(h.seen[h.seen.length - 1].body).toEqual({ installation: INST }); // SEC-BP-4: the phone's signature goes with it
   });
 
   it('delete sends clientAt, the Idempotency-Key and the step-up token, and answers the receipt', async () => {

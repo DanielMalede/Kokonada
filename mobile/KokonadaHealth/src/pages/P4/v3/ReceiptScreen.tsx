@@ -11,12 +11,14 @@ import { useApp, useActions, useT } from '../../../app/AppContext';
 import { BackBar, GlassButton, GlassPanel, Note, Row, RowGroup, ScreenFrame, SectionHead, Txt, useUi } from '../../../app/ui/primitives';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { trailKey } from '../../../state/v3/trailCopy';
-import { moodColors, rgba, space, radius } from '../../../app/theme/pebble';
+import { rgba, space, radius } from '../../../app/theme/pebble';
 import type { MomentDetail, PlanSnapshot } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
+import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SpotifyMark } from '../../P3/v3/SpotifyMark';
+import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
 import { curveKey, dashSpans, samplePath, VIEW_H, VIEW_W } from './energyCurve';
 import { bidiIsolate } from '../../../design/pg/type/typeScale';
 import { accentFill } from '../../accentFill';
@@ -39,9 +41,9 @@ export type Shift = { d: -1 | 1; t: number };
  *  With changes along the way the rest is faint, the part up to the first change solid, and what follows each change dashed
  *  and moved a little toward softer or livelier (prototype LINEP, L1248: 6 units each, at most 16). */
 export function EnergyCurve({ dir, soft, shifts }: { dir: PlanSnapshot['dir']; soft: boolean; shifts: Shift[] }) {
-  const { c, theme, rtl } = useUi();
-  const taps = useApp((s) => s.taps);
-  const accent = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'].a;
+  const { c, rtl } = useUi();
+  // The accent the screen wears now, as the avatar and the pebble do (L700, `data-accstroke`).
+  const accent = usePG().palette.a;
   const [w, setW] = useState(VIEW_W);
   const pts = samplePath(curveKey(dir, soft), 12);
   const sorted = [...shifts].sort((x, y) => x.t - y.t);
@@ -91,9 +93,9 @@ export function EnergyCurve({ dir, soft, shifts }: { dir: PlanSnapshot['dir']; s
   );
 }
 
-function Built({ d }: { d: MomentDetail }) {
+function Built({ d, warm }: { d: MomentDetail; warm: boolean }) {
   const tr = useT();
-  const hr = d.trail.some((r) => r.src === 'hr');
+  const hr = d.trail.some((r) => r.src === 'hr') || !!d.hrSource;
   const n = d.taps.length;
   const last = n ? d.taps[n - 1] : null;
   const points = last
@@ -108,8 +110,11 @@ function Built({ d }: { d: MomentDetail }) {
           <>
             <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{tr('rcpt.hrNoChange')}</Txt>
             <Txt v="caption" tone={3} style={{ marginTop: space.s2 }}>{tr('rcpt.hrRows')}</Txt>
+            {/* L545: where the heart-rate rows came from; the moment carries it only with a current health grant, otherwise nothing is named. */}
+            {d.hrSource ? <Txt v="caption" tone={3} testID="rcpt-source" style={{ marginTop: space.s2 }}>{tr('rcpt.source', { src: tr(`bodyScr.source.${d.hrSource}` as StrKey) })}</Txt> : null}
           </>
         ) : n ? <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{tr('rcpt.noBody')}</Txt> : null}
+        {warm ? <Txt v="label" tone={2} testID="rcpt-warm" style={{ lineHeight: pm.n21 }}>{tr('rcpt.head.bleWarm')}</Txt> : null}
         <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{d.contextKey ? tr('rcpt.activity', { ctx: tr(`ctx.${d.contextKey}` as StrKey) }) : tr('rcpt.noActivity')}</Txt>
       </GlassPanel>
     </>
@@ -121,9 +126,8 @@ function Built({ d }: { d: MomentDetail }) {
 const STRIPE = 5;
 const STRIPE_PERIOD = 10;
 function ValueBar({ name, value, fill, cap, testID }: { name: string; value: string; fill?: [number, number]; cap?: number; testID: string }) {
-  const { c, theme } = useUi();
-  const taps = useApp((s) => s.taps);
-  const tri = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'];
+  const { c } = useUi();
+  const { palette } = usePG();
   const { width: screenW } = useWindowDimensions();
   return (
     <View testID={testID}>
@@ -132,7 +136,7 @@ function ValueBar({ name, value, fill, cap, testID }: { name: string; value: str
         <Txt v="label" tone={2}>{value}</Txt>
       </View>
       <View style={{ height: 5, borderRadius: radius.pill, backgroundColor: rgba(c.hairline), marginTop: pm.n6, overflow: 'visible' }}>
-        {fill ? <View testID={`${testID}.fill`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${fill[0]}%`, width: `${fill[1] - fill[0]}%`, borderRadius: radius.pill, ...accentFill(tri) }} /> : null}
+        {fill ? <View testID={`${testID}.fill`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${fill[0]}%`, width: `${fill[1] - fill[0]}%`, borderRadius: radius.pill, ...accentFill(palette) }} /> : null}
         {cap ? (
           <>
             {/* L546: the ceiling's rest is a 5 on / 5 off stripe in the third ink at .7, not a block. The bar is never wider than the screen. */}
@@ -230,6 +234,7 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
   const tr = useT();
   const a = useActions();
   const queue = useApp(useShallow((s) => s.tracks.slice(s.player.index + 1, s.player.index + 3)));
+  const playLabel = useSpotifyLabel('play');
   const live = playingNow && queue.length > 0;
   const played = !live && !d.tracksExpired && !!d.tracks?.length;
   if (!live && !played) return null;
@@ -245,7 +250,7 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
             <Row key={`${t.uri}:${i}`} testID="rcpt-track" title={t.title ?? ''} sub={t.artist ?? ''}
               accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
               onPress={() => { void a.spotifyOpenApp(t.uri); }}
-              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{tr('upnext.playOn')}</Txt>} />
+              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{playLabel}</Txt>} />
           ))}
         </RowGroup>
       ) : <PlayedList momentId={d.momentId} variant="group" />}
@@ -264,15 +269,17 @@ function Goes() {
 export function ReceiptScreen() {
   const tr = useT();
   const a = useActions();
-  const { receipt, detail, online, liveMoment, phase } = useApp(useShallow((s) => ({ receipt: s.receipt, detail: s.momentDetail, online: s.online, liveMoment: s.set.momentId, phase: s.set.phase })));
+  const { bleWarm, receipt, detail, online, liveMoment, phase } = useApp(useShallow((s) => ({ bleWarm: s.bleWarm, receipt: s.receipt, detail: s.momentDetail, online: s.online, liveMoment: s.set.momentId, phase: s.set.phase })));
+  // The strap is still settling in the set this receipt belongs to (L1244 says it in the head, L545 again in section 1).
+  const warm = !!detail && bleWarm && phase === 'playing' && liveMoment === detail.momentId;
   const ready = receipt.state === 'ready' && detail;
   const head: StrKey | null = detail
-    ? ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
+    ? warm ? 'rcpt.head.bleWarm' : ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
     : null;
   return (
     <ScreenFrame testID="receipt">
       <BackBar testID="receipt-back" label={tr(receipt.back === 'playing' ? 'rcpt.back.playing' : 'archive.tab')} onPress={() => a.back()} />
-      <PGText step="voice.m" style={{ textAlign: 'left' }}>{tr('rcpt.title')}</PGText>
+      <PGText step="voice.m" accessibilityRole="header" style={{ textAlign: 'left' }}>{tr('rcpt.title')}</PGText>
       {receipt.state === 'loading' || receipt.state === 'idle' ? <Txt v="body" tone={2} live>{tr('rcpt.loading')}</Txt> : null}
       {receipt.state === 'gone' || receipt.state === 'error' ? (
         <View style={{ gap: space.s12, alignItems: 'flex-start' }}>
@@ -282,15 +289,15 @@ export function ReceiptScreen() {
       ) : null}
       {ready && head ? (
         <>
-          {!online ? <EnterView style={{ flex: 0 }}><Note>{tr('rcpt.stale')}</Note></EnterView> : null}
+          {!online ? <EnterView joins style={{ flex: 0 }}><Note>{tr('rcpt.stale')}</Note></EnterView> : null}
           <GlassPanel usage="tiles" radius={TILE} testID="rcpt-head" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
-            <Txt v="voiceS" style={{ lineHeight: pm.n30 }}>{tr(head)}</Txt>
+            <Txt v="voiceS" role="text" style={{ lineHeight: pm.n30 }}>{tr(head)}</Txt>
             <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head) })}
               style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}>
               <Txt v="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr('aireport.title')}</Txt>
             </Pressable>
           </GlassPanel>
-          <Built d={detail} />
+          <Built d={detail} warm={warm} />
           <Asked d={detail} />
           <Going d={detail} />
           <Changed d={detail} />

@@ -144,7 +144,7 @@ export class PlaybackOrchestrator {
   private async playCurrent(viaSkip = false): Promise<void> {
     const track = this.queue.current();
     if (!track || !track.uri) {
-      console.log('[koko] playCurrent: NO playable track (uri missing) — nothing to play');
+      if (__DEV__) console.log('[koko] playCurrent: NO playable track (uri missing) — nothing to play');
       this.isPlaying = false; this.currentTrackId = null; this.emit(); return;
     }
     this.currentTrackId = track.id;
@@ -152,15 +152,15 @@ export class PlaybackOrchestrator {
     let res: PlayResult;
     if (this.contextUri && this.player.playContext) {
       const row = this.queue.playableIndex();
-      console.log('[koko] playCurrent → context', viaSkip ? 'skipToIndex' : 'playContext', 'row=', row);
+      if (__DEV__) console.log('[koko] playCurrent → context', viaSkip ? 'skipToIndex' : 'playContext', 'row=', row);
       res = viaSkip && this.player.skipToIndex
         ? await this.player.skipToIndex(this.contextUri, row)
         : await this.player.playContext(this.contextUri, row);
     } else {
-      console.log('[koko] playCurrent → player.play uri=', track.uri);
+      if (__DEV__) console.log('[koko] playCurrent → player.play');
       res = await this.player.play(track.uri);
     }
-    console.log('[koko] play RESULT ok=', res.ok, 'uri=', track.uri);
+    if (__DEV__) console.log('[koko] play RESULT ok=', res.ok);
     if (res.ok) {
       this.consecutiveFailures = 0; // a real play clears the failure streak
       this.isPlaying = true;
@@ -174,7 +174,7 @@ export class PlaybackOrchestrator {
     // (self-heal the backend's stale cached uri) + silently skip, bounded by the cap.
     if (res.reason === 'disconnected') {
       // [QA-130] self-heal: a severed remote degrades IN PLACE — cursor holds, no report, no skip.
-      console.log('[QA-130] disconnected → degrade in place (no report, no skip). track=', track.id, 'uri=', track.uri);
+      if (__DEV__) console.log('[QA-130] disconnected → degrade in place (no report, no skip)');
       // L4 (ACCEPTED / SAFE): consecutiveFailures is intentionally NOT reset on a disconnect-interrupted
       // walk. It can only leave the streak >0, so a later jump's cap is at most SHORTER, never runaway —
       // pre-existing and inherited equally by the shipped skip path.
@@ -187,7 +187,7 @@ export class PlaybackOrchestrator {
     // Native-error-code classification is the Daniel-accepted deferral — the #130 device logcat closes it.
     if (track.recordingKey) {
       // [QA-130] self-heal: a dead DISCOVERY track (recordingKey present) → fire the backend report.
-      console.log('[QA-130] dead discovery track → firing self-heal report. track=', track.id, 'recordingKey=', track.recordingKey);
+      if (__DEV__) console.log('[QA-130] dead discovery track → firing self-heal report');
       // A dead DISCOVERY track (recordingKey present) is reported so the backend nulls its stale
       // cached uri. Fire-and-forget: an injected reporter that throws must never reject playCurrent
       // (its void call sites have no .catch), so swallow to keep playback flowing. (LOW-1)
@@ -196,13 +196,13 @@ export class PlaybackOrchestrator {
     this.consecutiveFailures += 1;
     if (this.consecutiveFailures <= this.maxConsecutiveFailures && this.queue.hasNext()) {
       // [QA-130] self-heal: silently auto-skip the failed track (bounded by the consecutive cap).
-      console.log('[QA-130] auto-skip failed track', this.consecutiveFailures, 'of', this.maxConsecutiveFailures, '→ next. failed=', track.id, 'reportable=', !!track.recordingKey);
+      if (__DEV__) console.log('[QA-130] auto-skip failed track', this.consecutiveFailures, 'of', this.maxConsecutiveFailures, '→ next. reportable=', !!track.recordingKey);
       this.queue.next();
       await this.playCurrent(viaSkip); // try the next track (bounded recursion ≤ cap)
       return;
     }
     // [QA-130] self-heal: the consecutive-failure cap was hit (or the queue ran out) → stop cleanly.
-    console.log('[QA-130] consecutive-failure cap hit / queue end → stop. failures=', this.consecutiveFailures, 'cap=', this.maxConsecutiveFailures, 'hasNext=', this.queue.hasNext());
+    if (__DEV__) console.log('[QA-130] consecutive-failure cap hit / queue end → stop. failures=', this.consecutiveFailures, 'cap=', this.maxConsecutiveFailures, 'hasNext=', this.queue.hasNext());
     // Cap reached, or nothing left to try → stop cleanly and reset the streak for the next action. A
     // failed track at genuine end-of-queue does NOT requestMore: the successful-end onTrackEnded path
     // still owns the legitimate "ran out → generate more" case, unchanged. (LOW-2)
@@ -212,8 +212,7 @@ export class PlaybackOrchestrator {
   }
 
   async handlePlaylist(payload: PlaylistPayload): Promise<void> {
-    console.log('[koko] orchestrator.handlePlaylist tracks=', payload?.tracks?.length ?? 0,
-      'first=', payload?.tracks?.[0]?.uri, 'context=', payload?.contextUri ?? '(none)');
+    if (__DEV__) console.log('[koko] orchestrator.handlePlaylist tracks=', payload?.tracks?.length ?? 0, 'context=', !!payload?.contextUri);
     // (RA-54) A push the conductor may not play touches nothing at all: "load but do not play" would replace
     // the queue under the audible track, and the next PlayerState would reclaim into the pushed set.
     // (audit RA-7) A push is any set that is not an answer to a request of mine: the backend's own

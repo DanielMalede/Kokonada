@@ -11,6 +11,14 @@ export const PILL_DOT_GAP = 6;
 /** The mini player's row (.mini :124): 14 before the words, 5 after the button. */
 export const MINI_PAD_START = 14;
 export const MINI_PAD_END = 5;
+/** The title and the line under it (MINI :440): line-height 1.25. */
+export const MINI_LINE = 1.25;
+/** The mini player's first button (:65): 12 between the cover, Spotify's mark and the words. The cover (.art :66): 38, corner 4. */
+export const MINI_GAP = 12;
+export const MINI_ART = 38;
+export const MINI_ART_RADIUS = 4;
+/** The play and pause glyph in the mini player (MINI :440 swaps the 28 for 24). */
+export const MINI_GLYPH = 24;
 /** Genesis's progress dots (:534 .dots i): 9 apart. */
 export const GEN_DOT_GAP = 9;
 /** "הסט מוכן." stands at y 580 of the 844 frame (L981). */

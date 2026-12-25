@@ -146,6 +146,7 @@ describe('refusalKind — refusals read by their code', () => {
     [400, { code: 'attestation_required' }, 'rejected'],
     [429, { code: 'recording_off' }, 'rateLimited'],
     [500, { code: 'no_email' }, 'server'],
+    [503, { code: 'UNAVAILABLE', retryAfterSec: 5 }, 'server'], // RA-317: "you can try again", not the phone's own error
     [404, 'not json', 'unknown'],
   ] as const)('%i %p is %s', (status, body, kind) => {
     expect(refusalKind(status, body)).toBe(kind);

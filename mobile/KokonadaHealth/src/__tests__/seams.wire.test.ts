@@ -138,7 +138,7 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const del: DeleteAccountBody = { clientAt: 't' };
     const status: DeletionStatus = { state: 'done' };
     const code: AuthErrorCode = 'CODE_STALE';
-    const revokeOthers: RevokeOthersBody = { reason: 'not_me' };
+    const revokeOthers: RevokeOthersBody = { reason: 'not_me', installation: inst };
     const erase: EraseTokenResponse = { eraseToken: 'e', expiresAt: 't' };
     expect([inst, session, signup, verify, login, stepUp, del, status, code, revokeOthers, erase]).toHaveLength(11);
 

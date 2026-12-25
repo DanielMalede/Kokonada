@@ -89,9 +89,10 @@ with the exact signature below and a minimal working body. After it merges, each
 | SM-8 | `backend/app/services/account/ageBand.js` | `isMinorAt(userId, date) → Promise<boolean>`; the seam returns `false` (OPEN-23) | track 6 |
 
 Interfaces a track ships for another (merge order already puts the provider first):
-- track 3 → track 4: `backend/app/repositories/momentRepo.js` exports `appendRow({ userId, momentId, src:'hr', kind, d, atTrack, bodyState })`,
+- track 3 → track 4: `backend/app/repositories/momentRepo.js` exports `appendRow({ userId, momentId, src:'hr', kind, d, atTrack, bodyState, key? })` (one row per `key` in a moment),
+  `dropHrRow({ userId, momentId, key })` → `{ deleted }`,
   `eraseHrRows({ userId, before })` → `{ deleted }`, `mirrorOffers(momentId, { shownCount, declinedDirs, lastShownAtTrack })`;
-  `services/set/setEngine.js` subscribes to `setBus 'line_shift'`.
+  `services/set/setEngine.js` subscribes to `setBus 'line_shift'` and exports `applyHrShift(shift)` → `{ ok: true, … }` or `{ ok: false, code }`.
 - track 6 → track 2: `src/auth/authSession.ts` exports `handleRevoked(reason)` for `auth_revoked` (S-17).
 - track 5 → track 2: the `src/native/*` facades (SM-6). Track 6 calls `Outbox.setEraseToken` through the same seam.
 

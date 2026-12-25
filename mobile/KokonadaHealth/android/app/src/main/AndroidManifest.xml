@@ -137,4 +137,13 @@
         </intent-filter>
       </activity-alias>
     </application>
+
+    <!-- Android 11+ package visibility (N-14): lets the app see whether the phone has a mail inbox, for the "open the mail app"
+         link of the code step. The one intent, no scheme, no permission; the person's list of apps is not readable by it. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_EMAIL" />
+        </intent>
+    </queries>
 </manifest>

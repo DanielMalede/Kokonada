@@ -7,12 +7,13 @@ const garmin      = require('../services/wearable/garmin');
 const appleHealth = require('../services/wearable/appleHealth');
 const healthStore = require('../services/wearable/healthStore');
 const { ingestV2Batch } = require('../services/wearable/healthStoreV2');
-const { parseHealthBatchRequest } = require('../services/wearable/healthBatchContract');
+const { parseHealthBatchRequest, withinGrant } = require('../services/wearable/healthBatchContract');
 const garminIngest = require('../services/wearable/garminIngest');
 // garminUserId is encrypted (T3.3) — resolve the webhook's plaintext gid via its blind index.
 const { resolveGarminUser } = require('../services/wearable/garminUserLookup');
 // W4-D10: the ingest receipt log names the metrics a batch touched, never their values.
 const { summarizeMetricKeys } = require('../utils/biometricAudit');
+const { userLogId } = require('../services/privacy/logId');
 const { PROFILE_SCALAR_METRICS } = require('../services/medicalProfileService');
 const { isPhysiologicalHR, HR_MIN, HR_MAX } = require('../services/wearable/hrRange');
 const suunto      = require('../services/wearable/suunto');
@@ -542,7 +543,7 @@ exports.garminCallback = async (req, res) => {
         catch (e) { console.error('[garmin] backfill kickoff failed:', e.message); }
       });
     } else {
-      console.info(`[garmin] backfill skipped — no current Art.9 consent for user ${user._id}`);
+      console.info(`[garmin] backfill skipped — no current Art.9 consent for user ${userLogId(user._id)}`);
     }
 
     oauthRedirect(res, target, 'biometric=garmin');
@@ -693,7 +694,7 @@ exports.healthBatchIngest = async (req, res, next) => {
   // shows the full path — did the batch reach the server, and did it persist? The device
   // reads the data fine; the gap was an invisible upload boundary.
   const n = Array.isArray(req.body?.samples) ? req.body.samples.length : 'none';
-  console.warn(`[healthBatch] recv platform=${req.body?.platform} samples=${n} user=${req.user?._id}`);
+  console.warn(`[healthBatch] recv platform=${req.body?.platform} samples=${n} user=${userLogId(req.user?._id)}`);
   try {
     const batch = parseHealthBatchRequest(req.body);
     const provider = batch.platform === 'healthkit' ? 'apple_health' : 'health_connect';
@@ -704,9 +705,11 @@ exports.healthBatchIngest = async (req, res, next) => {
       ? await activatePushWearable(req.user, provider)
       : null;
 
+    // SEC-BP-3: both doors store only the types the grant names; the contract above still validated every sample.
+    const samples = withinGrant(batch.samples);
     const result = batch.version === 2
-      ? await ingestV2Batch(req.user._id, batch.platform, batch.samples, { connectionVersion })
-      : await healthStore.ingestBatch(req.user._id, batch.platform, batch.samples);
+      ? await ingestV2Batch(req.user._id, batch.platform, samples, { connectionVersion })
+      : await healthStore.ingestBatch(req.user._id, batch.platform, samples);
     // W4-D08: `rejected` is a count plus (path, validator-kind) pairs — never a submitted value.
     // W4-D10: this line used to serialise the whole `profileMetrics` object, i.e. write the median
     // resting HR / HRV / SpO2 / respiration and the night's sleep minutes to stdout on EVERY
@@ -744,7 +747,7 @@ exports.healthBatchIngest = async (req, res, next) => {
       return res.status(err.statusCode).json({ error });
     }
     if (req.body?.schemaVersion === 2) console.warn('[healthBatch] FAILED v2');
-    else console.warn(`[healthBatch] FAILED user=${req.user?._id}: ${err.message}`);
+    else console.warn(`[healthBatch] FAILED user=${userLogId(req.user?._id)}: ${err.message}`);
     next(err);
   }
 };

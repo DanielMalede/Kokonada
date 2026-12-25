@@ -1,6 +1,6 @@
 // Small parts that live in time: the skeleton of a screen that is loading (.skel :102) and of a list of cards (:573), the late
 // fade of a legal screen (.efade :102) and the coach mark (.coach :167-172).
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Reanimated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { rgbaString } from '../color/colour';
@@ -53,21 +53,28 @@ export function Skeleton({ pulse, ...block }: SkeletonProps & { pulse?: number }
 type SkeletonProps = { heightDp: number; radius?: number; style?: StyleProp<ViewStyle>; testID?: string };
 const PULSE_FAINTER = 0.15;
 
-/** It runs on Reanimated, so the blur the ink's canvas draws behind the card fades with it (EnterMotionContext). */
+/** All the pulsing cards on a screen are one entrance to the canvas, so one blur lies behind them and not one for each. */
+const PULSE_ID = 'pulse';
+
+/**
+ * It runs on Reanimated, so the blur the ink's canvas draws behind the card fades with it (EnterMotionContext). It stands still under
+ * reduced motion and while the phone saves battery.
+ */
 function PulsingCard({ heightDp, radius = PEBBLE.radius.tile, style, testID = 'skeleton', at }: SkeletonProps & { at: number }) {
-  const { durationMs, stepMs } = usePG().motion.pulse;
+  const { motion, lowPower } = usePG();
+  const { durationMs, stepMs } = motion.pulse;
+  const still = durationMs === 0 || lowPower;
   const rest = 1 - at * PULSE_FAINTER;
-  const id = useId();
   const progress = useSharedValue(rest);
   useEffect(() => {
-    if (durationMs === 0) { progress.value = rest; return undefined; }
+    if (still) { progress.value = rest; return undefined; }
     const [a, b, c, d] = EASE;
     const there = withTiming(1, { duration: durationMs, easing: Easing.bezier(a, b, c, d) });
     progress.value = withDelay(at * stepMs, withSequence(withTiming(0, { duration: 0 }), withRepeat(there, FOR_EVER, true)));
     return () => cancelAnimation(progress);
-  }, [durationMs, stepMs, at, rest, progress]);
+  }, [still, durationMs, stepMs, at, rest, progress]);
   const shown = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const link = useMemo<GlassEnterLink>(() => ({ id, progress, fromTranslateYDp: 0, toJSON: () => id }), [id, progress]);
+  const link = useMemo<GlassEnterLink>(() => ({ id: PULSE_ID, progress, fromTranslateYDp: 0, toJSON: () => PULSE_ID }), [progress]);
   return (
     <EnterMotionContext.Provider value={link}>
       <Reanimated.View testID={testID} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[style, shown]}>
@@ -114,10 +121,26 @@ export function BusyBar({ testID = 'busy-bar' }: { testID?: string }) {
 }
 const BUSY_PART = 0.4;
 
+/**
+ * The parts that appear together start and end together, so they are one entrance to the canvas and one blur lies behind them all. A
+ * part that mounts in a later pass has a time, and so a name, of its own.
+ */
+let batch = 0;
+let batchOpen = false;
+function lateBatch(): string {
+  if (!batchOpen) {
+    batch += 1;
+    batchOpen = true;
+    queueMicrotask(() => { batchOpen = false; });
+  }
+  return `late-${batch}`;
+}
+
 /** Each part of a legal screen fades in once the pebble has left (.35 s after .45 s), its glass with it. */
 export function LateFade({ children, style }: { children?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   const { motion } = usePG();
-  return <Entrance style={style} durationMs={motion.lateFade.durationMs} delayMs={motion.lateFade.delayMs} easing={EASE}>{children}</Entrance>;
+  const [together] = useState(lateBatch);
+  return <Entrance together={together} style={style} durationMs={motion.lateFade.durationMs} delayMs={motion.lateFade.delayMs} easing={EASE}>{children}</Entrance>;
 }
 
 export type CoachAction = { label: string; onPress: () => void; strong?: boolean };

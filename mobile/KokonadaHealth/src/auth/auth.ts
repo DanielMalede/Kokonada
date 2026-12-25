@@ -77,6 +77,8 @@ export interface KokonadaUser {
   /** The versions in force, when the server names them (state/v3/legalVersions.ts reads them). */
   terms?: { version?: unknown; accepted?: unknown };
   policy?: { version?: unknown };
+  /** The phone before this one, as the server sent it (state/v3/previousPhone.ts reads it). */
+  previousPhone?: unknown;
 }
 
 let configured = false;

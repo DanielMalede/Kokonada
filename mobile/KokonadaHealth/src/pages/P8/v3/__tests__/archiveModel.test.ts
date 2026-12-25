@@ -1,4 +1,4 @@
-import { avgTap, daysAgo, groupByDay, isFirstWeek, timeOf, weekDays, weekPoints, weekSummary } from '../archiveModel';
+import { avgTap, daysAgo, groupByDay, isFirstWeek, timeOf, weekDays, weekPoints, weekSummary, clockZoneOf, homeCity, subKeyOf } from '../archiveModel';
 
 const NOW = new Date(2026, 11, 23, 14, 20);
 const at = (daysBack: number, h: number, m: number) => new Date(2026, 11, 23 - daysBack, h, m).toISOString();
@@ -54,5 +54,34 @@ describe('weekSummary (L573: the sentence beside the map)', () => {
   it('three or more: the side of the mean (pleasant or less pleasant) and the energy of the mean', () => {
     expect(weekSummary([{ x: 0.5, y: 0.4 }, { x: 0.2, y: 0.3 }, { x: -0.1, y: 0.2 }])).toEqual({ kind: 'some', pleasant: true, energetic: true, n: 3 });
     expect(weekSummary([{ x: -0.5, y: -0.4 }, { x: -0.2, y: -0.3 }, { x: 0.1, y: -0.2 }])).toEqual({ kind: 'some', pleasant: false, energetic: false, n: 3 });
+  });
+});
+
+describe('the clock of a moment (L576, L642: a moment made on another clock than the phone clock)', () => {
+  it('a time can be read on another clock', () => {
+    const iso = '2026-12-23T12:30:00.000Z';
+    expect(timeOf(iso, 'UTC')).toBe('12:30');
+    expect(timeOf(iso, 'Asia/Jerusalem')).toBe('14:30');
+    expect(timeOf(iso, 'Not/AZone')).toMatch(/^\d\d:\d\d$/);
+  });
+  it('another clock only when the moment names a zone and it differs from the phone clock; null or none means no note', () => {
+    expect(clockZoneOf(null, 'Asia/Jerusalem')).toBeUndefined();
+    expect(clockZoneOf(undefined, 'Asia/Jerusalem')).toBeUndefined();
+    expect(clockZoneOf('Asia/Jerusalem', 'Asia/Jerusalem')).toBeUndefined();
+    expect(clockZoneOf('Asia/Jerusalem', 'America/New_York')).toBe('Asia/Jerusalem');
+    expect(clockZoneOf('Asia/Jerusalem', null)).toBeUndefined();
+  });
+  it('the city is named by the zone: Jerusalem in Hebrew, else the zone own city', () => {
+    expect(homeCity('Asia/Jerusalem', 'he')).toBe('ירושלים');
+    expect(homeCity('Asia/Jerusalem', 'en')).toBe('Jerusalem');
+    expect(homeCity('America/New_York', 'en')).toBe('New York');
+  });
+});
+
+describe('the sub line (L329: "נגיעות ודופק" only when the heart rate was used)', () => {
+  it('heart rate used or not', () => {
+    expect(subKeyOf(true)).toBe('archive.sub.tapsHr');
+    expect(subKeyOf(false)).toBe('archive.sub.taps');
+    expect(subKeyOf(undefined)).toBe('archive.sub.taps');
   });
 });

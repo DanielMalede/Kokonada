@@ -250,9 +250,31 @@ async function pendingOf(userId, setId) {
   return p && p.userId === String(userId) ? p : null;
 }
 
-/** The build's playable tracks, held with the pending set until set_playing stores them (D-04). */
-async function recordBuilt(userId, setId, tracks) {
-  await live.update(pendingKey(String(userId), setId), (p) => (p ? { ...p, tracks: (tracks || []).slice(0, 50) } : undefined), P.PENDING_SET_TTL_S);
+// BE-807: what of a playlist_ready is held for a repeat; its tracks and plan are the pending set's own. Aims a reading had
+// a part in are left out (a repeat then carries none), so a withdrawal has nothing to erase here.
+const READY_HELD = ['trigger', 'mode', 'familiar', 'discovery', 'fallback', 'fallbackTier', 'contextUri'];
+function heldReady(ready) {
+  const held = {};
+  for (const k of READY_HELD) if (ready[k] !== undefined) held[k] = ready[k];
+  const { aims } = ready;
+  held.aims = aims && aims.shapedByReadings === false && aims.confidenceWord == null ? aims : null;
+  return held;
+}
+
+/**
+ * The build's playable tracks, held with the pending set until set_playing stores them (D-04), and with `ready` the rest
+ * of its playlist_ready (BE-807). Called again once the context is attached: the later call only adds.
+ */
+async function recordBuilt(userId, setId, tracks, ready = null) {
+  await live.update(pendingKey(String(userId), setId), (p) => (p ? {
+    ...p, tracks: (tracks || []).slice(0, 50), ...(ready ? { ready: { ...p.ready, ...heldReady(ready) } } : {}),
+  } : undefined), P.PENDING_SET_TTL_S);
+}
+
+/** BE-807: the playlist_ready of a built pending set, to send again under `reqId`; null when none is held. */
+function readyOf(pending, setId, reqId) {
+  if (!pending || !pending.ready || !pending.tracks) return null;
+  return { ...pending.ready, reqId, tracks: pending.tracks, setId, plan: publicPlan(pending.plan) };
 }
 
 // ── S-03 ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -388,7 +410,7 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
 // accepted offer), is used as given; otherwise it is read from msToTrackEnd.
 // RA-204: an offer's change (`offerId`) applies once: a re-send of one already applied changes nothing.
 const MAX_HR_OFFER_IDS = 50;
-async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, appliesFrom: given = null, offerId = null }) {
+async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, appliesFrom: given = null, offerId = null, atTrack = null }) {
   let result;
   await live.update(liveKey(uid, setId), (cur) => {
     if (!cur || cur.status !== 'playing') { result = fail('SET_NOT_PLAYING'); return undefined; }
@@ -396,7 +418,8 @@ async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, 
     const r = line.applySteer(totalShift(cur), dir, step);
     if (!r.ok) { result = r; return undefined; }
     const appliesFrom = given === 'next' || given === 'after_next' ? given : line.appliesFrom(msToTrackEnd);
-    const fromIndex = cur.trackIndex + (appliesFrom === 'next' ? 1 : 2);
+    // RA-305: a change sent again names the track it was told to land on; past that, it lands on the next one.
+    const fromIndex = Number.isInteger(atTrack) ? Math.max(cur.trackIndex + 1, atTrack) : cur.trackIndex + (appliesFrom === 'next' ? 1 : 2);
     const entry = { delta: r.d * step, fromIndex, src };
     result = { ok: true, appliesFrom, shift: r.d, fromIndex, entry };
     const next = { ...cur, pendingShifts: [...cur.pendingShifts, entry] };
@@ -465,6 +488,7 @@ async function boundary({ userId, payload }) {
     return {
       ...cur,
       trackIndex: at,
+      boundaryAt: Date.now(), // BE-808: no end is taken from before it (endTimeOf)
       lineShift: round3(cur.lineShift + due.reduce((a, p) => a + p.delta, 0)),
       // BE-567: the heart-rate part of lineShift, so a withdrawal can take it out and leave the user's presses.
       hrFolded: round3((cur.hrFolded ?? 0) + due.filter((p) => p.src === 'hr').reduce((a, p) => a + p.delta, 0)),
@@ -490,9 +514,9 @@ async function boundary({ userId, payload }) {
  * insert of the hr rows. When the set carried an hr value, the grant is read again after the write; if it is no
  * longer the set's, the moment's hr rows go.
  */
-async function finish(uid, setId, reason) {
+async function finish(uid, setId, reason, at) {
   const s = await live.get(liveKey(uid, setId));
-  const m = await momentRepo.endMoment(uid, setId, new Date());
+  const m = await momentRepo.endMoment(uid, setId, await endTimeOf(uid, setId, at, s));
   if (m && !(m.plan && m.plan.noLearn)) {
     const rows = await momentRepo.rowsOf(uid, setId);
     const hr = await hrValueAtEnd(uid, s, m);
@@ -506,6 +530,25 @@ async function finish(uid, setId, reason) {
   await clearCur(uid, 'live', setId);
   setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason });
   return m;
+}
+
+const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
+/**
+ * BE-808 (MB-707): when the set ended. A phone's end can reach the server hours late, with its own time (S-07 `at`).
+ * It is taken only between the set's start (or its last boundary) and this clock; anything else, and no time, is now.
+ * BE-809: a set whose live state is gone stopped long before this, so without a usable time it ended when its length ran
+ * out, or now when that is still ahead.
+ */
+async function endTimeOf(uid, setId, at, s) {
+  const now = new Date();
+  const given = typeof at === 'string' && ISO_TIME.test(at) ? new Date(at).getTime() : NaN;
+  if (Number.isNaN(given) && s) return now;
+  const m = await momentRepo.findOwned(uid, setId);
+  if (!m) return now;
+  const from = Math.max(m.createdAt.getTime(), s?.boundaryAt ?? 0);
+  if (given >= from && given <= now.getTime()) return new Date(given); // NaN fails both
+  const ranOut = s ? NaN : m.createdAt.getTime() + (m.plan?.setLenMin ?? NaN) * 60000;
+  return ranOut < now.getTime() ? new Date(ranOut) : now;
 }
 
 /**
@@ -525,7 +568,7 @@ async function hrValueAtEnd(uid, s, m) {
 async function end({ userId, payload }) {
   const bad = validV(payload);
   if (bad) return fail(bad);
-  const { setId, reason } = payload;
+  const { setId, reason, at } = payload;
   if (!isSetId(setId) || !VOCAB.setEndReasonPhone.includes(reason)) return fail('BAD_PAYLOAD');
   const uid = String(userId);
   return replayOr(idemKey(uid, 'set_end', setId), P.IDEM_TTL_S, async () => {
@@ -536,7 +579,7 @@ async function end({ userId, payload }) {
       const owned = err === 'SET_NOT_PLAYING' ? await momentRepo.findOwned(uid, setId) : null;
       if (!owned || owned.status !== 'playing') return fail(err);
     }
-    const m = await finish(uid, setId, reason);
+    const m = await finish(uid, setId, reason, at);
     return { ok: true, momentId: setId, fitAsk: !!(m && m.plan && m.plan.fitAskDrawn) };
   });
 }
@@ -624,23 +667,37 @@ function track(p) {
   return p;
 }
 
-setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
-  if (!e || e.src !== 'hr' || (e.d !== 1 && e.d !== -1) || !isSetId(e.setId)) return undefined;
-  return track((async () => {
-    const s = await live.get(liveKey(String(e.userId), e.setId));
-    if (!s || s.userId !== String(e.userId) || s.status !== 'playing') return;
-    // security-auditor on track 4 (BE-567): a heart-rate shift applies only while the user's current health grant is
-    // the one the set was built under, read from the same source as the set's offer token (currentGrantId). A late
-    // offer after a withdrawal or a new grant moves nothing; the user's own presses never pass here.
-    const built = (await momentRepo.findOwned(String(e.userId), e.setId))?.plan?.consentGrantId ?? null;
-    if (!built || (await currentGrantId(String(e.userId))) !== String(built)) return;
-    const r = await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin, appliesFrom: e.appliesFrom, offerId: typeof e.offerId === 'string' && e.offerId ? e.offerId.slice(0, 100) : null });
-    // SEC-379-T3-6: a withdrawal (and its erasure) can land between the check above and the write. Read the grant
-    // again; if it moved, the set's heart-rate shifts go, as the withdrawal's own erasure takes them (RA-10's rule).
-    // RA-31: a failed read counts as moved (currentGrantId answers null), so it takes them too.
-    if (r && r.ok && (await currentGrantId(String(e.userId))) !== String(built)) await dropHrShifts(String(e.userId), e.setId, s.setLenMin);
-  })());
-});
+const isHrShift = (e) => !!e && e.src === 'hr' && (e.d === 1 || e.d === -1) && isSetId(e.setId);
+setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => (isHrShift(e) ? track(applyHrShift(e)) : undefined));
+
+/**
+ * RA-305: applies one accepted heart-rate change and answers: { ok: true, ... } when the live state holds it, else
+ * { ok: false, code }: DUPLICATE (it already does), STEER_LIMIT, SET_NOT_PLAYING, CONSENT_WITHDRAWN (or a grant that
+ * could not be read), BAD_PAYLOAD. A store failure throws. The offer engine calls it through services/offers/setPort.js.
+ */
+async function applyHrShift(e) {
+  if (!isHrShift(e)) return fail('BAD_PAYLOAD');
+  const uid = String(e.userId);
+  const s = await live.get(liveKey(uid, e.setId));
+  if (!s || s.userId !== uid || s.status !== 'playing') return fail('SET_NOT_PLAYING');
+  // security-auditor on track 4 (BE-567): a heart-rate shift applies only while the user's current health grant is
+  // the one the set was built under, read from the same source as the set's offer token (currentGrantId). A late
+  // offer after a withdrawal or a new grant moves nothing; the user's own presses never pass here.
+  const built = (await momentRepo.findOwned(uid, e.setId))?.plan?.consentGrantId ?? null;
+  if (!built || (await currentGrantId(uid)) !== String(built)) return fail('CONSENT_WITHDRAWN');
+  const r = await shiftLine(uid, e.setId, {
+    dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin,
+    appliesFrom: e.appliesFrom, offerId: typeof e.offerId === 'string' && e.offerId ? e.offerId.slice(0, 120) : null, atTrack: e.atTrack,
+  });
+  // SEC-379-T3-6: a withdrawal (and its erasure) can land between the check above and the write. Read the grant
+  // again; if it moved, the set's heart-rate shifts go, as the withdrawal's own erasure takes them (RA-10's rule).
+  // RA-31: a failed read counts as moved (currentGrantId answers null), so it takes them too.
+  if (r.ok && (await currentGrantId(uid)) !== String(built)) {
+    await dropHrShifts(uid, e.setId, s.setLenMin);
+    return fail('CONSENT_WITHDRAWN');
+  }
+  return r;
+}
 
 /**
  * BE-583 T3: one track's heart-rate follow (hrResponse.trackFollow, in [-1, 1]) folded into the playing set's
@@ -738,7 +795,8 @@ async function dropHrShifts(uid, setId, setLenMin) {
     const pendingShifts = cur.pendingShifts.filter((p) => p.src !== 'hr');
     if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length) return undefined;
     erased = 1;
-    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts };
+    // RA-305: the ids go with the shifts, so a change taken out because a grant read failed can be sent again
+    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts, hrOfferIds: [] };
   }, liveTtl(setLenMin));
   return erased;
 }
@@ -750,7 +808,9 @@ async function dropHrShifts(uid, setId, setLenMin) {
  * services/offers/setPort.js in this signature, `eraseHrShifts({ userId, grantId? }) → { erased }`, where `erased` is 1 when a
  * set held a heart-rate trace (one set plays at a time) and 0 otherwise. A failure throws, for the caller to record.
  * BE-583: the traces are also the in-process window of the learning tap, the playing set's hrLearn and hrBias, and a
- * pending set's hrBias. The `hr` learning rows go through learningRepo.deleteHr (the withdrawal's `hr-learning` step).
+ * pending set's hrBias. BE-806: so are the ids of the changes it applied (hrOfferIds). Without them nothing applies twice:
+ * applyHrShift takes a change only under the grant the set was built with, and that grant is the one that is gone.
+ * The `hr` learning rows go through learningRepo.deleteHr (the withdrawal's `hr-learning` step).
  */
 async function eraseHrShifts({ userId, grantId = null }) {
   const uid = typeof userId === 'string' || userId instanceof mongoose.Types.ObjectId ? String(userId) : '';
@@ -799,9 +859,10 @@ async function eraseHrShifts({ userId, grantId = null }) {
     const hrFolded = cur.hrFolded ?? 0;
     const pendingShifts = cur.pendingShifts.filter((p) => p.src !== 'hr');
     const learnt = !!(cur.hrLearn && cur.hrLearn.n) || !!cur.hrBias;
-    if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length && !learnt) return undefined;
+    const ids = (cur.hrOfferIds || []).length > 0;
+    if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length && !learnt && !ids) return undefined;
     erased = 1;
-    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts, hrLearn: { sum: 0, n: 0 }, hrBias: 0 };
+    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts, hrOfferIds: [], hrLearn: { sum: 0, n: 0 }, hrBias: 0 };
   }, liveTtl(s.setLenMin));
   return { erased };
 }
@@ -812,8 +873,8 @@ function forgetHeldHeartRate(userId) {
 }
 
 module.exports = {
-  start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
-  eraseUser, endUserSets, dropPendingSet, eraseHrShifts, forgetHeldHeartRate, recordHrFollow, currentGrantId, currentGrant,
+  start, pendingOf, recordBuilt, readyOf, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
+  eraseUser, endUserSets, dropPendingSet, eraseHrShifts, applyHrShift, forgetHeldHeartRate, recordHrFollow, currentGrantId, currentGrant,
   keyOf: Object.freeze({ pending: pendingKey, live: liveKey, cur: curKey }),
   _drain: () => Promise.all([...inflight]),
 };

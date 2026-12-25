@@ -49,7 +49,7 @@ const PROVIDER: Values = {
   garmin: EXPORT_SOURCES.garmin, apple_health: EXPORT_SOURCES.apple_health, health_connect: EXPORT_SOURCES.health_connect,
   suunto: EXPORT_SOURCES.suunto, ble_strap: EXPORT_SOURCES.ble_strap,
 };
-const MUSIC: Values = { spotify: ['Spotify', 'Spotify'], youtube: ['YouTube', 'YouTube'], youtube_music: ['YouTube Music', 'YouTube Music'] };
+const MUSIC: Values = { spotify: ['Spotify', 'Spotify'], youtube: ['YouTube', 'YouTube'], youtube_music: ['YouTube', 'YouTube'] };
 const SIGN_IN: Values = { google: ['Google', 'Google'], apple: ['Apple', 'Apple'], password: ['מייל וסיסמה', 'Email and password'] };
 const HRV_METHOD: Values = { sdnn: ['SDNN', 'SDNN'], rmssd: ['RMSSD', 'RMSSD'] };
 const METRIC: Values = {
@@ -263,14 +263,14 @@ const UNCLASSIFIED: Collection = {
 const HEART: Collection = {
   name: 'biometriclogs', title: ['דופק', 'Heart rate'], source: 'row', table: true,
   fields: {
-    recordedAt: d('נמדד', 'Measured'), heartRate: f('דופק (פעימות בדקה)', 'Heart rate (beats per minute)'), activity: f('פעילות', 'Activity', { v: ACTIVITY }), source: f('המקור', 'Source', { v: PROVIDER }),
+    recordedAt: d('נמדד', 'Measured'), heartRate: f('דופק (פעימות בדקה)', 'Heart rate (beats per minute)'), activity: f('פעילות', 'Activity', { v: ACTIVITY }), source: f('מקור', 'Source', { v: PROVIDER }),
     tzOffsetMinutes: f('הפרש השעון מ-UTC בזמן המדידה (דקות)', 'Clock offset from UTC when it was measured (minutes)'),
   },
 };
 const SAMPLES: Collection = {
   name: 'healthsamples', title: ['קריאות מאפליקציית הבריאות', 'Readings from the health app'], source: 'row', table: true,
   fields: {
-    startAt: d('התחילה', 'Started'), endAt: d('הסתיימה', 'Ended'), metric: f('מה נמדד', 'What was measured', { v: METRIC }), value: f('הערך', 'Value'), unit: f('יחידה', 'Unit'), source: f('המקור', 'Source', { v: PROVIDER }),
+    startAt: d('התחילה', 'Started'), endAt: d('הסתיימה', 'Ended'), metric: f('מה נמדד', 'What was measured', { v: METRIC }), value: f('הערך', 'Value'), unit: f('יחידה', 'Unit'), source: f('מקור', 'Source', { v: PROVIDER }),
     method: f('שיטת חישוב ה-HRV', 'How HRV was worked out', { v: HRV_METHOD }), tzOffsetMinutes: f('הפרש השעון מ-UTC (דקות)', 'Clock offset from UTC (minutes)'),
     state: f('הקריאה', 'The reading', { v: { active: ['קיימת', 'Kept'], deleted: ['נמחקה במקור', 'Deleted at the source'] } }), projectionState: f('שימוש בחישובים', 'Use in calculations', { v: { pending: ['ממתין', 'Waiting'], applied: ['נעשה', 'Done'] } }),
     ingestState: f('שמירה אצלנו', 'Saving with us', { v: { staged: ['בתהליך', 'In progress'], committed: ['הושלמה', 'Done'] } }), connectionVersion: f('מספר החיבור למקור', 'Number of the connection to the source'),
@@ -280,7 +280,7 @@ const SAMPLES: Collection = {
 const VITALS: Collection = {
   name: 'vitalsamples', title: ['מדדי גוף נוספים', 'Other body measures'], source: 'row', table: true,
   fields: {
-    recordedAt: d('נמדד', 'Measured'), metric: f('מה נמדד', 'What was measured', { v: METRIC }), value: f('הערך', 'Value'), source: f('המקור', 'Source', { v: PROVIDER }),
+    recordedAt: d('נמדד', 'Measured'), metric: f('מה נמדד', 'What was measured', { v: METRIC }), value: f('הערך', 'Value'), source: f('מקור', 'Source', { v: PROVIDER }),
     hrvMethod: f('שיטת חישוב ה-HRV', 'How HRV was worked out', { v: HRV_METHOD }), tzOffsetMinutes: f('הפרש השעון מ-UTC (דקות)', 'Clock offset from UTC (minutes)'),
   },
 };
@@ -322,7 +322,7 @@ const DEVICES: Collection = {
   fields: {
     model: f('דגם', 'Model'), installationId: f('מספר ההתקנה', 'Number of the installation'), publicKey: f('המפתח הציבורי של ההתקנה, לאימות הטלפון', 'The installation\'s public key, to check the phone'),
     firstSeenAt: d('כניסה ראשונה', 'First sign-in', { s: 'kokonada' }), activeSince: d('הטלפון הפעיל מאז', 'The active phone since', { s: 'kokonada' }), knownAt: d('נחשב מוכר מאז', 'Counts as known since', { s: 'kokonada' }), revokedAt: d('יצא מהחשבון', 'Signed out', { s: 'kokonada' }),
-    revokedWhy: f('למה יצא', 'Why it was signed out', { s: 'kokonada', v: { signed_out: ['הייתה יציאה ממנו', 'It was signed out'], replaced: ['הייתה כניסה מטלפון אחר', 'Another phone signed in'] } }), purgeAt: d('הרשומה תימחק בתאריך', 'The record is deleted on', { s: 'kokonada' }),
+    revokedWhy: f('למה יצא', 'Why it was signed out', { s: 'kokonada', v: { signed_out: ['הייתה יציאה ממנו', 'It was signed out'], replaced: ['הייתה כניסה מטלפון אחר', 'Another phone signed in'] } }), signedOutAt: d('יציאה מהחשבון בטלפון הזה', 'Signed out on this phone', { s: 'kokonada' }), purgeAt: d('הרשומה תימחק בתאריך', 'The record is deleted on', { s: 'kokonada' }),
   },
 };
 const TOKENS: Collection = {

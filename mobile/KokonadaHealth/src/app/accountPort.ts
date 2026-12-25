@@ -19,12 +19,13 @@ import { apiClient } from '../net/apiClient';
 import { currentUserStore } from '../auth/currentUser';
 import { exchangeGoogle, googleConfirm, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
 import { accountApi } from '../auth/accountApi';
-import { installationProof } from '../auth/installationProof';
-import * as Installation from '../native/installation';
+import { googleAccount, installationProof } from '../auth/installationProof';
 import { createAccountCalls } from './accountCalls';
 import { exportKeeper } from './exportFiles';
 import { newId } from './ids';
+import { thisPhone } from './thisPhone';
 import type { Lang } from '../i18n/v3/t';
+import { previousPhoneOf } from '../state/v3/previousPhone';
 import type { AccountPort, AccountSession, GoogleFailKind, GoogleOutcome, PortFail } from '../state/v3/accountPort';
 
 const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
@@ -45,7 +46,10 @@ const LOGOUT_WAIT_MS = 3_000;
 /** The name the server holds, or null when it holds none. */
 export const nameOf = (u: { displayName?: unknown }): string | null => (typeof u.displayName === 'string' && u.displayName.trim() ? u.displayName.trim() : null);
 
-const sessionOf = (u: KokonadaUser, at: number): AccountSession => ({ id: u.id, kind: 'google', email: u.email, newPhoneUntil: newPhoneUntilOf(at), name: nameOf(u) });
+const sessionOf = (u: KokonadaUser, at: number): AccountSession => {
+  const previousPhone = previousPhoneOf(u);
+  return { id: u.id, kind: 'google', email: u.email, newPhoneUntil: newPhoneUntilOf(at), name: nameOf(u), ...(previousPhone ? { previousPhone } : {}) };
+};
 
 /**
  * `known`: the account the app already holds a session for (signed in before this store, through the v2 flow or a
@@ -60,7 +64,7 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
   return {
     session,
     ...createAccountCalls({
-      api: accountApi, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, ...exportKeeper(lang),
+      api: accountApi, phone: thisPhone, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, ...exportKeeper(lang),
       async email() {
         const held = session()?.email;
         if (held) return held;
@@ -74,7 +78,8 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
       const step = await googleStep();
       if (step.type === 'cancelled' || step.type === 'inProgress') return { type: 'cancelled' };
       if (step.type === 'failed') return { type: 'failed', kind: asKind(step.kind) };
-      const proof = await installationProof({ supported: Installation.isSupported, nonce: accountApi.nonce, sign: Installation.sign });
+      const account = googleAccount(step.idToken);
+      const proof = account ? await installationProof(thisPhone, { purpose: 'sign_in', account }) : null;
       const out = await exchangeGoogle(step.idToken, proof ? { installation: proof } : {});
       if (out.type === 'failed') return { type: 'failed', kind: asKind(out.kind) };
       const at = Date.now();

@@ -12,7 +12,7 @@ import type { VersionPort } from '../state/v3/updateSlice';
 import { createVersionGate, type Health, type VersionGate } from './versionGate';
 
 /** The app's id on Google Play (android/app/build.gradle applicationId). */
-export const PLAY_APP_ID = 'com.kokonada.health';
+export const PLAY_APP_ID = 'com.kokonadahealth';
 /** The Play app first; where it is missing, the same page on the web. */
 export const PLAY_MARKET_URL = `market://details?id=${PLAY_APP_ID}`;
 export const PLAY_WEB_URL = `https://play.google.com/store/apps/details?id=${PLAY_APP_ID}`;

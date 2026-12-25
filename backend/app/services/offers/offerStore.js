@@ -187,6 +187,14 @@ function createMemoryStore({ now = Date.now } = {}) {
       }
       return touched;
     },
+    /** RA-308: every playing set state here with the seconds it still has (index.js carries them to Redis). */
+    playing() {
+      return [...data.keys()].filter((k) => k.startsWith('offer:set:')).flatMap((k) => {
+        const st = read(k);
+        if (!st || st.status !== 'playing') return [];
+        return [{ st, ttlSec: Math.max(1, Math.ceil((data.get(k).exp - now()) / 1000)) }];
+      });
+    },
     /** Test seam: the names of every live key (never a value). */
     keys() { return [...data.keys()].filter((k) => read(k) !== null); },
   };

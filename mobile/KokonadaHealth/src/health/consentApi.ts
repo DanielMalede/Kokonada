@@ -44,6 +44,8 @@ export interface ConsentStatus {
   granted: boolean;
   currentVersion: number;
   staleVersion: boolean;
+  /** H-24: the current grant's id, or null. */
+  grantId?: string | null;
 }
 
 // resilience-audit finding: apiClient's `res.json() as T` cast has no runtime shape check. A

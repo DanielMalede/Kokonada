@@ -35,7 +35,10 @@ it('the ready file survives a restart within 24 hours, without a second toast, a
   expect(next.s().exportView).toEqual({ phase: 'ready', handle: 'export-1', sizeLabel: '48 KB' });
   await next.s().boot(); await tick();
   expect(next.s().toast).toBeNull();
+  // SP-10: the proof of the run that made the file is gone with it, so the phone asks again.
+  next.lock.can = 'ok';
   expect(await next.s().saveExport()).toBe('ok');
+  expect(next.lock.asked).toHaveLength(1);
   expect(next.phone.exportSaved).toEqual(['export-1']);
 });
 
@@ -83,6 +86,37 @@ it('the person who signs out while it is made leaves no file behind', async () =
   expect([h.phone.leftFile, h.s().exportView.phase, local.getItem(exportKey('u1')), h.s().sheet]).toEqual([false, 'idle', null, null]);
 });
 
+it('the same person signs out and back in while the first file is still made: that file is dropped, the second one stays (LOOK-3 10)', async () => {
+  const h = await accountHarness({ signedIn: true, local: new FakeLocal() });
+  h.lock.can = 'ok';
+  const held: Array<() => void> = [];
+  const real = h.account.exportData.bind(h.account);
+  let calls = 0;
+  h.account.exportData = async (proof) => {
+    calls += 1;
+    const r = await real(proof);
+    if (calls === 1) await new Promise<void>((ok) => { held.push(ok); });
+    return r;
+  };
+  const going = h.s().exportAll(); await tick();
+  await h.s().signOut();
+  h.signIn({ id: 'u1', kind: 'google', email: 'g@example.com', newPhoneUntil: null });
+  h.s().openSheet({ kind: 'exp' });
+  expect(await h.s().exportAll()).toBe('ready'); // the reopened sheet's own export
+  expect(h.s().exportView).toEqual({ phase: 'ready', handle: 'export-2', sizeLabel: '48 KB' });
+  held[0]();
+  expect(await going).toBe('failed'); await tick();
+  expect(h.s().exportView).toEqual({ phase: 'ready', handle: 'export-2', sizeLabel: '48 KB' }); // the late first answer sets nothing
+});
+
+it('a request that throws leaves the view failed, never busy for good (review D-5)', async () => {
+  const h = await accountHarness({ signedIn: true, local: new FakeLocal() });
+  h.lock.can = 'ok';
+  h.account.exportData = async () => { throw new Error('net'); };
+  expect(await h.s().exportAll()).toBe('failed');
+  expect(h.s().exportView.phase).toBe('failed');
+});
+
 it('a copy the phone removed goes back to the start; a write that failed keeps it for another try', async () => {
   const h = await made();
   h.phone.exportAnswer = 'failed';
@@ -104,12 +138,20 @@ it('the dialog that took the password was closed while the file was made: the to
   const h = await accountHarness({ emailAccounts: true, signedIn: true, local: new FakeLocal() });
   h.signIn({ id: 'u1', kind: 'email', email: 'me@example.com', newPhoneUntil: null });
   h.lock.can = 'none_enrolled';
+  // The file is held: without it the export was over before the dialog closed, and closing it was all this test saw.
+  const real = h.account.exportData.bind(h.account);
+  let made!: () => void;
+  const gate = new Promise<void>((ok) => { made = ok; });
+  h.account.exportData = async (proof) => { const r = await real(proof); await gate; return r; };
   h.s().openSheet({ kind: 'expauth', then: 'export' });
   const going = h.s().exportAll({ password: h.account.password });
-  await tick(1);
+  await tick();
+  expect(h.s().exportView.phase).toBe('busy');
   h.s().closeSheet();
-  await going;
+  made();
+  expect(await going).toBe('ready');
   expect(h.s().sheet).toBeNull();
+  expect(h.s().toast?.key).toBe('exp.readyLater');
 });
 
 // The waiting copy is encrypted and its key lives in the handle alone: the handle stays in the encrypted store, under this

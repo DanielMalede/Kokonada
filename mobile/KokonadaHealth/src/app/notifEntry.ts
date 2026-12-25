@@ -22,7 +22,7 @@ export function channelNames(lang: Lang): Record<ChannelKey, string> {
   };
 }
 
-const isLocked = (s: StoreState): boolean => s.screen === 'applock';
+const isLocked = (s: StoreState): boolean => s.locked || s.screen === 'applock';
 
 /**
  * Where a tap lands: the playing set when one plays, genesis for "הסט מוכן" while the set still waits there for its

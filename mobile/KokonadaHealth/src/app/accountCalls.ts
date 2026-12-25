@@ -3,6 +3,7 @@
 // receipt is handed back (the store asks for its state). The e-mail account's own routes are not here: they wait for
 // EMAIL_ACCOUNTS_ENABLED and for the installation key the server binds a phone with.
 import type { AccountApi } from '../auth/accountApi';
+import { installationProof, type InstallationProofDeps } from '../auth/installationProof';
 import type { ApiResult } from '../net/apiClient';
 import type { AccountPort, AccountSession, PortFail, PortResult, Proof } from '../state/v3/accountPort';
 
@@ -10,6 +11,8 @@ export type GoogleConfirm = { type: 'ok'; email: string | null } | { type: 'canc
 
 export type AccountCallsDeps = {
   api: Pick<AccountApi, 'stepUpCode' | 'stepUpVerify' | 'deleteAccount' | 'deletionStatus' | 'revokeOthers' | 'exportAccount'>;
+  /** This phone's key and the server's nonce for it: "sign out the others" is signed (H-42). */
+  phone: InstallationProofDeps;
   /** Google's own window, always shown; the address of the account that was picked there. */
   confirmGoogle(): Promise<GoogleConfirm>;
   /** The signed-in account's address, asked from the server when the phone does not hold it yet. */
@@ -21,7 +24,7 @@ export type AccountCallsDeps = {
   keepExport?(data: unknown): Promise<{ handle: string; sizeLabel: string }>;
 };
 
-type Calls = Pick<AccountPort, 'stepUpCode' | 'stepUpVerify' | 'deleteAccount' | 'deletionStatus' | 'revokeOthers' | 'exportData'>;
+type Calls = Pick<AccountPort, 'stepUpCode' | 'stepUpVerify' | 'deleteAccount' | 'deletionStatus' | 'revokeOthers' | 'confirmIdentity' | 'exportData'>;
 
 const fail = (code: string): PortFail => ({ ok: false, code });
 
@@ -80,10 +83,20 @@ export function createAccountCalls(d: AccountCallsDeps): Calls {
       return state === 'done' || state === 'pending' ? { ok: true, data: { state } } : fail('SERVER');
     },
     async revokeOthers(reason) {
-      const r = await d.api.revokeOthers({ reason });
+      const id = d.session()?.id;
+      if (!id) return fail('UNAUTHENTICATED');
+      let asked: Awaited<ReturnType<InstallationProofDeps['nonce']>> | undefined;
+      const phone = { ...d.phone, nonce: async () => { asked = await d.phone.nonce(); return asked; } };
+      const installation = await installationProof(phone, { purpose: 'sign_out_others', account: `user:${id}` });
+      if (!installation) return asked && !asked.ok ? portFail(asked) : fail('CANNOT_SIGN');
+      const r = await d.api.revokeOthers({ reason, installation });
       if (!r.ok) return portFail(r);
       const now = d.session();
       return now ? { ok: true, data: now } : fail('UNAUTHENTICATED');
+    },
+    async confirmIdentity(proof) {
+      if (!proof.google) return fail('NOT_BUILT'); // the server has no password check on its own, and no proof is no proof
+      return (await confirmed({ google: true })) ?? { ok: true, data: {} };
     },
     async exportData(proof) {
       if (!d.keepExport) return fail('NOT_BUILT');

@@ -1,5 +1,7 @@
 const crypto = require('crypto');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
+const { verifyTyped } = require('../services/auth/typedTokens');
+const { takeBatch } = require('../services/wearable/healthBatchBudget');
 
 const WATCH_INGEST_PATH = '/api/integrations/watch/hr';
 
@@ -10,7 +12,22 @@ function isWatchIngest(req) {
   return url.split('?')[0] === WATCH_INGEST_PATH;
 }
 
-exports.apiLimiter = rateLimit({
+const HEALTH_BATCH_PATH = '/api/integrations/health/batch';
+
+// BE-857 (W-4): the account that uploads health samples, or null. Only a POST on the exact path with an access token this
+// server signed and that has not ended has an account; anything else (no token, a forged, ended or other token) is the
+// general limit's. This names a budget and nothing more: the route's own sign-in and consent gate decide, as before.
+function healthBatchAccount(req) {
+  if (req.method !== 'POST' || (req.originalUrl || '').split('?')[0] !== HEALTH_BATCH_PATH) return null;
+  const header = req.headers?.authorization;
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
+  try {
+    const { userId } = verifyTyped(header.slice(7), ['access']).claims;
+    return typeof userId === 'string' && userId ? userId : null;
+  } catch { return null; }
+}
+
+const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 min
   max: 100,
   standardHeaders: true,
@@ -18,6 +35,18 @@ exports.apiLimiter = rateLimit({
   skip: isWatchIngest, // watch streaming is governed by watchLimiter instead
   message: { error: 'Too many requests — please try again later' },
 });
+
+// The limit over all of /api/. The health upload meets its account's own budget here, before the sign-in reads the
+// database, so a session that was revoked is counted as well.
+exports.apiLimiter = async (req, res, next) => {
+  const account = healthBatchAccount(req);
+  if (account === null) return generalLimiter(req, res, next);
+  let taken;
+  try { taken = await takeBatch(account); } catch (err) { return next(err); }
+  if (taken.ok) return next();
+  res.set('Retry-After', String(taken.retryAfterSec));
+  return res.status(429).json({ error: 'Too many health uploads — please try again later', code: 'RATE_LIMITED', retryAfterSec: taken.retryAfterSec });
+};
 
 // Strict limit on auth endpoints to prevent credential stuffing
 exports.authLimiter = rateLimit({

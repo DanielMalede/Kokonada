@@ -74,7 +74,7 @@ function requireToken(...typs) {
 }
 
 // OPEN-06: after requireToken(..., 'erase'), an erase token may delete (a moment, H-08; the account, H-47) only
-// from the account's active device, and for the account only once that device is known (24 h, P-27). A withdrawal
+// from the account's active device while it is signed in (a plain sign-out, H-53, ends that: BE-824), and for the account only once that device is known (24 h, P-27). A withdrawal
 // (H-25) needs neither: it uses requireToken alone. Any other token type passes through untouched.
 function eraseDeviceGate({ known = false } = {}) {
   return async function eraseDeviceGateMiddleware(req, res, next) {

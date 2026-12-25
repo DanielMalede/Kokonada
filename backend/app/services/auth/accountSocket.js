@@ -39,7 +39,9 @@ async function sweepOnce(socket, { graceMs = SWEEP_GRACE_MS } = {}) {
   if (userEpoch(u) === sockEp) return;
   await wait(graceMs);
   if (!socket.connected) return; // the channel got there first
-  authChannel.revokeSocket(socket, sweepReason(socket, u));
+  // Read again: a phone switch writes the new active phone after it moves the epoch (devices.js activate).
+  const late = await User.findById(userId).select('activeDeviceId').lean().catch(() => null);
+  authChannel.revokeSocket(socket, sweepReason(socket, late ?? u));
 }
 
 function createAccountHandlers({ sweepMs = EPOCH_SWEEP_S * 1000 } = {}) {

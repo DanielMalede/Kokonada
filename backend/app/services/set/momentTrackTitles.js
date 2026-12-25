@@ -6,7 +6,8 @@
 // shared 429 pause, its 24 h clamp, its once-per-status rejection log). One GET /tracks/{id} per distinct track (the
 // batch GET /tracks is gone since February 2026), at most CONCURRENCY at a time, at most PAGE_MAX tracks a call.
 //
-// NOTHING is stored: no Mongo write, no Redis key, no cache of any kind. The answer is built for this response and
+// NOTHING of the answer is stored: no Mongo write, no cache of any kind, no Redis key that holds a track, a title or a cover
+// (BE-783: the two limits are Redis counters of tracks and a pause, under a keyed pseudonym, living at most a minute). The answer is built for this response and
 // is gone with it (the app holds it in memory while the sheet is open). A cache would add a second place that holds
 // Spotify Content, which the disconnect, withdrawal and deletion erasures would have to reach; the cost of going
 // without is at most PAGE_MAX requests per look at one moment. NOTHING of the answer is logged: no title, artist,
@@ -23,24 +24,20 @@ const CONCURRENCY = 4;
 // requests still open are cancelled and what was answered is returned (complete: false); with nothing answered it is
 // SPOTIFY_UNAVAILABLE.
 const DEADLINE_MS = 12_000;
+// RA-312: the token refresh (and a second one after a 401) is not a request of runAll, so its wait is not under runAll's
+// deadline: a token endpoint that never answers would cost its own timeout twice before any request. The whole lookup is
+// raced against one timer that ends it a moment after the deadline (runAll itself ends at the deadline, so a partial answer
+// is never cut short by this one).
+const DEADLINE_GRACE_MS = 500;
+const limits = require('./titlesLimits');
 const ID_RE = /^[A-Za-z0-9]{22}$/;
 
 // BE-747 (RA-210): a user's looks are budgeted in TRACKS, not in looks: 20 looks of 50 would be 1000 requests on the
-// app's shared Development Mode budget. A fixed minute per user, in this process (the route's own per-user limiter
-// bounds looks). Only the tracks that would be asked count: a repeated id and a bad id cost nothing, and a refused look
-// consumes nothing.
-const BUDGET_TRACKS = 120;
-const BUDGET_WINDOW_MS = 60_000;
-const _budget = new Map(); // userId -> { start, used }
-function _resetBudget() { _budget.clear(); }
-function takeBudget(userId, n) {
-  const now = Date.now();
-  if (_budget.size > 5000) for (const [k, v] of _budget) if (now - v.start >= BUDGET_WINDOW_MS) _budget.delete(k);
-  let b = _budget.get(userId);
-  if (!b || now - b.start >= BUDGET_WINDOW_MS) { b = { start: now, used: 0 }; _budget.set(userId, b); }
-  if (b.used + n > BUDGET_TRACKS) throw closedError('RATE_LIMITED', Math.max(1, Math.ceil((b.start + BUDGET_WINDOW_MS - now) / 1000)));
-  b.used += n;
-}
+// app's shared Development Mode budget. Only the tracks that would be asked count: a repeated id and a bad id cost nothing, and a
+// refused look consumes nothing. BE-783: the count and the Spotify pause are shared by every server (services/set/titlesLimits.js,
+// which also says which way each fails when Redis is away); the route's own per-user limiter bounds looks.
+const BUDGET_TRACKS = limits.BUDGET_TRACKS;
+const _resetBudget = limits._reset;
 
 /** A closed failure: `closed` is the code on the wire; `retryAfterSec` only for SPOTIFY_BUSY. */
 const closedError = (closed, retryAfterSec = null) => Object.assign(new Error(closed), { closed, retryAfterSec });
@@ -57,18 +54,26 @@ async function fetchTitles(user, ids) {
   const list = Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : [];
   const wanted = [...new Set(list.filter((id) => ID_RE.test(id)))];
   if (wanted.length === 0) return { tracks: list.map(emptyEntry), complete: true, retryAfterSec: null };
-  const paused = spotify.titlesPauseRemainingMs();
+  const paused = Math.max(spotify.titlesPauseRemainingMs(), await limits.sharedPauseRemainingMs());
   if (paused > 0) throw closedError('SPOTIFY_BUSY', Math.max(1, Math.ceil(paused / 1000)));
-  takeBudget(String(user?._id ?? ''), wanted.length);
+  const taken = await limits.takeBudget(String(user?._id ?? ''), wanted.length);
+  if (!taken.ok) throw closedError('RATE_LIMITED', taken.retryAfterSec);
 
   const startedAt = Date.now();
   let run;
+  let overall;
   try {
-    run = await spotify.withFreshToken(user, (token) => runAll(token, wanted, DEADLINE_MS));
+    const work = spotify.withFreshToken(user, (token) => runAll(token, wanted, Math.max(1, DEADLINE_MS - (Date.now() - startedAt))));
+    work.catch(() => {}); // when the timer wins, a late failure of the abandoned work is not an unhandled rejection
+    const cutOff = new Promise((_resolve, reject) => { overall = setTimeout(() => reject(closedError('SPOTIFY_UNAVAILABLE')), DEADLINE_MS + DEADLINE_GRACE_MS); });
+    run = await Promise.race([work, cutOff]);
   } catch (err) {
     throw classify(err);
+  } finally {
+    clearTimeout(overall);
   }
   const { answers, failed, rateLimited, refused, timedOut } = run;
+  if (rateLimited) await limits.sharePause(rateLimited.sec * 1000); // every server holds the title lookup for the Retry-After
   const answered = [...answers.values()].some((a) => a.title !== null);
   if (!answered && refused) throw closedError('SPOTIFY_REFUSED');
   if (!answered && rateLimited) throw closedError('SPOTIFY_BUSY', rateLimited.sec);
@@ -124,4 +129,4 @@ function classify(err) {
   return closedError('SPOTIFY_UNAVAILABLE');
 }
 
-module.exports = { fetchTitles, PAGE_DEFAULT, PAGE_MAX, CONCURRENCY, DEADLINE_MS, BUDGET_TRACKS, _resetBudget };
+module.exports = { fetchTitles, PAGE_DEFAULT, PAGE_MAX, CONCURRENCY, DEADLINE_MS, DEADLINE_GRACE_MS, BUDGET_TRACKS, _resetBudget };

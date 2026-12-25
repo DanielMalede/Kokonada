@@ -35,6 +35,7 @@ const mail = require('../app/services/mail');
 const tokenService = require('../app/services/auth/tokenService');
 const P = require('../app/services/auth/params');
 const devices = require('../app/services/auth/devices');
+const { signedInstallation } = require('./helpers/installationProof');
 const { createAuthRouter } = require('../app/routes/auth');
 
 jest.setTimeout(180000);
@@ -74,18 +75,20 @@ const lastCode = (purpose, to) => box.sent.filter((m) => m.kind === 'code' && m.
 
 // The account's first phone, signed up with its installation: known at once (D-11), so these flows need no step-up
 // (SEC-382-4 makes a session with no phone step up while mail is deliverable; auth.sensitiveRoutes covers that).
-async function installation() {
+let lastPhone = null;
+async function installation(email) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const { nonce } = await devices.issueNonce();
+  lastPhone = { installationId: crypto.randomUUID(), privateKey };
   return {
-    installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
-    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(nonce), privateKey).toString('base64'),
+    installationId: lastPhone.installationId, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(`kokonada:installation:v2\nsign_in\npassword:${email}\n${nonce}`), privateKey).toString('base64'),
   };
 }
 
 async function account(email = OLD) {
   await request(app).post('/api/auth/signup').send({ email, password: PW, lang: 'he' });
-  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), password: PW, purpose: 'signup', installation: await installation() });
+  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), password: PW, purpose: 'signup', installation: await installation(email) });
   expect(res.status).toBe(200);
   return res.body;
 }
@@ -123,6 +126,47 @@ describe('H-38 · change password', () => {
     const res = await request(app).post('/api/auth/password/change').set(bearer(s.token)).send({ currentPassword: PW, newPassword: 'quiet-meadow-lanterns' });
     expect(res.status).toBe(409);
     expect(res.body).toEqual({ code: 'GOOGLE_ACCOUNT' });
+  });
+});
+
+// BE-856 (W-3): the same order as H-42 (auth.revokeOthers.test.js has it with real sockets).
+describe('H-38 and H-40 answer the phone that asked before any socket is told', () => {
+  const channel = require('../app/services/auth/authChannel');
+  const sessions = require('../app/services/auth/sessions');
+  const epochs = require('../app/services/auth/epoch');
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['H-38', 'password_reset', async (here) => ['/api/auth/password/change', { currentPassword: PW, newPassword: 'quiet-meadow-lanterns' }, here]],
+    ['H-40', 'email_changed', async (here) => {
+      await request(app).post('/api/auth/email/change/request').set(bearer(here.token)).send({ currentPassword: PW, newEmail: NEW });
+      return ['/api/auth/email/change/confirm', { code: lastCode('email_change', NEW) }, here];
+    }],
+  ])('%s', async (_name, reason, ask) => {
+    const [path, body, here] = await ask(await account());
+    const user = await User.findOne({});
+    const other = await tokenService.issueSession(user._id, { ep: user.authEpoch, did: null });
+    const did = lastPhone.installationId;
+    const order = [];
+    const real = sessions.issueFor;
+    jest.spyOn(channel, 'publish').mockImplementation(async (m) => { order.push(['told', m]); });
+    jest.spyOn(sessions, 'issueFor').mockImplementation(async (...args) => {
+      // A refresh with the old pair, between the revoke and the answer.
+      order.push(['refresh', (await request(app).post('/api/auth/refresh').send({ refreshToken: here.refreshToken })).body.code]);
+      const s = await real(...args);
+      order.push(['session']);
+      return s;
+    });
+    const res = await request(app).post(path).set(bearer(here.token)).send(body);
+    expect(res.status).toBe(200);
+    for (let i = 0; i < 100 && order.length < 3; i += 1) await new Promise((r) => setTimeout(r, 10));
+    const ep = epochs.userEpoch(await User.findOne({}));
+    expect(order).toEqual([
+      ['refresh', 'SESSION_REVOKED'], ['session'],
+      ['told', { userId: user._id, ep, reason, keepDid: did, keepJti: expect.any(String) }],
+    ]);
+    expect((await request(app).post('/api/auth/refresh').send({ refreshToken: other.refreshToken })).body.code).toBe('SESSION_REVOKED');
+    expect((await request(app).post('/api/auth/refresh').send({ refreshToken: res.body.refreshToken })).status).toBe(200);
   });
 });
 
@@ -236,7 +280,10 @@ describe('H-42 · not me, on an email account', () => {
   it('also starts a reset: a reset code to the account email', async () => {
     const here = await account();
     box.sent.length = 0;
-    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'not_me' });
+    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({
+      reason: 'not_me',
+      installation: signedInstallation(lastPhone, { nonce: (await devices.issueNonce()).nonce, purpose: 'sign_out_others', account: `user:${here.user.id}`, withKey: false }),
+    });
     expect(res.status).toBe(200);
     expect(box.sent).toEqual([expect.objectContaining({ kind: 'code', to: OLD, vars: expect.objectContaining({ purpose: 'reset' }) })]);
   });

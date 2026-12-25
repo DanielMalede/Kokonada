@@ -20,7 +20,9 @@ import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { WidePill } from '../../../design/pg/components/Buttons';
-import { LARGE_TEXT } from '../../../design/pg/components/metrics';
+import { LARGE_TEXT, navLift } from '../../../design/pg/components/metrics';
+import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
+import { useKeyboardLift } from '../../../design/pg/components/keyboard';
 
 /** The prototype's frame (390 by 844) and its screen padding (.scr: 58px 22px 0). */
 export const PROTO = { width: PEBBLE.layout.baseScreen.widthDp, height: PEBBLE.layout.baseScreen.heightDp, padX: PEBBLE.layout.screenPadding.x } as const;
@@ -81,27 +83,34 @@ export function HalfTurn({ open, children, testID, durationMs = 300 }: { open: b
  * screen's actions and sits `footerBottom` dp above the window's bottom edge (the prototype's `bottom:` values), so it is
  * on screen the moment the screen is, at any text size; the rest scrolls. No tab bar here, so no tab clearance.
  */
-export function EntryFrame({ testID, covered = false, footer, footerBottom = 34, footerInset = PROTO.padX, padX = PROTO.padX, overlay, children }: {
+export function EntryFrame({ testID, covered = false, footer, footerBottom = 34, footerInset = PROTO.padX, padX = PROTO.padX, overlay, overlayFirst = false, children }: {
   testID: string; covered?: boolean; footer?: React.ReactNode; footerBottom?: number; footerInset?: number; padX?: number;
   /** Drawn over the scroll at its own place (an absolutely placed control: the skip). */
-  overlay?: React.ReactNode; children: React.ReactNode;
+  overlay?: React.ReactNode; /** Read first by TalkBack (the skip): drawn before the scroll, so its own `zIndex` keeps it on top. */ overlayFirst?: boolean; children: React.ReactNode;
 }) {
   const glassScroll = useGlassScroll();
   const { height } = useWindowDimensions();
+  // Three navigation buttons: what is pinned to the bottom rises by the bar (:192 body.nav3). With the keyboard up the frame ends
+  // above it (:196 body.kbd .scr bottom) and the bar is under the keyboard.
+  const insets = useContext(SystemInsetsContext);
+  const keyboard = useKeyboardLift();
+  const lift = keyboard > 0 ? 0 : navLift(insets?.bottom ?? 0);
+  const scrollBottom = footer ? space.s24 : space.s24 + lift;
   return (
-      <View testID={testID} style={{ flex: 1 }} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
+      <View testID={testID} style={{ flex: 1, paddingBottom: keyboard }} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
         <EnterView testID="enter">
-          <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padX, paddingBottom: space.s24 }}>
+          {overlayFirst ? overlay : null}
+          <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padX, paddingBottom: scrollBottom }}>
             {children}
           </ScrollView>
           {footer ? (
             // Pinned, but never taller than 60% of the window: past that (200% text) the footer itself scrolls, so a notice is never cut off.
             <ScrollView testID="screen-footer" {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, maxHeight: Math.round(height * FOOTER_MAX) }}
-              contentContainerStyle={{ paddingHorizontal: footerInset, paddingBottom: footerBottom }}>
+              contentContainerStyle={{ paddingHorizontal: footerInset, paddingBottom: footerBottom + lift }}>
               {footer}
             </ScrollView>
           ) : null}
-          {overlay}
+          {overlayFirst ? null : overlay}
         </EnterView>
       </View>
   );
@@ -114,7 +123,7 @@ export function GlassNote({ text, testID, role = 'status', children }: { text: s
   return (
     <EnterBlock joins>
       <GlassPanel usage="tiles" radius={radius.note} testID={testID} style={{ minHeight: 48, paddingVertical: space.s8, paddingHorizontal: M.fieldPadX, flexDirection: 'row', alignItems: 'center', gap: M.pair }}>
-        <Txt v="label" live={role === 'status'} style={{ flex: 1 }}>{text}</Txt>
+        <Txt v="label" live={role === 'alert' ? 'assertive' : true} alert={role === 'alert'} style={{ flex: 1 }}>{text}</Txt>
         {children}
       </GlassPanel>
     </EnterBlock>
@@ -147,12 +156,12 @@ export function CheckBox({ checked, color }: { checked: boolean; color: string }
 }
 
 /** A checkbox line: the box and its words, the whole line a 48 dp checkbox (role, state). */
-export function CheckLine({ checked, onChange, disabled, testID, label, children, boxFirstEdge = 0 }: {
-  checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; testID?: string; label: string; children?: React.ReactNode; boxFirstEdge?: number;
+export function CheckLine({ checked, onChange, disabled, testID, label, hint, children, boxFirstEdge = 0 }: {
+  checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; /** Why it is off, read while it is. */ hint?: string; testID?: string; label: string; children?: React.ReactNode; boxFirstEdge?: number;
 }) {
   const { c } = useUi();
   return (
-    <Pressable48 testID={testID ?? 'check'} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked, disabled: !!disabled }} disabled={disabled}
+    <Pressable48 testID={testID ?? 'check'} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked, disabled: !!disabled }} accessibilityHint={disabled ? hint : undefined} disabled={disabled}
       onPress={() => onChange(!checked)} scaleOnPress={false} style={{ alignSelf: 'stretch' }} visualStyle={{ flexDirection: 'row', alignItems: 'center', gap: space.s12, minHeight: 48, marginStart: boxFirstEdge }}>
       <CheckBox checked={checked} color={rgba(c.text2)} />
       <View style={{ flex: 1 }}>{children ?? <Txt v="label">{label}</Txt>}</View>
@@ -165,7 +174,7 @@ export function GlassSelect({ label, value, onPress, testID, accessibilityLabel,
   label: string; value: string; onPress: () => void; testID?: string; accessibilityLabel: string; style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <Pressable48 testID={testID ?? 'select'} onPress={onPress} accessibilityLabel={accessibilityLabel} style={[{ flex: 1 }, style]} visualStyle={{ alignSelf: 'stretch' }}>
+    <Pressable48 testID={testID ?? 'select'} onPress={onPress} accessibilityLabel={`${accessibilityLabel}, ${value}`} style={[{ flex: 1 }, style]} visualStyle={{ alignSelf: 'stretch' }}>
       <GlassPanel usage="tiles" radius={radius.note} style={{ minHeight: M.fieldMin, paddingVertical: space.s8, paddingHorizontal: M.fieldPadX, justifyContent: 'center' }}>
         <Txt v="caption" tone={2}>{label}</Txt>
         <Txt v="caption" testID="select-value" style={{ fontWeight: '500' as TextStyle['fontWeight'] }}>{value}</Txt>
@@ -216,21 +225,20 @@ export function EntryField({ label, value, onChangeText, secure, error, hint, te
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   useEffect(() => { if (focusFor) input.current?.focus(); }, [focusFor]);
   const { c } = useUi();
-  const { fontScale } = usePG();
   const field = (
     <TextInput ref={input} testID={testID ?? 'field'} accessibilityLabel={label} value={value} onChangeText={onChangeText} secureTextEntry={secure} editable={editable}
-        maxLength={maxLength} keyboardType={keyboard} autoCapitalize="none" autoCorrect={false} spellCheck={false}
+        maxLength={maxLength} maxFontSizeMultiplier={code ? M.codeScaleCap : undefined} keyboardType={keyboard} autoCapitalize="none" autoCorrect={false} spellCheck={false}
         textContentType={code ? 'oneTimeCode' : autofill ? AUTOFILL_TYPE[autofill] : undefined}
         autoComplete={code ? 'sms-otp' : autofill}
         importantForAutofill={autofill || code ? 'yes' : 'no'}
         placeholderTextColor={rgba(c.text3)}
-        style={{ flex: code ? undefined : 1, width: code ? '100%' : undefined, minHeight: 24, padding: M.none, color: rgba(c.text1), fontSize: code ? M.codeSize * Math.min(fontScale, M.codeScaleCap) : type.body, fontFamily: PEBBLE.typography.families.ui, textAlign: code ? 'center' : 'left', writingDirection: 'ltr', letterSpacing: code ? M.codeTracking : M.none, fontVariant: code ? ['tabular-nums'] : undefined }} />
+        style={{ flex: code ? undefined : 1, width: code ? '100%' : undefined, minHeight: 24, padding: M.none, color: rgba(c.text1), fontSize: code ? M.codeSize : type.body, fontFamily: PEBBLE.typography.families.ui, textAlign: code ? 'center' : 'left', writingDirection: 'ltr', letterSpacing: code ? M.codeTracking : M.none, fontVariant: code ? ['tabular-nums'] : undefined }} />
   );
   return (
     <View style={{ gap: M.labelGap }}>
       <GlassPanel usage="tiles" radius={radius.note} testID={`${testID ?? 'field'}-box`}
         style={[{ minHeight: M.fieldMin, paddingVertical: space.s8, paddingHorizontal: M.fieldPadX, justifyContent: 'center', opacity: editable ? 1 : 0.45 }, error ? { borderWidth: M.errorEdge, borderColor: rgba(c.text1) } : null]}>
-        <Txt v="caption" tone={2}>{labelOverride ?? label}</Txt>
+        <Txt v="caption" tone={2} silent>{labelOverride ?? label}</Txt>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s8, direction: 'ltr' }}>
           {code ? (
             <View style={{ width: M.dashStep * M.codeDashes, alignSelf: 'center', paddingBottom: M.codePadBottom }}>

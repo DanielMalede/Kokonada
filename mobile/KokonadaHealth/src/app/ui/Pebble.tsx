@@ -73,11 +73,13 @@ export const inPlate = (p: Tap): boolean => Math.hypot(p.x, p.y) <= 1;
 
 const NO_LINE = 0;
 /** `beads`: the ink's canvas draws the taps as glowing beads (useInkBeads), so the plate's own dots are there but not seen. */
-export function Plate({ taps, onTap, label, size = layout.plateMax, beads = false }: { taps: readonly Tap[]; onTap: (t: Tap) => void; label: string; size?: number; beads?: boolean }) {
+export function Plate({ taps, onTap, label, hint, size = layout.plateMax, beads = false }: { taps: readonly Tap[]; onTap: (t: Tap) => void; label: string; /** Where the way without touch is (A11Y-04). */ hint?: string; size?: number; beads?: boolean }) {
   const { c } = useUi();
   const r = size / 2;
   return (
-    <Pressable testID="plate" accessibilityRole="adjustable" accessibilityLabel={label}
+    // A button, not an adjustable (A11Y-04, UI-1121): TalkBack has no increment for it and a double tap has no point, so the hint
+    // names the list, the way that works without touch.
+    <Pressable testID="plate" accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
       onPress={(e: GestureResponderEvent) => { const p = pointOf(e.nativeEvent.locationX, e.nativeEvent.locationY, size); if (inPlate(p)) onTap(p); }}
       style={{ direction: 'ltr', width: size, height: size, minWidth: layout.touchTargetMin, minHeight: layout.touchTargetMin, borderRadius: r, borderWidth: beads ? NO_LINE : stroke.hairline, borderColor: rgba(c.hairline), alignSelf: 'center' }}>
       {taps.map((t, i) => (

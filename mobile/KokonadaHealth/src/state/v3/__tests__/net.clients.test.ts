@@ -40,7 +40,8 @@ describe('SetClient (S-01…S-08)', () => {
     });
     const { reqId, ack } = await c.start({ source: { kind: 'next' }, planVersion: 1, taps: [{ x: 0, y: 0 }], contextKey: null, lang: 'he' });
     await flush();
-    expect(seen).toEqual([`building:${reqId}:ASSEMBLING`, `ready:${reqId}:${(ack as any).setId}:40`]);
+    srv.push('playlist_building', { reqId, code: 'WARMING_UP' }); // the server says it only while a build is long
+    expect(seen).toEqual([`ready:${reqId}:${(ack as any).setId}:40`, `building:${reqId}:WARMING_UP`]);
     off();
     expect(['playlist_ready', 'playlist_building', 'playlist_error', 'offer_candidate', 'body_state'].map((e) => srv.listenerCount(e))).toEqual([0, 0, 0, 0, 0]);
   });

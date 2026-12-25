@@ -15,7 +15,7 @@ const LAMBDA_BY_STEP = Object.freeze({
   very_close: 0.95,
   close: 0.85,
   middle: DEFAULT_LAMBDA,
-  varied: 0.6,
+  varied: 0.5,
   very_varied: 0.3,
 });
 

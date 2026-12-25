@@ -3,19 +3,25 @@
 // from productionServices, which returns null until one exists; the mount site merges the two.
 // The facades are the src/native seams: until track 5 wires the native modules their isSupported() is false, the
 // app lock never unlocks by default and the outbox queues nothing (a deletion that needs it then says so).
-// The phone's side doors answer 'unsupported' where the build has no way (no clipboard library; the export without its
+// The phone's side doors answer 'unsupported' where the build has no way (the export without its
 // native module); the screens say so plainly.
 import { Linking, Platform } from 'react-native';
 import { AppLock, Outbox } from '../native';
+import * as Clipboard from '../native/clipboard';
 import * as Installation from '../native/installation';
 import * as Share from '../native/share';
 import { APP_VERSION } from '../appVersion';
 import { EMAIL_ACCOUNTS_ENABLED } from './flags';
 import { googleAccountPort } from './accountPort';
 import { exportDoors } from './exportFiles';
+import { keepEraseToken } from './eraseToken';
 import type { Lang } from '../i18n/v3/t';
 import type { AccountSession, DevicePort } from '../state/v3/accountPort';
 import type { AppServices } from '../state/v3/appStore';
+
+/** The details for support, as the sheet lists them (nomail.body): version, phone model, Android version. No id, no account, no health value. */
+export const supportLine = (version: string, phone: { Model?: string; Release?: string } | undefined): string =>
+  [`Kokonada ${version}`, phone?.Model, `Android ${phone?.Release ?? ''}`.trim()].filter(Boolean).join(' · ');
 
 export function phoneDevicePort(): DevicePort {
   return {
@@ -27,13 +33,15 @@ export function phoneDevicePort(): DevicePort {
         return true;
       } catch { return false; }
     },
-    // No clipboard library is installed (package.json), so nothing is copied and the screen offers the address to read.
-    async copy() { return false; },
+    async copy(text) {
+      const r = await Clipboard.copyText(text);
+      return r === 'copied' ? true : r === 'shown' ? 'shown' : false;
+    },
     async openSettings() { try { await Linking.openSettings(); } catch { /* the settings screen is the phone's own */ } },
     // Removes the shared picture, the waiting export and its shared files.
     clearShared: () => Share.clearShared(),
     ...exportDoors,
-    supportDetails: () => `Kokonada ${APP_VERSION} · Android ${String(Platform.Version)}`,
+    supportDetails: () => supportLine(APP_VERSION, Platform.constants as { Model?: string; Release?: string } | undefined),
   };
 }
 
@@ -54,7 +62,26 @@ export function accountServices(known?: () => AccountSession | null, beforeShown
     outbox: {
       // The outbox takes no item without the id of this phone, and the store has none to give (MB-413).
       enqueue: async (item) => Outbox.enqueue(item.deviceId ? item : { ...item, deviceId: (await Installation.installationId()) ?? '' }),
+      cancel: Outbox.cancel,
+      deletionConfirmed: Outbox.deletionConfirmed,
+      onDeletionSent: (cb) => {
+        const sub = Outbox.addListener('outboxSent', (e) => { if (e.kind === 'account_delete' && e.result === 'done') cb(); });
+        return () => sub.remove();
+      },
       forget: (accountId) => Outbox.forgetAccount(accountId),
+      renewToken: (accountId) => keepEraseToken(accountId),
+      // MB-428: the reports kept while nobody could hear them, then each one as it comes. The event's own id counts too:
+      // a phone that could not keep the report still tells it.
+      onUnreadable: (cb) => {
+        let on = true;
+        const read = async (told: string[]) => {
+          const ids = [...new Set([...told, ...(await Outbox.takeUnreadable())])];
+          if (on && ids.length) cb(ids);
+        };
+        const sub = Outbox.addListener('outboxUnreadable', (e) => { void read([e.accountId]); });
+        void read([]);
+        return () => { on = false; sub.remove(); };
+      },
     },
     emailAccounts: EMAIL_ACCOUNTS_ENABLED,
   };

@@ -24,6 +24,7 @@ import type { StrKey } from '../../../i18n/v3/t';
 import { GEN_DOT_GAP, GEN_READY_Y, GEN_SLOW_GAP } from './boardMetrics';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { genFailOf } from '../../../state/v3/genesis';
+import { useOnce } from '../../../app/ui/useOnce';
 
 function failureCopy(f: BuildFailure | null, hasLast: boolean): [StrKey, StrKey] {
   // prototype L979: the three reasons with their own words.
@@ -92,6 +93,9 @@ const styles = StyleSheet.create({
 export function GenesisScreen() {
   const tr = useT();
   const a = useActions();
+  // The ways out of a failure start one request at a time (UI-990): two taps on "try again" in one frame built two sets on
+  // the server (the first one's answer is thrown away), and "end the other" sent two ends.
+  const once = useOnce();
   const { phase, failure, buildCode, firstRun, lastSetMomentId, orphanSet, waking, slow, waits, why } = useApp(useShallow((s) => ({
     slow: s.genSlow, waits: s.genReady, why: genFailOf(s)?.why ?? null,
     phase: s.set.phase, failure: s.set.failure, buildCode: s.set.buildCode, firstRun: s.firstRun,
@@ -110,15 +114,15 @@ export function GenesisScreen() {
         <Txt v="voiceS" live style={styles.centre}>{tr(title)}</Txt>
         <Txt v="label" tone={2} style={styles.sub}>{tr(sub)}</Txt>
         {/* The line dropped (L980): no "try again"; the set is built when it is back, and waits. */}
-        {why === 'off' ? null : <PrimaryButton label={tr('common.tryAgain')} onPress={() => { void a.retryBuild(); }} />}
+        {why === 'off' ? null : <PrimaryButton label={tr('common.tryAgain')} onPress={() => { void once.run(() => a.retryBuild()); }} />}
         {/* A1: a live line while Spotify wakes (the store ignores a second press meanwhile); no spinner. */}
         {failure === 'no_provider' && waking ? <Txt v="label" tone={2} live style={styles.centre}>{tr('gen.wake.pending')}</Txt> : null}
         <Pairs>
-          {failure === 'already_playing' && orphanSet ? <GlassButton label={tr('play.endOther')} onPress={() => { void a.endOrphan(); }} /> : null}
-          {failure === 'no_provider' ? <GlassButton label={tr('play.openSpotify')} onPress={() => { void a.spotifyWake(); }} /> : null}
-          {lastSetMomentId && why === 'other' ? <GlassButton label={tr('gen.playLast')} onPress={() => { void a.playLastSet(); }} /> : null}
-          <GlassButton label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />
-          <GlassButton label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />
+          {failure === 'already_playing' && orphanSet ? <GlassButton size="cta" label={tr('play.endOther')} onPress={() => { void once.run(() => a.endOrphan()); }} /> : null}
+          {failure === 'no_provider' ? <GlassButton size="cta" label={tr('play.openSpotify')} onPress={() => { void a.spotifyWake(); }} /> : null}
+          {lastSetMomentId && why === 'other' ? <GlassButton size="cta" label={tr('gen.playLast')} onPress={() => { void once.run(() => a.playLastSet()); }} /> : null}
+          <GlassButton size="cta" label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />
+          <GlassButton size="cta" label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />
         </Pairs>
       </ScreenFrame>
     );
@@ -134,7 +138,7 @@ export function GenesisScreen() {
         <Txt v="label" tone={2} style={styles.sub}>{tr('gen.ready.sub')}</Txt>
         <Pairs>
           <PrimaryButton label={tr('gen.play')} onPress={() => a.genPlay()} />
-          <GlassButton label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />
+          <GlassButton size="cta" label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />
         </Pairs>
       </ScreenFrame>
     );
@@ -158,8 +162,8 @@ export function GenesisScreen() {
         <EnterView testID="genesis-slow" style={styles.slow}>
           <Txt v="label" tone={2} live style={styles.centre}>{tr('gen.slow')}</Txt>
           <Pairs>
-            <GlassButton label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />
-            <GlassButton label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />
+            <GlassButton size="cta" label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />
+            <GlassButton size="cta" label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />
           </Pairs>
         </EnterView>
       ) : null}

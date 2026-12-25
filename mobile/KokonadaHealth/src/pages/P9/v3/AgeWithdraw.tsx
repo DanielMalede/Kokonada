@@ -19,14 +19,14 @@ export function AgeWithdrawDialog({ onClose }: { onClose: () => void }) {
   const down = serverDown && online;
   const body: StrKey = newPhone && (offline || down) ? (down ? 'agewd.bodyNewDown' : 'agewd.bodyNewOffline') : offline ? 'agewd.bodyOffline' : 'agewd.body';
   const waits = newPhone && (offline || serverDown);
+  // A deleting button that must wait looks like it waits (prototype L686): `disabled` is the per-button flag EqualPair is to draw dimmed (requests.md).
+  const keep = { testID: 'agewd-keep', label: tr('agewd.keep'), onPress: onClose };
+  const go = { testID: 'agewd-go', label: tr('agewd.go'), disabled: waits, onPress: () => { if (!waits) a.openSheet({ kind: 'del' }); } };
   return (
     <Dialog onClose={onClose} testID="agewd">
       <Txt v="voiceS">{tr('agewd.title')}</Txt>
       <Txt v="body" tone={2}>{tr(body)}</Txt>
-      <EqualPair testID="agewd-actions" buttons={[
-        { testID: 'agewd-keep', label: tr('agewd.keep'), onPress: onClose },
-        { testID: 'agewd-go', label: tr('agewd.go'), onPress: () => { if (!waits) a.openSheet({ kind: 'del' }); } },
-      ]} />
+      <EqualPair testID="agewd-actions" buttons={[keep, go]} />
     </Dialog>
   );
 }

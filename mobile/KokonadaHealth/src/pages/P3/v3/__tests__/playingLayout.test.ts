@@ -1,17 +1,29 @@
-// Playing on the phone's edges (prototype :192 body.nav3, :1427-:1433 LAYL): three buttons scale the cover card to .82 (.72 once the set has ended)
-// and take its 52 off the column; at 130% and 200% text the parts stack up from the bottom, the cover shrinks to the room that is left and is
-// hidden under .3 of its size. Pure, so every phone and text size is tested without a device: no overlap, no cut text, no target under 48.
-import { playingLayout, coverNatural, PLAYING_TARGETS, COVER_MIN, NAV3_SCALE, NAV3_SCALE_ENDED, LOGO_ROOM, type PlayingIn } from '../playingLayout';
+// Playing as one view (prototype L535-L541, :192, :1427-:1433): the steering, the "why" row and "up next" are pinned at 192, 142 and 90 above the
+// bottom (plus the three-button lift), outside the list; the list above them holds the rest, and the cover is as big as the room that is left, never
+// bigger than its own size, hidden under .3 of it. Pure, so every phone and text size is tested without a device: no scroll at normal text on a
+// phone the prototype's size, the transport reachable at large text, no target under 48, the cover under the Spotify mark, the notice and the
+// progress line counted.
+import { playingLayout, coverNatural, linesOf, titleLinesOf, PLAYING_TARGETS, COVER_MIN, LOGO_ROOM, STACK_BOTTOM, UNDER_BANNER, type PlayingIn } from '../playingLayout';
+import { navLift } from '../../../../design/pg/components/metrics';
 
 const PHONES = [
   ['384x832', 384, 832],
   ['360x640', 360, 640],
+  ['390x844', 390, 844],
   ['412x915', 412, 915],
 ] as const;
 const NAVS = [['gesture bar', 24], ['three buttons', 48]] as const;
 const TEXTS = [1, 1.3, 2] as const;
+/** The words of the AI notice (DEC-216) with and without the body sentence: 56 and about 120 letters. */
+const NOTICE = 56;
+const NOTICE_BODY = 120;
+/** The tab bar's top over the frame's bottom (bottom 20, height 62). */
+const TAB_TOP = 82;
+const TRANSPORT = 72;
 
-const base = (over: Partial<PlayingIn>): PlayingIn => ({ width: 384, height: 832, navBottom: 24, fontScale: 1, ended: false, offer: false, note: false, ...over });
+const base = (over: Partial<PlayingIn>): PlayingIn => ({
+  width: 384, height: 832, navBottom: 24, fontScale: 1, ended: false, offer: false, note: false, noticeChars: NOTICE, bannerUp: false, asking: false, endSet: true, titleLines: 2, ...over,
+});
 
 describe('the cover card at its natural size', () => {
   it('is the prototype\'s 310 x 290 on a 390 wide phone (inset 40 each side, 40 over, 20 under)', () => {
@@ -27,6 +39,53 @@ describe('the cover card at its natural size', () => {
   });
 });
 
+describe('the pinned stack (L537-L540)', () => {
+  it('90 over the bottom is the tab bar\'s top and 8', () => {
+    expect(STACK_BOTTOM).toBe(TAB_TOP + 8);
+  });
+  describe.each(PHONES)('on %s', (_n, width, height) => {
+    describe.each(NAVS)('with a %s', (_m, navBottom) => {
+      const lift = navLift(navBottom);
+      it('at normal text: up next 90, why 142 and steer 192 over the bottom (the lift added), whatever the phone', () => {
+        const l = playingLayout(base({ width, height, navBottom }));
+        expect(l.bottoms.upNext).toBe(90 + lift);
+        expect(l.bottoms.why).toBe(142 + lift);
+        expect(l.bottoms.steer).toBe(192 + lift);
+      });
+      it('"end set" is on the up-next line at normal text and under the transport at large text', () => {
+        expect(playingLayout(base({ width, height, navBottom })).endSetInline).toBe(true);
+        expect(playingLayout(base({ width, height, navBottom, fontScale: 1.3 })).endSetInline).toBe(false);
+        expect(playingLayout(base({ width, height, navBottom, endSet: false })).endSetInline).toBe(false);
+      });
+      it('nothing of the stack is under the tab bar: its lowest bottom is over the bar\'s top', () => {
+        for (const fontScale of TEXTS) {
+          const l = playingLayout(base({ width, height, navBottom, fontScale }));
+          expect(Math.min(l.bottoms.upNext, l.bottoms.why, l.bottoms.offer)).toBeGreaterThanOrEqual(TAB_TOP + lift);
+        }
+      });
+      it('ended: the why row alone, at 90; an offer: its card alone, at 90 (+ the end-set line at normal text)', () => {
+        expect(playingLayout(base({ width, height, navBottom, ended: true, endSet: false })).bottoms.why).toBe(90 + lift);
+        expect(playingLayout(base({ width, height, navBottom, offer: true })).bottoms.offer).toBe(90 + lift + 48);
+        expect(playingLayout(base({ width, height, navBottom, offer: true, fontScale: 2 })).bottoms.offer).toBe(90 + lift);
+      });
+    });
+  });
+});
+
+describe('384x832 and 390x844 at normal text: one view, nothing scrolls, nothing under the bar', () => {
+  describe.each([['384x832', 384, 832], ['390x844', 390, 844], ['412x915', 412, 915]] as const)('%s', (_n, width, height) => {
+    it.each(NAVS)('with a %s (the AI notice of two lines, the progress line, the transport, the stack)', (_m, navBottom) => {
+      const l = playingLayout(base({ width, height, navBottom }));
+      expect(l.scrolls).toBe(false);
+      expect(l.content).toBeLessThanOrEqual(l.viewport + 0.5);
+      expect(l.cover.hidden).toBe(false);
+    });
+    it('with the body sentence in the notice too', () => {
+      expect(playingLayout(base({ width, height, noticeChars: NOTICE + NOTICE_BODY })).scrolls).toBe(false);
+    });
+  });
+});
+
 describe.each(PHONES)('playing on %s', (_n, width, height) => {
   describe.each(NAVS)('with a %s', (_m, navBottom) => {
     describe.each(TEXTS)('at %s text', (fontScale) => {
@@ -37,21 +96,28 @@ describe.each(PHONES)('playing on %s', (_n, width, height) => {
         expect(l.cover.hidden ? l.cover.scale === 0 : l.cover.scale >= COVER_MIN && l.cover.scale <= 1).toBe(true);
       });
 
-      it('three buttons: the card is at most .82 of its size (.72 ended) when the text is normal', () => {
-        if (fontScale >= 1.3) return;
-        expect(run({ ended: false }).cover.scale).toBeLessThanOrEqual(navBottom >= 40 ? NAV3_SCALE : 1);
-        expect(run({ ended: true }).cover.scale).toBeLessThanOrEqual(navBottom >= 40 ? NAV3_SCALE_ENDED : 1);
-        if (navBottom < 40) expect(run().cover.scale).toBe(1);
+      it('the cover is as big as the room allows: its own size, or the list is full to the last dp (or the cover is gone)', () => {
+        const l = run();
+        if (l.cover.hidden || l.cover.scale === 1) return;
+        expect(Math.abs(l.content - l.viewport)).toBeLessThan(0.5);
       });
 
-      it('no overlap: at large text the column fits under the limit with the cover, or the cover is gone and only the parts scroll', () => {
+      it('a bigger room never makes a smaller cover: the longer notice and a note in place of the progress line only shrink it', () => {
+        const plain = run().cover.height;
+        expect(run({ noticeChars: NOTICE + NOTICE_BODY }).cover.height).toBeLessThanOrEqual(plain + 0.001);
+        expect(run({ note: true }).cover.height).toBeLessThanOrEqual(plain + 0.001);
+        expect(run({ bannerUp: true }).cover.height).toBeLessThanOrEqual(plain + 0.001);
+      });
+
+      it('the transport stays reachable: the list has a viewport at least as high as the transport and what stands over it', () => {
         const l = run();
-        if (fontScale >= 1.3) {
-          expect(l.cover.hidden || l.overflow <= 0.5).toBe(true);
-          if (l.cover.hidden) expect(l.cover.height).toBe(0);
-        }
-        // The cover's own height is what the column adds: nothing else moves for it.
-        expect(l.overflow).toBeCloseTo(l.top + l.cover.height + l.below + l.stack - l.limit, 5);
+        expect(l.viewport - l.start).toBeGreaterThanOrEqual(TRANSPORT);
+        expect(l.viewport).toBeGreaterThan(0);
+      });
+
+      it('a list that scrolls is only a list with the cover gone or at its smallest, or one at large text: at normal text the cover gives way first', () => {
+        const l = run();
+        if (fontScale < 1.3 && l.scrolls) expect(l.cover.hidden).toBe(true);
       });
 
       it('no cut text: the rows are as high as their text at this scale, and no target is under 48', () => {
@@ -62,33 +128,40 @@ describe.each(PHONES)('playing on %s', (_n, width, height) => {
       });
 
       it('the cover keeps clear of Spotify\'s mark: its top is under the logo whatever the scale', () => {
-        const l = run({ ended: true });
+        const l = run({ ended: true, endSet: false });
         if (!l.cover.hidden) expect(l.cover.padTop).toBeGreaterThanOrEqual(LOGO_ROOM);
       });
     });
   });
 });
 
-describe('the large-text fit (L1429-L1433)', () => {
-  it('a tall screen keeps the whole cover at 130%', () => {
-    expect(playingLayout(base({ width: 412, height: 1100, fontScale: 1.3 })).cover.scale).toBe(1);
+describe('the rest of the arithmetic', () => {
+  it('a bar of the connection or the server moves the start to 112', () => {
+    expect(playingLayout(base({ bannerUp: true })).start).toBe(UNDER_BANNER);
+    expect(playingLayout(base({})).start).toBe(58);
   });
-  it('a short phone at 200% hides the cover: under .3 of its size is not drawn', () => {
+  it('the title takes one line or two beside OPEN SPOTIFY, by the longest of the queue; a bigger text or a narrower phone only adds lines', () => {
+    expect(titleLinesOf([10, 8], 390, 1)).toBe(1);
+    expect(titleLinesOf([10, 30], 390, 1)).toBe(2);
+    expect(titleLinesOf([], 390, 1)).toBe(1);
+    expect(titleLinesOf([10], 390, 2)).toBe(2);
+    expect(titleLinesOf([11], 360, 1)).toBe(2);
+  });
+  it('a one-line title leaves the cover the line: it is bigger than with two', () => {
+    const one = playingLayout(base({ titleLines: 1 })).cover.height;
+    const two = playingLayout(base({ titleLines: 2 })).cover.height;
+    expect(one).toBeGreaterThan(two);
+  });
+  it('a longer notice has more lines', () => {
+    expect(linesOf(0, 300, 13)).toBe(0);
+    expect(linesOf(NOTICE, 286, 13)).toBe(2);
+    expect(linesOf(NOTICE + NOTICE_BODY, 286, 13)).toBeGreaterThan(linesOf(NOTICE, 286, 13));
+    expect(linesOf(NOTICE, 286, 26)).toBeGreaterThan(linesOf(NOTICE, 286, 13));
+  });
+  it('at 200% on a small phone the stack gives "up next" to the list so the transport has room, and the steering stays pinned', () => {
     const l = playingLayout(base({ width: 360, height: 640, fontScale: 2 }));
-    expect(l.cover.hidden).toBe(true);
-    expect(l.cover.height).toBe(0);
-  });
-  it('the cover shrinks monotonically as the text grows', () => {
-    const k = (fontScale: number) => playingLayout(base({ width: 384, height: 700, fontScale })).cover.scale;
-    expect(k(1.3)).toBeGreaterThanOrEqual(k(2));
-  });
-  it('an offer card on the screen takes room from the cover', () => {
-    const w = playingLayout(base({ width: 384, height: 760, fontScale: 1.3, offer: false })).cover.scale;
-    const o = playingLayout(base({ width: 384, height: 760, fontScale: 1.3, offer: true })).cover.scale;
-    expect(o).toBeLessThanOrEqual(w);
-  });
-  it('three buttons with large text and room to spare: the class still scales the card to .82 (the inline scale is set only when there is not room)', () => {
-    const l = playingLayout(base({ width: 412, height: 1100, navBottom: 48, fontScale: 1.3 }));
-    expect(l.cover.scale).toBe(NAV3_SCALE);
+    expect(l.heights.steer).toBeGreaterThanOrEqual(56);
+    expect(l.viewport - l.start).toBeGreaterThanOrEqual(TRANSPORT);
+    if (l.compact) expect(l.bottoms.why).toBe(STACK_BOTTOM);
   });
 });

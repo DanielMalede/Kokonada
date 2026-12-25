@@ -46,12 +46,13 @@ export type StartArgs = { source: SetSourceWire; planVersion: number; taps: read
 
 /** S-02 as the phone uses it: only a v3 set (with setId and plan) counts as ready. */
 /** `art` (BE-717): the track's cover, one https://i.scdn.co URL string, or null; absent from an older server's payload. */
-export type SetReadyEvent = { reqId: number; setId: string; plan: PlanSnapshot; tracks: Array<{ id: string | null; uri: string; title: string | null; artist: string | null; art?: string | null }> };
+export type SetReadyEvent = { reqId: number; setId: string; plan: PlanSnapshot; tracks: Array<{ id: string | null; uri: string; title: string | null; artist: string | null; art?: string | null }>; /** The playlist that holds these tracks in this order; null: none was attached. */ contextUri?: string | null };
 
 export type SetHandlers = Partial<{
   building: (e: { reqId: number; code: string | null }) => void;
   ready: (e: SetReadyEvent) => void;
-  error: (e: { reqId: number; reason: string | null }) => void;
+  /** `retryAfterSec`: with PROVIDER_DOWN, the wait the server named. */
+  error: (e: { reqId: number; reason: string | null; retryAfterSec: number | null }) => void;
   ended: (e: SetEndedEvent) => void;
   offerCandidate: (e: OfferCandidateEvent) => void;
   offerWithdrawn: (e: OfferWithdrawnEvent) => void;
@@ -78,7 +79,7 @@ function parseReady(raw: unknown): SetReadyEvent | null {
   const tracks = Array.isArray(raw.tracks)
     ? raw.tracks.filter(isObj).map((t) => ({ id: str(t.id), uri: str(t.uri) ?? '', title: str(t.title), artist: str(t.artist), art: artUrlOf(t.art) })).filter((t) => t.uri)
     : [];
-  return { reqId, setId, plan: raw.plan as PlanSnapshot, tracks };
+  return { reqId, setId, plan: raw.plan as PlanSnapshot, tracks, contextUri: str(raw.contextUri) };
 }
 
 export class SetClient {
@@ -117,12 +118,13 @@ export class SetClient {
     return sendAcked(this.socket, 'set_boundary', { v: 3, setId, toIndex, cause }, this.timeoutMs);
   }
 
-  steer(setId: string, dir: -1 | 1, msToTrackEnd: number) {
-    return sendAcked(this.socket, 'steer_set', { v: 3, setId, dir: dir < 0 ? 'softer' : 'livelier', reqId: newId(), msToTrackEnd }, this.timeoutMs);
+  /** `reqId`: the one of the same press sent before and never answered (MB-706). */
+  steer(setId: string, dir: -1 | 1, msToTrackEnd: number, reqId: string = newId()) {
+    return sendAcked(this.socket, 'steer_set', { v: 3, setId, dir: dir < 0 ? 'softer' : 'livelier', reqId, msToTrackEnd }, this.timeoutMs);
   }
 
-  end(setId: string, reason: SetEndReasonPhone) {
-    return sendAcked(this.socket, 'set_end', { v: 3, setId, reason }, this.timeoutMs);
+  end(setId: string, reason: SetEndReasonPhone, at?: string) {
+    return sendAcked(this.socket, 'set_end', { v: 3, setId, reason, ...(at ? { at } : {}) }, this.timeoutMs);
   }
 
   playback(setId: string, state: Playback, at: string) {
@@ -133,7 +135,7 @@ export class SetClient {
     const pairs: Array<[string, (p?: any) => void]> = [
       ['playlist_building', (p) => { const reqId = num(p?.reqId); if (reqId !== null) h.building?.({ reqId, code: str(p?.code) }); }],
       ['playlist_ready', (p) => { const e = parseReady(p); if (e) h.ready?.(e); }],
-      ['playlist_error', (p) => { const reqId = num(p?.reqId); if (reqId !== null) h.error?.({ reqId, reason: str(p?.reason) }); }],
+      ['playlist_error', (p) => { const reqId = num(p?.reqId); if (reqId !== null) h.error?.({ reqId, reason: str(p?.reason), retryAfterSec: num(p?.retryAfterSec) }); }],
       ['set_ended', (p) => { if (p?.v === 3) h.ended?.(p); }],
       ['offer_candidate', (p) => { if (p?.v === 3) h.offerCandidate?.(p); }],
       ['offer_withdrawn', (p) => { if (p?.v === 3) h.offerWithdrawn?.(p); }],

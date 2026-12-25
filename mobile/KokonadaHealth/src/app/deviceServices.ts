@@ -8,10 +8,10 @@
 import { parseSpotifyConnectReturn } from '../experience/profile/spotifyConnectReturn';
 import { hcReadKey, notifyHealthReadGateChanged } from '../health/healthReadGate';
 import {
-  defaultPrefs, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type ReminderTime, type SpotifyConnectResult,
+  defaultPrefs, SPOTIFY_HOME, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type ReminderTime, type SpotifyConnectResult,
 } from '../state/v3/deviceServices';
 
-type Res<T> = { ok: true; data: T } | { ok: false; error: string; code?: string };
+type Res<T> = { ok: true; data: T } | { ok: false; error: string; code?: string; status?: number; retryAfterSec?: number; malformed?: true };
 
 export type DeviceDeps = {
   rest: {
@@ -28,7 +28,8 @@ export type DeviceDeps = {
     supported(): boolean;
     associate(): Promise<{ name: string } | { cancelled: true }>;
     current(): Promise<{ name: string } | null>;
-    forget(): Promise<void>;
+    /** True only when every pairing ended (RA-B17). */
+    forget(): Promise<boolean>;
     /** The Bluetooth permissions are granted (checked, never asked for here). Absent: not known. */
     nearby?(): Promise<boolean>;
   };
@@ -126,7 +127,7 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
 
   const status = async () => {
     const r = await deps.rest.get<{ spotifyConnected?: boolean }>('/api/integrations/status');
-    if (!r.ok) throw new Error('status unavailable');
+    if (!r.ok) throw Object.assign(new Error('status unavailable'), { status: r.status, retryAfterSec: r.retryAfterSec });
     const connected = r.data.spotifyConnected === true;
     const at = Number(deps.kv.get(DISCONNECTED_KEY));
     const recent = !connected && Number.isFinite(at) && at > 0 && deps.now() - at < RECENT_MS;
@@ -178,7 +179,8 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
       cancel() { leave?.(); },
       async disconnect() {
         const r = await deps.rest.delete<{ message?: string }>('/api/integrations/spotify/disconnect');
-        if (!r.ok) return 'failed';
+        // MB-807: nothing answered, so the server may still hold the link: the store keeps the request and sends it again.
+        if (!r.ok) return r.status === undefined && !r.malformed ? 'queued' : 'failed';
         deps.kv.set(DISCONNECTED_KEY, String(deps.now()));
         return 'done';
       },
@@ -189,6 +191,13 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
           // RA-34: a check that throws tells nothing: no jump to the Play listing on a guess.
           if (deps.spotifyInstalled && (await deps.spotifyInstalled().catch(() => true))) return;
           try { await deps.links.open(STORE_PAGE); } catch { /* nothing can open it */ }
+          return;
+        }
+        if (uri === SPOTIFY_HOME) {
+          // UI-1036: the door at the end of a list. Missing Spotify is the Play listing; installed, or a check that cannot tell, a link (a web
+          // address opens in Spotify's app when it is there and in the browser when it is not, so a guess costs nothing).
+          const missing = deps.spotifyInstalled ? (await deps.spotifyInstalled().then((v) => !v, () => false)) : false;
+          try { await deps.links.open(missing ? STORE_PAGE : SPOTIFY_HOME); } catch { /* nothing can open it */ }
           return;
         }
         const m = SPOTIFY_ITEM.exec(uri);
@@ -211,6 +220,10 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
       },
       granted: async () => {
         if (!deps.healthConnect) return 'none';
+        // RA-A14: reads this account turned off are not a connection, whatever Android still grants: a revoke that failed
+        // leaves the grant, and one that succeeded is applied only after an app restart (SEC-378-17).
+        const uid = deps.account?.() || deps.me?.() || null;
+        if (uid && (deps.kv.get(hcReadKey(uid)) ?? '1') !== '1') return 'none';
         try { return grantOf(await deps.healthConnect.granted()); } catch { return 'none'; }
       },
       request: async () => {

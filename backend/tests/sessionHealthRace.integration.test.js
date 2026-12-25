@@ -115,7 +115,7 @@ const { __fake: redis } = require('../app/config/redis');
 const { signToken } = require('../app/utils/jwt');
 const { recordConsent, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
 const {
-  registerBiometricHandler, _resetDebounceState, _debounceMap,
+  registerBiometricHandler, _resetDebounceState, _debounceMap, _settleLiveWrites,
 } = require('../app/sockets/biometricHandler');
 const shadowBufferRepo = require('../app/repositories/shadowBufferRepo');
 const serveLedger = require('../app/services/ledger/serveLedger');
@@ -137,6 +137,9 @@ beforeAll(async () => {
   await mongoose.connect(mem.getUri(), { dbName: 'kokonada_session_health_race_it' });
 });
 afterAll(async () => {
+  // BE-842: a reading pushed above starts a fire-and-forget live write (biometricHandler); let it finish before the database goes,
+  // or it logs "Cannot log after tests are done" ten seconds later in whatever file runs then (the same cure as sim.replay, BE-813).
+  await _settleLiveWrites();
   await mongoose.disconnect();
   await mem.stop();
 });

@@ -161,6 +161,46 @@ describe('RA-209 · one overall deadline, then the partial answer', () => {
   });
 });
 
+describe('RA-312 · the token refresh is inside the deadline too', () => {
+  const hang = () => new Promise(() => {});
+  const expiredUser = (id) => ({ _id: id, getToken: () => ({ accessToken: 'at-old', refreshToken: 'rt', expiresAt: 1 }), spotifyToken: { blob: 'b' } });
+
+  test('a refresh Spotify never answers ends the lookup at the deadline (plus a short grace), not after the refresh\'s own timeout and the requests', async () => {
+    jest.useFakeTimers();
+    axios.post.mockImplementation(hang); // the token endpoint takes the request and never answers
+    const p = titles.fetchTitles(expiredUser('u1'), range(1, 5)).catch((e) => e);
+    let settled = false;
+    p.then(() => { settled = true; });
+    await jest.advanceTimersByTimeAsync(titles.DEADLINE_MS - 1);
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(titles.DEADLINE_GRACE_MS + 1);
+    expect(await p).toMatchObject({ closed: 'SPOTIFY_UNAVAILABLE' });
+    expect(trackCalls()).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('a 401, then a second refresh that never answers: the same end, and what the first pass could not name stays unnamed', async () => {
+    jest.useFakeTimers();
+    axios.get.mockImplementation(async () => { throw httpError(401); });
+    axios.post.mockImplementation(hang);
+    const p = titles.fetchTitles(userOf('u1'), range(1, 5)).catch((e) => e);
+    await jest.advanceTimersByTimeAsync(titles.DEADLINE_MS + titles.DEADLINE_GRACE_MS + 1);
+    expect(await p).toMatchObject({ closed: 'SPOTIFY_UNAVAILABLE' });
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('a refresh that answers in time changes nothing: the lookup is complete and no timer is left', async () => {
+    jest.useFakeTimers();
+    axios.post.mockResolvedValue({ data: { access_token: 'at-new', expires_in: 3600 } });
+    const user = expiredUser('u1');
+    user.setToken = jest.fn((_k, v) => { user.spotifyToken = { blob: 'b2' }; user.fresh = v; });
+    const out = await titles.fetchTitles(user, range(1, 3));
+    expect(out.complete).toBe(true);
+    expect(axios.get.mock.calls.every(([, cfg]) => cfg.headers.Authorization === 'Bearer at-new')).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
 describe('RA-208 · a track relinked to the user\'s market keeps the id that was asked', () => {
   // Spotify answers GET /tracks/{asked} with the playable track's own id and `linked_from` naming the asked one.
   const relinked = (asked, playable) => track(playable, { linked_from: { id: asked, uri: `spotify:track:${asked}`, type: 'track' } });

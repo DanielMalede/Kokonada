@@ -6,7 +6,7 @@ const { revoke } = require('../utils/tokenDenylist');
 const emailAccounts = require('../services/auth/emailAccounts');
 const tokenService = require('../services/auth/tokenService');
 const { resolveEntitlements } = require('../services/entitlements/entitlements');
-const { currentEpoch, bumpEpoch } = require('../services/auth/epoch');
+const { currentEpoch, moveEpoch } = require('../services/auth/epoch');
 const devices = require('../services/auth/devices');
 const sessions = require('../services/auth/sessions');
 const stepUp = require('../services/auth/stepUp');
@@ -54,8 +54,6 @@ async function verifyAppleToken(identityToken) {
   // boolean or the string "true".
   return { ssoId: p.sub, email: p.email || '', displayName: '', emailVerified: p.email_verified === true || p.email_verified === 'true' };
 }
-
-const { publicUser } = sessions;
 
 // ── Shared SSO handler ────────────────────────────────────────────────────────
 
@@ -111,7 +109,7 @@ async function handleSso(provider, profile, { installation } = {}, res) {
   );
 
   // H-51: the installation (when sent) makes this phone the account's one active phone.
-  const bound = await emailAccounts.bindInstallation(user, installation);
+  const bound = await emailAccounts.bindInstallation(user, installation, `${provider}:${profile.ssoId}`);
   if (!bound) return res.status(400).json({ code: 'BAD_REQUEST' });
 
   // R-30: every caller gets the short-lived typed access token and a rotating refresh family; the legacy 7-day
@@ -147,7 +145,7 @@ exports.appleAuth = async (req, res, next) => {
 // Runs one emailAccounts flow and answers its { status, body }.
 const flow = (fn, pick = (req) => [req.body || {}]) => async (req, res, next) => {
   try {
-    const { status, body } = await fn(...pick(req));
+    const { status, body } = await fn(...pick(req, res));
     return res.status(status).json(body);
   } catch (err) { next(err); }
 };
@@ -176,12 +174,12 @@ exports.refresh = async (req, res, next) => {
 
 // GET /api/auth/me  (auth required)
 exports.me = async (req, res) => {
-  res.json({ ...publicUser(req.user), id: req.user._id, entitlements: resolveEntitlements(req.user) });
+  res.json({ ...(await sessions.userFor(req.user, stepUp.didOf(req))), id: req.user._id, entitlements: resolveEntitlements(req.user) });
 };
 
 exports.logout = async (req, res) => {
-  // Revoke the presented token server-side so it can't be replayed if it was
-  // captured (e.g. from localStorage via XSS) before logout. (audit F7)
+  if (req.auth?.did && req.user?._id) await devices.markSignedOut(req.user._id, req.auth.did); // BE-824, first: its erase token only withdraws now (OPEN-06); a failed write is a 5xx, the session still whole
+  // Revoke the presented token server-side so it can't be replayed if it was captured before logout. (audit F7)
   if (req.auth?.jti) {
     const ttl = req.auth.exp ? req.auth.exp - Math.floor(Date.now() / 1000) : 7 * 24 * 3600;
     await revoke(req.auth.jti, Math.max(ttl, 1));
@@ -274,19 +272,33 @@ exports.exportMail = (req, res, next) => {
 
 const bad = (res, status, code, extra = {}) => res.status(status).json({ code, ...extra });
 
-// H-42 POST /api/auth/sessions/revoke-others (access). Every other phone and the website sign out (S-17); this
-// phone gets a fresh session at the new epoch. 'not_me' on an email account also starts a reset (security F4).
+// BE-856: tells the account's sockets (S-17) once this answer has gone out, whatever it is: 'close' follows a finished answer, a
+// failure's and one whose phone hung up. The asking phone's own old socket is closed too, without auth_revoked: it was opened
+// with a token that is refused by now, and a copy of that token may hold one like it.
+const tellSockets = (res) => (message) => {
+  const tell = () => { authChannel.publish(message).catch(() => {}); };
+  if (res.destroyed) tell(); else res.once('close', tell);
+};
+
+// H-42 POST /api/auth/sessions/revoke-others (access + this phone's signature, BE-792). Every other phone and the website
+// sign out (S-17); this phone gets a fresh session at the new epoch, which outlives the access token it asked with, so the
+// token alone is refused (400) before anything changes. A session of no phone, or of one that is not the active one, is 409.
+// 'not_me' on an email account also starts a reset (security F4).
 exports.revokeOthers = async (req, res, next) => {
   try {
     const reason = req.body?.reason;
     if (reason !== 'user' && reason !== 'not_me') return bad(res, 400, 'BAD_REQUEST');
     const userId = req.user._id;
-    const did = req.auth.claims?.did ?? null;
-    const ep = await bumpEpoch(userId, 'signed_out_everywhere', { keepDid: did, keepJti: req.auth.jti });
+    const did = stepUp.didOf(req);
+    if (!did) return bad(res, 409, 'CONFLICT');
+    if (!(await devices.sessionPhoneSigned(req.user, did, req.body.installation, 'sign_out_others'))) return bad(res, 400, 'BAD_REQUEST');
+    if (!(await devices.isActive(userId, did))) return bad(res, 409, 'CONFLICT');
+    const ep = await moveEpoch(userId);
     if (ep === null) return bad(res, 401, 'UNAUTHENTICATED');
+    tellSockets(res)({ userId, ep, reason: 'signed_out_everywhere', keepDid: did, keepJti: req.auth.jti });
     await devices.revokeOthers(userId, did);
     if (reason === 'not_me') await accountChanges.startNotMeReset(req.user);
-    return res.status(200).json(await sessions.issueFor(req.user, { did, ep }));
+    return res.status(200).json(await sessions.issueFor(req.user, { did, ep, erase: false }));
   } catch (err) { next(err); }
 };
 
@@ -309,10 +321,14 @@ exports.stepUpVerify = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-// H-45 POST /api/auth/erase-token (access): a fresh erase token for this phone; the previous one stops working.
+// H-45 POST /api/auth/erase-token (access + this phone's signature, SEC-BP-4): a fresh erase token for this phone; the
+// previous one stops working. A session bound to no phone has none to ask for (409).
 exports.eraseToken = async (req, res, next) => {
   try {
-    const minted = await devices.mintEraseToken(req.user._id, stepUp.didOf(req));
+    const did = stepUp.didOf(req);
+    if (!did) return bad(res, 409, 'CONFLICT');
+    const { minted, refused } = await devices.renewEraseToken(req.user, did, req.body?.installation);
+    if (refused) return bad(res, 400, 'BAD_REQUEST');
     if (!minted) return bad(res, 409, 'CONFLICT');
     return res.status(200).json(minted);
   } catch (err) { next(err); }
@@ -320,7 +336,7 @@ exports.eraseToken = async (req, res, next) => {
 
 // H-38…H-41: change password, change email, undo (services/auth/accountChanges.js).
 const who = (req) => ({ user: req.user, did: stepUp.didOf(req), jti: req.auth?.jti ?? null, ip: req.ip });
-exports.passwordChange = flow(accountChanges.changePassword, (req) => [who(req), req.body || {}]);
+exports.passwordChange = flow(accountChanges.changePassword, (req, res) => [{ ...who(req), tell: tellSockets(res) }, req.body || {}]);
 exports.emailChangeRequest = flow(accountChanges.requestEmailChange, (req) => [who(req), req.body || {}]);
-exports.emailChangeConfirm = flow(accountChanges.confirmEmailChange, (req) => [who(req), req.body || {}]);
+exports.emailChangeConfirm = flow(accountChanges.confirmEmailChange, (req, res) => [{ ...who(req), tell: tellSockets(res) }, req.body || {}]);
 exports.emailChangeUndo = flow(accountChanges.undoEmailChange);

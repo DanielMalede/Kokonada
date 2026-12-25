@@ -6,16 +6,18 @@
 // stateBridge.ts (the store's own members). The language sheet is LangSheet, opened by the store. Not built (TASKS rows UI-806,
 // UI-808): Garmin Connect, the settings-until-18 group, a Google link or unlink.
 import React from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { SectionHead, BackBar, useUi } from '../../../app/ui/primitives';
 import { PebbleSpace } from '../../../app/ui/Pebble';
 import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
-import { useGlassScroll } from '../../../design/pg/glass/GlassPanel';
-import { layout, rgba, space, stroke, themes } from '../../../app/theme/pebble';
-import { ACCOUNT_LINE_SIZE, AVATAR_RADIUS, AVATAR_SIZE } from './metrics';
+import { GlassScrollView } from '../../../design/pg/glass/GlassScrollView';
+import { pebbleInk } from '../../../design/pg/components/pebbleInk';
+import { usePG } from '../../../design/pg/theme/PGProvider';
+import { layout, rgba, space, stroke } from '../../../app/theme/pebble';
+import { ACCOUNT_LINE_SIZE, AVATAR_RADIUS, AVATAR_SIZE, COLOURED_FROM, SCROLL_TOP_FADE } from './metrics';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { Variety } from '../../../net/wire';
 import { HealthConnectConnRow, SpotifyConnRow, StrapConnRow } from './ConnectionRows';
@@ -27,13 +29,18 @@ import { VARIETY_STEPS } from './VarietyRow';
 
 /** The music row's sub line leads with the chosen variety word (prototype L582: `ADV[S.adv] · סט של N דק׳`), the same words as the music screen's bar. */
 const VARIETY_WORD: Record<Variety, StrKey> = Object.fromEntries(VARIETY_STEPS.map((v, i) => [v, `music.variety.${i}` as StrKey])) as Record<Variety, StrKey>;
-/** The letter on the pebble is dark ink: the pebble's centre is its brightest part, by night and by day. */
-const LETTER_INK = rgba(themes.day.text1);
 /** The account block sits 10dp under the pebble (prototype: the name at y 178, the pebble ends at 168). */
 const BACK_TOP = layout.screenTop - 12;
 
+/**
+ * The letter on the pebble takes the pebble's ink (prototype L700, the shared `pebbleInk`): dark on a light mood colour, white on a deep one,
+ * and the screen's own text colour on the clear pebble of a person with no mood yet.
+ */
 function Letter({ letter }: { letter: string }) {
-  return <PGText step="voice.m" color={LETTER_INK} style={{ textAlign: 'center', includeFontPadding: false }} testID="you-letter">{letter}</PGText>;
+  const { theme } = useUi();
+  const { palette, mk } = usePG();
+  const ink = pebbleInk(palette, theme === 'day', mk >= COLOURED_FROM);
+  return <PGText step="voice.m" color={ink} style={{ textAlign: 'center', includeFontPadding: false }} testID="you-letter">{letter}</PGText>;
 }
 
 function AccountBlock({ email, name, kind, letter }: { email: string | null; name: string | null; kind: 'email' | 'google' | null; letter: string }) {
@@ -69,7 +76,6 @@ function AccountBlock({ email, name, kind, letter }: { email: string | null; nam
 export function YouScreen() {
   const tr = useT();
   const a = useActions();
-  const glassScroll = useGlassScroll();
   const lock = useLockPrefs();
   const field = useFieldPrefs();
   const sysLang = useSystemLang();
@@ -95,7 +101,7 @@ export function YouScreen() {
       <View style={{ paddingHorizontal: layout.screenX }}>
         <AccountBlock email={email} name={shownName} kind={session?.kind ?? null} letter={letter} />
       </View>
-      <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} fadingEdgeLength={{ start: 84, end: 170 }} style={{ flex: 1 }}
+      <GlassScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} fadeTop={SCROLL_TOP_FADE} fadeBottom={0} style={{ flex: 1 }}
         contentContainerStyle={{ paddingTop: space.s12 + space.s8, paddingHorizontal: layout.screenX, paddingBottom: space.s40, gap: space.s8 }}>
         <SectionHead>{tr('you.connections')}</SectionHead>
         <Group testID="group-connections">
@@ -123,7 +129,8 @@ export function YouScreen() {
           {isEmail ? <Row title={tr('you.em')} sub={email ?? undefined} chevron onPress={() => a.openSheet({ kind: 'emchg' })} /> : null}
           {session && !isEmail ? <Row title={tr('you.mailRow')} sub={tr('you.mailFromGoogle')} /> : null}
           <Row title={tr('vault.export')} chevron onPress={() => a.openSheet({ kind: 'exp' })} />
-          <Row title={tr(grantId ? 'you.withdraw' : 'you.vault')} chevron onPress={() => a.go('vault')} />
+          {/* Always the prototype's title (L584), which says phones, rights and account deletion are in there too; with a consent given the sub line keeps saying that it can be withdrawn there. */}
+          <Row title={tr('you.vault')} sub={grantId ? tr('you.withdraw') : undefined} chevron onPress={() => a.go('vault')} />
           <Row title={tr('logout.go')} chevron onPress={() => a.openSheet({ kind: 'logout' })} />
         </Group>
 
@@ -136,7 +143,7 @@ export function YouScreen() {
           <Row title={tr('doc.terms')} chevron onPress={() => a.openDoc('terms')} />
           <Row title={tr('you.about')} chevron onPress={() => a.go('about')} />
         </Group>
-      </ScrollView>
+      </GlassScrollView>
     </EnterView>
   );
 }

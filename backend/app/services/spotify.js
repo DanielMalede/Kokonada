@@ -2,7 +2,7 @@ const axios = require('axios');
 const { URLSearchParams } = require('url');
 const { withRetry, parseRetryAfterMs } = require('../utils/retry');
 const { toDiscoveryQuery } = require('./discovery/discoveryQuery');
-const { planFor, genreQuotas, shapePool } = require('./discovery/varietyPlan');
+const { planFor, genreQuotas, shapePool, distinctCount } = require('./discovery/varietyPlan');
 const { pickArtUrl } = require('../utils/trackArt');
 const User = require('../models/User');
 
@@ -621,33 +621,6 @@ async function paginatePlaylistTracks(accessToken) {
 }
 
 /**
- * Fetches audio features for an arbitrary number of track IDs, batching in
- * groups of 100 (the Spotify API hard limit per request).
- * @param {string[]} ids
- * @returns {Promise<SpotifyAudioFeature[]>}
- */
-async function batchAudioFeatures(accessToken, ids) {
-  if (!ids.length) return [];
-
-  const BATCH = 100;
-  const results = [];
-
-  for (let i = 0; i < ids.length; i += BATCH) {
-    const batch = ids.slice(i, i + BATCH);
-    const { data } = await withRetry(() =>
-      axios.get(`${BASE_API}/audio-features`, {
-        headers: authHeader(accessToken),
-        params:  { ids: batch.join(',') },
-        timeout: 10_000,
-      })
-    );
-    results.push(...data.audio_features.filter(Boolean));
-  }
-
-  return results;
-}
-
-/**
  * Fetches Spotify track recommendations for a DiscoveryQuery's genre seeds.
  * BE-231: no numeric audio target is sent. The generation core's targets are shaped by health
  * data (a heart-rate band, stored vitals, a sleep note), and the owner's ruling of 2026-10-28 is
@@ -1008,7 +981,8 @@ async function fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip
     }
   }
   const pool = shapePool(lists, plan, limit);
-  if (pool.length >= limit || _aborted(signal)) return pool;
+  // Full is judged before the artist cap: a pool the cap trimmed is still a full playlist (RA-303).
+  if (distinctCount(lists) >= limit || _aborted(signal)) return pool;
 
   // The top-up spends the same six pages of ten whatever the number of genres, and never more than nine search pages.
   let topUp = [];
@@ -1187,7 +1161,7 @@ module.exports = {
   refreshStoredToken, _setTokenWriteBackoff,
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
   artistGenresAvailable, artistTagsAvailable, discoveryPaused, _resetArtistGenresCache, markDiscoveryUnavailable,
-  paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
+  paginateLikedSongs, paginatePlaylistTracks, getRecommendations,
   searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetRecommendationsCache, _resetProcessState,
   playTracks, getActiveDevice, searchPaused, titlesPauseRemainingMs, getTrackById,
   saveTracks, removeSavedTracks, areTracksSaved, LIBRARY_WRITE_SCOPE, LIBRARY_READ_SCOPE,
