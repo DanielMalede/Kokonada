@@ -1,6 +1,5 @@
 // RA-A6: App Remote takes a command and never answers it (a stopped Spotify). No call of the player waits for ever.
-import { spotifyPlayer, type RemoteLike, type RemoteState } from '../spotifyPlayer';
-import { NO_ANSWER } from '../ports/player';
+import { NO_ANSWER, spotifyPlayer, type RemoteLike, type RemoteState } from '../spotifyPlayer';
 
 const NEVER = new Promise<never>(() => undefined);
 const LIMIT = 10_000;

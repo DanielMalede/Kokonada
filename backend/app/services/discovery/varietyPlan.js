@@ -85,8 +85,6 @@ function shapeQuery(query, { variety, params = {}, styles = [], excludeStyles = 
 }
 
 const artistKeyOf = (t) => t?.artists?.[0]?.id ?? t?.artists?.[0]?.name ?? null;
-// Every artist id the tag lookup would read for a track (the handler's tagSpotifyDiscovery reads all of them).
-const artistIdsOf = (t) => (Array.isArray(t?.artists) ? t.artists.map((a) => a?.id).filter(Boolean) : []);
 
 /**
  * The lists the reads returned, as one candidate list: in turn from each list when the plan spreads (so the head mixes
@@ -113,18 +111,9 @@ function shapePool(lists, plan, limit = DEFAULT_LIMIT) {
     if (a !== null) per.set(a, n + 1);
     (n < plan.cap ? kept : over).push(t);
   }
-  // The artist genres are read in batches of 50 ids (getArtistsGenres reads EVERY artist of a track, not only the lead one): a list
-  // naming more distinct ids would cost a second request, so a track that would bring the 51st id is left out (RA-303).
-  const out = [];
-  const ids = new Set();
-  for (const t of [...kept, ...over]) {
-    const fresh = artistIdsOf(t).filter((id) => !ids.has(id));
-    if (ids.size + fresh.length > MAX_ARTISTS) continue;
-    for (const id of fresh) ids.add(id);
-    out.push(t);
-    if (out.length >= limit) break;
-  }
-  return out;
+  // The pool keeps its tracks whatever number of artists they name. The artist genres are read 50 ids to a request, and that limit sits
+  // where the ids are read (tagSpotifyDiscovery, lead artists first); trimming the pool here kept 17 of 60 three-artist tracks (RA-313).
+  return [...kept, ...over].slice(0, limit);
 }
 
 // How many distinct tracks the reads hold, before any artist cap: what decides whether the playlist is full. A pool the cap

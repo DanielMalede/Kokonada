@@ -20,9 +20,9 @@ async function playing() {
 /** The server acts on the next packet and its answer never reaches the phone. */
 function loseAnswer(srv: FakeServer) {
   const real = srv.socket.emitWithAck;
-  srv.socket.emitWithAck = async (event, payload) => {
+  srv.socket.emitWithAck = async (event, payload, timeoutMs) => {
     srv.socket.emitWithAck = real;
-    await real(event, payload);
+    await real(event, payload, timeoutMs);
     throw new Error('operation has timed out');
   };
 }

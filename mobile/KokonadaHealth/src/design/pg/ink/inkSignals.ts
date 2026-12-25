@@ -13,19 +13,23 @@ export type InkSignals = {
   readonly bloom: InkBloom | null;
   /** Counts the geneses started; 0 when none runs. */
   readonly genesis: number;
+  /** How high, in dp from the bottom edge, an open layer hides everything behind it; 0 when none does. */
+  readonly cover: number;
 };
 
-const NONE: InkSignals = { beads: [], bloom: null, genesis: 0 };
+const NONE: InkSignals = { beads: [], bloom: null, genesis: 0, cover: 0 };
 let now: InkSignals = NONE;
 let ids = 0;
 const listeners = new Set<() => void>();
+/** The layers that hide the ink now, each with its height. */
+const hiding = new Set<{ readonly heightDp: number }>();
 const tell = (next: Partial<InkSignals>) => { now = { ...now, ...next }; listeners.forEach((l) => l()); };
 
 export const inkSignals = {
   read: (): InkSignals => now,
   subscribe(listener: () => void): () => void { listeners.add(listener); return () => { listeners.delete(listener); }; },
   /** A test starts from nothing. */
-  reset(): void { tell(NONE); },
+  reset(): void { hiding.clear(); tell(NONE); },
 };
 
 /** The plate holds this many taps; the oldest goes first (prototype:788). */
@@ -61,4 +65,19 @@ export function useInkGenesis(running: boolean): void {
     tell({ genesis: ids });
     return () => tell({ genesis: 0 });
   }, [running]);
+}
+
+/**
+ * A layer through and beside which nothing of the ink is seen says how high it stands (UI-1069): when that is the whole canvas the
+ * scene holds still, and goes on when the layer leaves. 0: something is in sight, a strip or a corner, so the ink lives on as the prototype's does.
+ */
+export function useInkCover(heightDp: number): void {
+  useEffect(() => {
+    if (heightDp <= 0) return undefined;
+    const layer = { heightDp };
+    const highest = () => Math.max(0, ...[...hiding].map((l) => l.heightDp));
+    hiding.add(layer);
+    tell({ cover: highest() });
+    return () => { hiding.delete(layer); tell({ cover: highest() }); };
+  }, [heightDp]);
 }

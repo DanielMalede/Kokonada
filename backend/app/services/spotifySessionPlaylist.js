@@ -109,4 +109,13 @@ async function writeSessionPlaylist(user, uris) {
   return { playlistId, contextUri: `spotify:playlist:${playlistId}` };
 }
 
-module.exports = { writeSessionPlaylist, PLAYLIST_NAME, _resetCreateUncertain };
+/**
+ * BE-417: the same playlist with another order, while it plays: one full replace of the one that is there. Never creates
+ * one: the phone plays the playlist the build attached, so a new one would change nothing it hears.
+ */
+async function rewriteSessionPlaylist(user, uris) {
+  if (!user.spotifySessionPlaylistId || !Array.isArray(uris) || uris.length === 0) return;
+  await replaceTracks(user, user.spotifySessionPlaylistId, uris);
+}
+
+module.exports = { writeSessionPlaylist, rewriteSessionPlaylist, PLAYLIST_NAME, _resetCreateUncertain };

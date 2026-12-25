@@ -7,6 +7,7 @@ import { act, byTestId, texts } from '../../../../app/ui/__tests__/__fixtures__/
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PlayingScreen } from '../PlayingScreen';
 import { minutesLeft, artOf, coverRadius } from '../PlayingParts';
+import { LOGO_ROOM } from '../playingLayout';
 import { SpotifyLogo } from '../SpotifyMark';
 import { PEBBLE } from '../../../../design/pg/tokens/pebble.generated';
 import { space } from '../../../../app/theme/pebble';
@@ -21,7 +22,7 @@ const order = (root: any, ids: string[]) => {
   return seen;
 };
 
-/** The prototype's reference render is 390 by 844 at normal text; jest's own window is 750 wide at 200% (the large-text layout). */
+/** The prototype's reference render is 390 by 844 at normal text; the fixtures' own window is the owner's phone (384 by 832). */
 const REF = { width: 390, height: 844, scale: 2, fontScale: 1 };
 async function playing(lang: 'he' | 'en' = 'he', clock: { positionMs: number; durationMs: number } | null = null) {
   const h = await harness({ granted: true });
@@ -44,8 +45,17 @@ describe('playing: the prototype\'s layout', () => {
     const spy = jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue(REF);
     try {
       const { r } = await playing();
-      expect(style(one(r.root, 'art-card'))).toMatchObject({ backgroundColor: PEBBLE.constant.spotifyPlate.hex, borderRadius: pm.n26, paddingTop: space.s40, paddingHorizontal: space.s40, paddingBottom: space.s20 });
-      expect(style(one(r.root, 'art'))).toMatchObject({ aspectRatio: 1, borderRadius: pm.n8, overflow: 'hidden' });
+      const card = style(one(r.root, 'art-card'));
+      expect(card).toMatchObject({ backgroundColor: PEBBLE.constant.spotifyPlate.hex, borderRadius: pm.n26 });
+      // L535: 40 over, 40 in, 20 under at the card's own size. With the AI notice (DEC-216) the room on 844 is less than that, so the card is
+      // scaled whole (its paddings by one scale, the cover starting under the logo), never made bigger than its own size (playingLayout).
+      const k = card.paddingHorizontal / space.s40;
+      expect(k).toBeGreaterThan(0.3);
+      expect(k).toBeLessThanOrEqual(1);
+      expect(card.paddingBottom).toBeCloseTo(space.s20 * k, 5);
+      expect(card.paddingTop).toBeCloseTo(Math.max(space.s40 * k, LOGO_ROOM), 5);
+      // Spotify's rule for the cover's corner: 4dp under 600dp wide (this window is 390), 8dp from 600.
+      expect(style(one(r.root, 'art'))).toMatchObject({ aspectRatio: 1, borderRadius: coverRadius(REF.width), overflow: 'hidden' });
       const art = one(r.root, 'art');
       expect(art.findAll((n: any) => n.props.testID === 'spotify-logo')).toHaveLength(0);
       expect(host(one(r.root, 'art-card'), 'spotify-logo')).toHaveLength(1);
@@ -148,7 +158,7 @@ describe('playing: the prototype\'s layout', () => {
   it('the why row carries the sentence of the set and the door to the receipt', async () => {
     const { r } = await playing();
     const row = one(r.root, 'why-row');
-    expect(row.props.accessibilityLabel).toBe('למה המוזיקה הזו');
+    expect(row.props.accessibilityLabel).toBe('למה המוזיקה הזו. הסט נשאר קרוב לנקודה שסימנת.'); // A11Y-11: label, then the sentence
     expect(texts(r.root)).toContain('הסט נשאר קרוב לנקודה שסימנת.');
     expect(host(r.root, 'why-row.chevron')).toHaveLength(1);
     // L540: one line at 14 - the sentence in the second ink, the door in 500 - on 8 / 16 of padding, 48 high at least, 18 dp corners.
@@ -193,12 +203,18 @@ describe('playing: what each state replaces', () => {
     try {
       const { h, r } = await playing();
       await act(() => h.s().endSet('user_stopped'));
-      expect(style(one(r.root, 'art-card'))).toMatchObject({ paddingTop: pm.n44, paddingHorizontal: pm.n95, paddingBottom: pm.n26 });
+      const card = style(one(r.root, 'art-card'));
+      // L535 `.pend`: 44 over, 95 in, 26 under at the card's own size; the room on 844 holds nearly all of it (one scale for the three).
+      const k = card.paddingHorizontal / pm.n95;
+      expect(k).toBeGreaterThan(0.85);
+      expect(k).toBeLessThanOrEqual(1);
+      expect(card.paddingBottom).toBeCloseTo(pm.n26 * k, 5);
+      expect(card.paddingTop).toBeCloseTo(Math.max(pm.n44 * k, LOGO_ROOM), 5);
       expect(host(r.root, 'transport-row')).toHaveLength(0);
       expect(host(r.root, 'progress')).toHaveLength(0);
       expect(host(r.root, 'upnext-open')).toHaveLength(0);
       expect(texts(r.root)).toContain('Song 1');
-      expect(one(r.root, 'why-row').props.accessibilityLabel).toBe('מה היה בסט');
+      expect(one(r.root, 'why-row').props.accessibilityLabel).toContain('מה היה בסט');
       expect(host(r.root, 'minutes-left')).toHaveLength(0);
     } finally { spy.mockRestore(); }
   });
@@ -207,7 +223,9 @@ describe('playing: what each state replaces', () => {
     const { r } = await playing('en');
     const all = texts(r.root);
     for (const s of ['Board', 'Softer', 'Livelier', 'OPEN SPOTIFY', 'Up next', 'The set stays close to the point you marked.', '34 min left']) expect(all).toContain(s);
-    expect(one(r.root, 'why-row').props.accessibilityLabel).toBe('Why this music');
+    const said = one(r.root, 'why-row').props.accessibilityLabel as string;
+    expect(said.startsWith('Why this music')).toBe(true);
+    expect(said).toContain('The set stays close to the point you marked.'); // A11Y-11: the sentence is read with the label
   });
 });
 

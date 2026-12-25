@@ -12,12 +12,13 @@ import { BackBar, GlassButton, GlassPanel, Note, Row, RowGroup, ScreenFrame, Sec
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { trailKey } from '../../../state/v3/trailCopy';
 import { rgba, space, radius } from '../../../app/theme/pebble';
-import type { MomentDetail, PlanSnapshot } from '../../../net/wire';
+import type { MomentDetail, PlanSnapshot, SentenceKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SpotifyMark } from '../../P3/v3/SpotifyMark';
+import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
 import { curveKey, dashSpans, samplePath, VIEW_H, VIEW_W } from './energyCurve';
 import { bidiIsolate } from '../../../design/pg/type/typeScale';
 import { accentFill } from '../../accentFill';
@@ -180,7 +181,8 @@ function Going({ d }: { d: MomentDetail }) {
   const soft = d.trail.some((r) => r.kind === 'start_offer_accepted');
   const total = d.tracks?.length || 5;
   const shifts: Shift[] = d.trail
-    .filter((r) => (r.kind === 'steer' || r.kind === 'offer_accepted') && r.d !== null)
+    // A press that changed no song bends nothing (H-06 `changed`).
+    .filter((r) => (r.kind === 'steer' || r.kind === 'offer_accepted') && r.d !== null && r.changed !== false)
     .map((r) => ({ d: r.d as -1 | 1, t: Math.max(0.05, Math.min(0.95, r.atTrack / total)) }));
   return (
     <>
@@ -209,8 +211,8 @@ function Changed({ d }: { d: MomentDetail }) {
   const tr = useT();
   const n = d.taps.length;
   const start = tr('rcpt.trail.start', { x: n ? tr(NPT[n] ?? 'rcpt.npt.3') : tr('rcpt.trail.context') });
-  const rows = d.trail.map((r) => ({ at: r.at, key: trailKey(r) })).filter((r): r is { at: string; key: StrKey } => r.key !== null);
-  const all = [{ at: d.createdAt, text: start }, ...rows.map((r) => ({ at: r.at, text: tr(r.key) }))];
+  const rows = d.trail.flatMap((r) => { const key = trailKey(r); return key ? [{ at: r.at, text: tr(key) }] : []; });
+  const all = [{ at: d.createdAt, text: start }, ...rows];
   return (
     <>
       <SectionHead>{tr('rcpt.s4')}</SectionHead>
@@ -233,6 +235,7 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
   const tr = useT();
   const a = useActions();
   const queue = useApp(useShallow((s) => s.tracks.slice(s.player.index + 1, s.player.index + 3)));
+  const playLabel = useSpotifyLabel('play');
   const live = playingNow && queue.length > 0;
   const played = !live && !d.tracksExpired && !!d.tracks?.length;
   if (!live && !played) return null;
@@ -248,7 +251,7 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
             <Row key={`${t.uri}:${i}`} testID="rcpt-track" title={t.title ?? ''} sub={t.artist ?? ''}
               accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
               onPress={() => { void a.spotifyOpenApp(t.uri); }}
-              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{tr('upnext.playOn')}</Txt>} />
+              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{playLabel}</Txt>} />
           ))}
         </RowGroup>
       ) : <PlayedList momentId={d.momentId} variant="group" />}
@@ -271,13 +274,13 @@ export function ReceiptScreen() {
   // The strap is still settling in the set this receipt belongs to (L1244 says it in the head, L545 again in section 1).
   const warm = !!detail && bleWarm && phase === 'playing' && liveMoment === detail.momentId;
   const ready = receipt.state === 'ready' && detail;
-  const head: StrKey | null = detail
-    ? warm ? 'rcpt.head.bleWarm' : ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
+  const head: SentenceKey | null = detail
+    ? warm ? 'rcpt.head.bleWarm' : ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as SentenceKey))
     : null;
   return (
     <ScreenFrame testID="receipt">
       <BackBar testID="receipt-back" label={tr(receipt.back === 'playing' ? 'rcpt.back.playing' : 'archive.tab')} onPress={() => a.back()} />
-      <PGText step="voice.m" style={{ textAlign: 'left' }}>{tr('rcpt.title')}</PGText>
+      <PGText step="voice.m" accessibilityRole="header" style={{ textAlign: 'left' }}>{tr('rcpt.title')}</PGText>
       {receipt.state === 'loading' || receipt.state === 'idle' ? <Txt v="body" tone={2} live>{tr('rcpt.loading')}</Txt> : null}
       {receipt.state === 'gone' || receipt.state === 'error' ? (
         <View style={{ gap: space.s12, alignItems: 'flex-start' }}>
@@ -287,10 +290,10 @@ export function ReceiptScreen() {
       ) : null}
       {ready && head ? (
         <>
-          {!online ? <EnterView style={{ flex: 0 }}><Note>{tr('rcpt.stale')}</Note></EnterView> : null}
+          {!online ? <EnterView joins style={{ flex: 0 }}><Note>{tr('rcpt.stale')}</Note></EnterView> : null}
           <GlassPanel usage="tiles" radius={TILE} testID="rcpt-head" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
-            <Txt v="voiceS" style={{ lineHeight: pm.n30 }}>{tr(head)}</Txt>
-            <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head) })}
+            <Txt v="voiceS" role="text" style={{ lineHeight: pm.n30 }}>{tr(head)}</Txt>
+            <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head), momentId: detail.momentId, sentenceKey: head })}
               style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}>
               <Txt v="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr('aireport.title')}</Txt>
             </Pressable>

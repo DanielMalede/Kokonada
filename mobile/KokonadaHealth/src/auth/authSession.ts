@@ -123,6 +123,10 @@ export class AuthSession {
   private holdLength = 0;
   private unavailableInARow = 0;
 
+  // BE-856: the calls out now whose answer renews this session, and the refresh token the server refused meanwhile.
+  private renewals = 0;
+  private refusedMeanwhile: string | null = null;
+
   constructor(private readonly deps: AuthSessionDeps) {}
 
   // C1 (RA-119): the hold runs on a monotonic source unless a clock is injected.
@@ -256,6 +260,23 @@ export class AuthSession {
     return true;
   }
 
+  // BE-856: runs a call whose answer renews this session ("sign out every other phone", a password or an address change). The
+  // server revokes the held pair before it answers, so a refusal of that pair in the meantime (the socket's way back, another
+  // request's 401) is no verdict on the session yet: it counts when the call is over and brought no new pair.
+  async whileRenewing<T>(run: () => Promise<T>): Promise<T> {
+    this.renewals += 1;
+    try {
+      return await run();
+    } finally {
+      this.renewals -= 1;
+      if (this.renewals === 0) {
+        const refused = this.refusedMeanwhile;
+        this.refusedMeanwhile = null;
+        if (refused !== null && this.tokens?.refresh === refused) await this.endQuietly('dead');
+      }
+    }
+  }
+
   // The item a held session is stored as: a v2 record keeps its uid and age through a rotation.
   private stored(tokens: TokenPair): StoredSession {
     if (this.uid === null) return tokens;
@@ -284,6 +305,8 @@ export class AuthSession {
     // after the hold asks again.
     if (this.holdRemaining() > 0) return null;
 
+    if (this.refusedMeanwhile === refreshToken) return null; // BE-856: refused already; the renewal that is out decides
+
     const flight = this.rotate(refreshToken, this.epoch);
     this.inFlightRefresh = flight;
     const settle = () => { if (this.inFlightRefresh === flight) this.inFlightRefresh = null; };
@@ -303,6 +326,7 @@ export class AuthSession {
   async endAsDead(opts: { onlyIfEpoch?: number } = {}): Promise<boolean> {
     if (opts.onlyIfEpoch !== undefined && opts.onlyIfEpoch !== this.epoch) return false;
     if (!this.tokens) return false;
+    if (this.renewals > 0) { this.refusedMeanwhile = this.tokens.refresh; return false; }
     await this.endQuietly('dead');
     return true;
   }
@@ -325,6 +349,7 @@ export class AuthSession {
     }
     if (epoch !== this.epoch) return null; // the session changed while this answer was in flight
     if (this.tokens?.refresh !== refreshToken) return this.tokens?.access ?? null; // renewed meanwhile: the new pair stands
+    if (outcome.kind === 'dead' && this.renewals > 0) { this.refusedMeanwhile = refreshToken; return null; }
     if (outcome.kind === 'dead') { await this.endQuietly('dead'); return null; }
     if (outcome.kind !== 'ok') { this.holdAfterUnavailable(outcome.retryAfterMs); return null; }
     this.endHold();

@@ -18,14 +18,17 @@ type EntranceProps = {
   durationMs: number; delayMs?: number; easing: Curve; riseDp?: number;
   /** One that is already on a screen that is coming in comes with it, instead of rising twice. */
   joins?: boolean;
+  /** The name shared by entrances that start and end together: the canvas draws one blur behind all of them. */
+  together?: string;
 };
 
 /** What every entrance is made of: a View that fades and may rise once, when it mounts, and the glass behind its tiles with it. */
-export function Entrance({ children, style, testID, covered = false, pointerEvents, durationMs, delayMs = 0, easing, riseDp = 0, joins = false }: EntranceProps) {
+export function Entrance({ children, style, testID, covered = false, pointerEvents, durationMs, delayMs = 0, easing, riseDp = 0, joins = false, together }: EntranceProps) {
   const remeasure = useContext(GlassScrollNotifyContext);
   const around = useContext(EnterMotionContext);
   const still = useRef(durationMs === 0 || (joins && around !== null)).current;
-  const id = useId();
+  const own = useId();
+  const id = together ?? own;
   const progress = useSharedValue(still ? 1 : 0);
   const [entering, setEntering] = useState(!still);
   useEffect(() => {
@@ -52,7 +55,7 @@ export function Entrance({ children, style, testID, covered = false, pointerEven
 }
 
 /** The entrance of a whole screen. */
-export function EnterView({ style, ...rest }: Pick<EntranceProps, 'children' | 'style' | 'testID' | 'covered' | 'pointerEvents'>) {
+export function EnterView({ style, ...rest }: Pick<EntranceProps, 'children' | 'style' | 'testID' | 'covered' | 'pointerEvents' | 'joins'>) {
   const { motion } = usePG();
   const { kind, durationMs } = motion.screenTransition;
   const rises = kind === 'enter';

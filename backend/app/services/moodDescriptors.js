@@ -1,5 +1,7 @@
 'use strict';
 
+const { STYLE_GENRES } = require('./discovery/styleWords');
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Mood descriptors — the backend half of the strict, zero-tolerance vibe matcher.
 //
@@ -88,6 +90,31 @@ const MOOD_DESCRIPTORS = {
     valence_hint:   0.5,
   },
 };
+
+// BE-417: the mood one step softer and one step livelier than each mood, and the playlist search that brings its songs.
+// Closed, and only words already above. `focus` is nobody's neighbour: its words ask for study music.
+const STEER_NEIGHBOURS = Object.freeze({
+  calm:     Object.freeze({ softer: null, livelier: Object.freeze({ mood: 'unwind', query: 'acoustic chill' }) }),
+  unwind:   Object.freeze({ softer: Object.freeze({ mood: 'calm', query: 'calm vibes' }), livelier: Object.freeze({ mood: 'uplift', query: 'good vibes' }) }),
+  focus:    Object.freeze({ softer: Object.freeze({ mood: 'calm', query: 'ambient chill' }), livelier: Object.freeze({ mood: 'uplift', query: 'good vibes' }) }),
+  uplift:   Object.freeze({ softer: Object.freeze({ mood: 'unwind', query: 'chill evening' }), livelier: Object.freeze({ mood: 'energize', query: 'upbeat hits' }) }),
+  energize: Object.freeze({ softer: Object.freeze({ mood: 'uplift', query: 'feel good' }), livelier: Object.freeze({ mood: 'intense', query: 'adrenaline workout', withoutMetal: 'cardio' }) }),
+  intense:  Object.freeze({ softer: Object.freeze({ mood: 'energize', query: 'power workout' }), livelier: null }),
+});
+
+/**
+ * The neighbour of a mood on one side (-1 softer, 1 livelier), or null when there is none. The set's own choices shape
+ * the words: the first chosen style that is not excluded goes before them; nothing else is read (no reading, no offer).
+ * @returns {null | { mood: string, level: number, query: string }}
+ */
+function neighbourOf(moodKey, side, { styles = [], excludeStyles = [] } = {}) {
+  if (!Object.hasOwn(STEER_NEIGHBOURS, moodKey ?? '')) return null;
+  const next = STEER_NEIGHBOURS[moodKey][side < 0 ? 'softer' : 'livelier'];
+  if (!next) return null;
+  const words = next.withoutMetal && excludeStyles.includes('metal') ? next.withoutMetal : next.query;
+  const style = styles.find((s) => Object.hasOwn(STYLE_GENRES, s) && !excludeStyles.includes(s));
+  return { mood: next.mood, level: MOOD_DESCRIPTORS[next.mood].energy_floor, query: style ? `${STYLE_GENRES[style]} ${words}` : words };
+}
 
 // ── Helpers ─────────────────────────────────────────────────────────────────────
 
@@ -471,6 +498,8 @@ function extractIntent(text) {
 module.exports = {
   MOODS,
   MOOD_DESCRIPTORS,
+  STEER_NEIGHBOURS,
+  neighbourOf,
   TEMPO_CATEGORIES,
   resolveMoodKey,
   applyMoodFallback,

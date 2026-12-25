@@ -77,9 +77,16 @@ describe('MB-737: a moment deleted while it is on its way', () => {
     expect(stored(local)).not.toContain('taps'); // the deletion is kept, the moment is not
     const next = await account({ local, srv: h.srv });
     await tick();
-    expect([h.srv.moments, next.s().pendingMoments, next.s().pendingDeletes, local.disk.has(pendingKey('uA'))]).toEqual([[], [], [], false]);
-    // Finding its id never sends the deleted moment's own points again.
-    expect(sent(h.srv, 'POST /api/moments').slice(when === 'after' ? 1 : 0).map((l) => l.payload.body.taps)).toEqual([[{ x: 0, y: 0 }]]);
+    expect([h.srv.moments, next.s().pendingMoments, next.s().pendingDeletes]).toEqual([[], [], []]);
+    // MB-780: by its client id (H-61); nothing of the deleted moment, and no empty one in its place, is ever sent.
+    const door = `DELETE /api/moments/by-client/${clientId}?forget=true`;
+    expect([sent(h.srv, door).length, sent(h.srv, 'POST /api/moments').length]).toEqual([1, when === 'after' ? 1 : 0]);
+    // H-61 leaves no tombstone and the save was never answered: once it can no longer land, the deletion is sent once more.
+    await next.s().flushPending();
+    expect(sent(h.srv, door)).toHaveLength(1);
+    next.account.clock += 61_000;
+    await next.s().flushPending();
+    expect([sent(h.srv, door).length, local.disk.has(pendingKey('uA'))]).toEqual([2, false]);
   });
 
   it('after a send whose answer was lost', async () => {
@@ -92,6 +99,26 @@ describe('MB-737: a moment deleted while it is on its way', () => {
     h.s().deletePending(h.s().pendingMoments[0].clientId);
     await h.s().flushPending();
     expect([h.srv.moments, h.s().pendingDeletes]).toEqual([[], []]);
+  });
+
+  it('a save that lands after the deletion did is deleted by the second one, in the next run too', async () => {
+    const local = new FakeLocal();
+    const h = await account({ local });
+    let late: unknown;
+    h.svc.moments.saveNote = async (m) => { late = m; return { ok: false, error: 'network error' }; };
+    h.s().tapPlate(POINT);
+    await h.s().saveMoment();
+    h.s().deletePending(h.s().pendingMoments[0].clientId);
+    await h.s().flushPending();
+    expect(h.s().pendingDeletes).toEqual([]);
+    await h.srv.http.request('POST', '/api/moments', late);
+    expect(h.srv.moments).toHaveLength(1);
+    h.s().dispose();
+    const next = await account({ local, srv: h.srv, boot: false });
+    next.account.clock += 61_000;
+    await next.s().boot();
+    await tick();
+    expect(h.srv.moments).toEqual([]);
   });
 
   it('one that never left the phone: nothing is sent about it', async () => {

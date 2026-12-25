@@ -186,7 +186,7 @@ describe('steer and boundaries (S-05, S-06)', () => {
     const presses = Math.round(P.STEER_MAX_CUM / P.STEER_STEP);
     for (let i = 0; i < presses; i += 1) {
       const a = await engine.steer({ userId, payload: { v: 3, setId, dir: 'softer', reqId: `r${i}`, msToTrackEnd: 60000 } });
-      expect(a).toEqual({ ok: true, appliesFrom: 'next', shift: -1 });
+      expect(a).toEqual({ ok: true, appliesFrom: 'next', shift: -1, rev: 0, fromIndex: 1, changed: false }); // BE-417: no songs were built here
     }
     expect(await engine.steer({ userId, payload: { v: 3, setId, dir: 'softer', reqId: 'over', msToTrackEnd: 60000 } }))
       .toEqual({ ok: false, code: 'STEER_LIMIT' });
@@ -201,7 +201,7 @@ describe('steer and boundaries (S-05, S-06)', () => {
     const setId = await playingSet(userId);
     const p = { v: 3, setId, dir: 'livelier', reqId: 'late', msToTrackEnd: P.LATE_CHANGE_CUTOFF_S * 1000 - 1 };
     const a = await engine.steer({ userId, payload: p });
-    expect(a).toEqual({ ok: true, appliesFrom: 'after_next', shift: 1 });
+    expect(a).toEqual({ ok: true, appliesFrom: 'after_next', shift: 1, rev: 0, fromIndex: 2, changed: false });
     expect(await engine.steer({ userId, payload: p })).toEqual({ ...a, duplicate: true });
     expect(await MomentRow.countDocuments({ userId, momentId: setId })).toBe(1);
     expect((await MomentRow.findOne({ userId, momentId: setId })).atTrack).toBe(2);

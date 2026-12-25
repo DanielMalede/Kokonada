@@ -7,7 +7,7 @@
 const mongoose = require('mongoose');
 const Moment = require('../models/Moment');
 const MomentRow = require('../models/MomentRow');
-const MomentTracks = require('../models/MomentTracks');
+const MomentTracks = require('../models/MomentTracks'); const SentenceReport = require('../models/SentenceReport'); // BE-843
 const { admitHealthProcessing } = require('../services/privacy/healthConsentGate');
 const { assertNotErasing, recheckAfterWrite } = require('../services/set/erasing');
 const { keyedPseudonym } = require('../utils/encryption');
@@ -61,6 +61,15 @@ async function findOwned(userId, momentId) {
   return Moment.findOne({ _id: momentId, userId });
 }
 
+/**
+ * BE-828 (H-61): the account's own note by the client id it saved it under. The filter is the account's, so another
+ * account's moment with the same id is never read: a miss and a stranger's id are the same null.
+ */
+async function findByClientId(userId, clientId) {
+  if (typeof clientId !== 'string') return null;
+  return Moment.findOne({ userId, clientId });
+}
+
 /** Ends the moment once: a retried end (RA-8) keeps the first end time. */
 async function endMoment(userId, momentId, endedAt = new Date()) {
   const m = await Moment.findOneAndUpdate({ _id: momentId, userId, status: { $ne: 'ended' } }, { $set: { status: 'ended', endedAt } }, { new: true });
@@ -76,6 +85,7 @@ async function rowsOf(userId, momentId) {
   return docs.map((r) => ({
     _id: r._id, userId: r.userId, momentId: r.momentId, src: r.src, kind: r.kind,
     d: r.d ?? null, bodyState: r.bodyState ?? null, at: r.at, atTrack: r.atTrack,
+    ...(typeof r.changed === 'boolean' ? { changed: r.changed } : {}),
   }));
 }
 
@@ -101,14 +111,14 @@ const rowIdOf = (userId, momentId, key) => Buffer
  * of the same key changes nothing and answers ok with the first row's id. It is an insert that finds the row there,
  * never an upsert, after the same checks: a repeat after a withdrawal writes nothing.
  */
-async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyState = null, source = null, at = new Date(), key = null }) {
+async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyState = null, source = null, at = new Date(), key = null, changed = undefined }) {
   await assertNotErasing(userId);
   if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return { ok: false, code: 'NOT_FOUND' };
   if (src === 'hr' && !(await admitHealthProcessing(userId))) return { ok: false, code: 'CONSENT_WITHDRAWN' };
   const _id = key ? rowIdOf(userId, momentId, key) : null;
   let row;
   try {
-    row = await MomentRow.create({ ...(_id ? { _id } : {}), userId, momentId, src, kind, d, bodyState, source, at, atTrack });
+    row = await MomentRow.create({ ...(_id ? { _id } : {}), userId, momentId, src, kind, d, bodyState, source, at, atTrack, changed });
   } catch (err) {
     if (_id && err && err.code === 11000) return { ok: true, rowId: _id, duplicate: true };
     throw err;
@@ -121,6 +131,20 @@ async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyS
 async function dropHrRow({ userId, momentId, key }) {
   const r = await MomentRow.deleteOne({ _id: rowIdOf(userId, momentId, key), userId, momentId, src: 'hr' });
   return { deleted: r.deletedCount };
+}
+
+/** BE-417: takes back the user's own steer rows that have not landed (`atTrack` past `after`) and point the way `d`. */
+async function dropWaitingSteers({ userId, momentId, d, after }) {
+  const ids = (await rowsOf(userId, momentId)).filter((r) => r.src === 'user' && r.kind === 'steer' && r.d === d && r.atTrack > after).map((r) => r._id);
+  if (!ids.length) return { deleted: 0 };
+  const r = await MomentRow.deleteMany({ _id: { $in: ids }, userId, momentId, src: 'user' });
+  return { deleted: r.deletedCount };
+}
+
+/** MB-763: the songs came after the press did, so its oldest `count` rows that way that had changed nothing now have. */
+async function markSteersChanged({ userId, momentId, d, count }) {
+  const ids = (await rowsOf(userId, momentId)).filter((r) => r.src === 'user' && r.kind === 'steer' && r.d === d && r.changed === false).slice(0, count).map((r) => r._id);
+  if (ids.length) await MomentRow.updateMany({ _id: { $in: ids }, userId, momentId, src: 'user' }, { $set: { changed: true } });
 }
 
 /** A withdrawal erases the src:'hr' rows in every moment (ADR-0020); `before` bounds it (D-08 rule). */
@@ -168,6 +192,17 @@ async function saveTracks({ userId, momentId, provider, tracks }) {
   }
 }
 
+/**
+ * BE-417: the songs that were heard, in order, in place of the built ones. Only on the row saveTracks wrote (never an
+ * insert: an erased row stays erased), and its age and its expiry stay.
+ */
+async function replaceTracks({ userId, momentId, tracks }) {
+  const clean = (tracks || []).filter((t) => t && typeof t.id === 'string' && t.id).slice(0, 50).map((t) => ({ id: t.id }));
+  if (!clean.length) return { matched: 0 };
+  const r = await MomentTracks.updateOne({ userId, momentId }, { $set: { tracks: clean } }, { runValidators: true });
+  return { matched: r.matchedCount };
+}
+
 const tracksOf = (userId, momentId) => MomentTracks.findOne({ userId, momentId, expiresAt: { $gt: new Date() } }).lean();
 
 async function setAnswers(userId, momentId, { fit, reasons, howNow, mode }) {
@@ -183,12 +218,13 @@ async function setAnswers(userId, momentId, { fit, reasons, howNow, mode }) {
   return m;
 }
 
-/** H-08: the moment, its rows and its tracks. A moment that is not there is already deleted. */
+/** H-08: the moment, its rows, its tracks and its sentence reports. A moment that is not there is already deleted. */
 async function deleteMoment(userId, momentId) {
   if (!isId(momentId)) return { deleted: 0 };
   const r = await Moment.deleteOne({ _id: momentId, userId });
   await MomentRow.deleteMany({ userId, momentId });
   await MomentTracks.deleteMany({ userId, momentId });
+  await SentenceReport.deleteMany({ userId, momentId });
   return { deleted: r.deletedCount };
 }
 
@@ -200,6 +236,6 @@ async function list(userId, { before = null, limit = 20 } = {}) {
 }
 
 module.exports = {
-  createSetMoment, createNote, findOwned, endMoment, rowsOf, hrSourcesOf, appendRow, dropHrRow, eraseHrRows, mirrorOffers,
-  saveTracks, tracksOf, setAnswers, deleteMoment, list, isId,
+  createSetMoment, createNote, findOwned, findByClientId, endMoment, rowsOf, hrSourcesOf, appendRow, dropHrRow, eraseHrRows, mirrorOffers,
+  saveTracks, replaceTracks, dropWaitingSteers, markSteersChanged, tracksOf, setAnswers, deleteMoment, list, isId,
 };

@@ -23,13 +23,13 @@ describe('accountServices', () => {
     expect(await s.outbox!.deletionConfirmed!('a', 'i')).toBe(false);
   });
 
-  it('the phone door: no mail app is false, copying and saving are unsupported, and the details carry no personal data', async () => {
+  it('the phone door: no mail app is false, copying and saving without their modules are unsupported, and the details carry no personal data', async () => {
     const d = phoneDevicePort();
-    jest.spyOn(Linking, 'canOpenURL').mockResolvedValueOnce(false);
+    jest.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error('no activity found'));
     expect(await d.openMail('a@b.co', 's', 'b')).toBe(false);
     expect(await d.copy('x')).toBe(false);
     expect(await d.saveExport('h', [])).toBe('unsupported');
-    expect(d.supportDetails()).toMatch(/^Kokonada .+ · Android /);
+    expect(d.supportDetails()).toMatch(/^Kokonada .+ · Android/);
   });
 
   describe('with the native modules', () => {
@@ -96,11 +96,12 @@ describe('accountServices', () => {
     expect(sizeLabelOf(n)).toBe(label);
   });
 
-  it('a mail app that opens gets the address, the subject and the body, encoded', async () => {
+  it('a mail app that opens gets the address, the subject and the body, encoded, though Android 11+ says no app can (MB-808)', async () => {
     const d = phoneDevicePort();
-    jest.spyOn(Linking, 'canOpenURL').mockResolvedValueOnce(true);
+    const can = jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(false);
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValueOnce(undefined as never);
     expect(await d.openMail('a@b.co', 'שלום', 'x y')).toBe(true);
     expect(open).toHaveBeenCalledWith(`mailto:a@b.co?subject=${encodeURIComponent('שלום')}&body=x%20y`);
+    can.mockRestore();
   });
 });

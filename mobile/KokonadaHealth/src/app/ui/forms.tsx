@@ -48,7 +48,7 @@ export function Field({ label, value, onChangeText, secure, error, hint, testID,
     <View style={styles.fieldBox}>
       <GlassPanel usage="tiles" radius={radius.note} style={[styles.field, error ? { borderWidth: BAD_EDGE_DP, borderColor: rgba(c.text1) } : null, editable ? null : styles.off]}>
         <View style={styles.flex}>
-          <View pointerEvents="none" style={styles.fieldLabel}><Txt v="caption" tone={2}>{label}</Txt></View>
+          <View pointerEvents="none" style={styles.fieldLabel}><Txt v="caption" tone={2} silent>{label}</Txt></View>
           <TextInput
             testID={testID ?? 'field'} accessibilityLabel={label} value={value} onChangeText={onChangeText}
             secureTextEntry={secure && !open} editable={editable} maxLength={maxLength} keyboardType={keyboard}

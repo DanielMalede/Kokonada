@@ -79,7 +79,7 @@ export function useHealthCardStates(): { hc: HcCardState; strap: StrapCardState 
  * What the consent record holds, for the page "ההסכמה לנתוני בריאות" (prototype L624-626): when it was agreed, which wording, in which language, when it
  * was withdrawn, the earlier wordings it replaced, and the fingerprint of the text. The server keeps grantedAt, withdrawnAt, consentVersion and locale on
  * every row (models/ConsentRecord.js) but GET /api/consent/status answers only {granted, currentVersion, staleVersion, grantId}, and no route lists the rows
- * or a text fingerprint, so the store carries none of it yet (requests.md). The page draws each line the moment the store has it.
+ * or a text fingerprint, so the store carries none of it yet (requests.md): `consentRow` here, never the store's `consentRecord`, which is one word (BE-863). The page draws each line the moment the store has it.
  */
 export type ConsentRecordView = {
   grantedAt: string; version: number; locale: 'he' | 'en'; withdrawnAt: string | null;
@@ -87,5 +87,5 @@ export type ConsentRecordView = {
   textHash?: string;
 };
 export function useConsentRecord(): ConsentRecordView | null {
-  return useApp((s) => (s as unknown as { consentRecord?: ConsentRecordView | null }).consentRecord ?? null);
+  return useApp((s) => (s as unknown as { consentRow?: ConsentRecordView | null }).consentRow ?? null);
 }

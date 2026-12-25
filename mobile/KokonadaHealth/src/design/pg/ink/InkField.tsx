@@ -2,8 +2,9 @@
 // the canvas with a linear filter (the prototype's blur(6px) over it is the phone trial FIELD_BLUR). At night the layer adds to the
 // ground ('plus', the prototype's 'lighter'); by day it lies over it. Nothing here runs on the JS thread once mounted:
 // the phase is grown by the frame callback and the image rebuilt by a derived value, so no React state ticks at 30 fps.
-// The derived value reads only the phase, a number the frame callback assigns on the 30 fps steps alone; the time left over
-// between steps lives in a shared value the derived value never reads, so a 60 Hz display wakes it 30 times a second, not 60.
+// The derived value reads only the phase, a number assigned on the 30 fps steps alone; the time left over between steps lives in a
+// shared value the derived value never reads, so a 60 Hz display wakes it 30 times a second, not 60. In the living scene the phase is
+// stepped by the scene's one clock (useInkLive.ts) and this file runs none of its own (UI-1067).
 // One offscreen surface, made by the first draw on the UI thread, serves every frame. The derived value's very first run is on
 // the JS thread, while the component renders; it draws a still picture in memory and touches no GPU (UI-954).
 import React, { useCallback, useEffect, useMemo } from 'react';
@@ -47,11 +48,16 @@ export function InkField({ effect, width, height, theme, palette, pebble, opacit
   const dark = theme === 'night';
   const args = { width, height, cx: pebble?.cx ?? width / 2, cy: pebble?.cy ?? height / 2, r: pebble?.r ?? 0, tt: 0, dark, palette };
   const params = useSharedValue<number[]>(inkUniforms(args));
-  const phase = useSharedValue(0);
+  const ownPhase = useSharedValue(0);
   const pendingMs = useSharedValue(0);
   const surface = useSharedValue<SkSurface | null>(null);
   const drawn = useSharedValue<SkImage[]>([]);
-  const speedValue = useSharedValue(speed);
+  const ownSpeed = useSharedValue(speed);
+  const phase = live ? live.ink : ownPhase;
+  const speedValue = live ? live.speed : ownSpeed;
+  // Named one by one: a worklet that says `live.place` captures all of `live`, and would wake for its every value.
+  const livePlace = live?.place;
+  const liveLook = live?.look;
   const { p, s, a } = palette;
   useEffect(() => {
     params.value = inkUniforms({ width, height, cx: pebble?.cx ?? width / 2, cy: pebble?.cy ?? height / 2, r: pebble?.r ?? 0, tt: 0, dark, palette: { p, s, a } });
@@ -66,16 +72,16 @@ export function InkField({ effect, width, height, theme, palette, pebble, opacit
     pendingMs.value = next.pendingMs;
     if (next.phase !== phase.value) phase.value = next.phase;
   }, [pendingMs, phase, speedValue]);
-  const frame = useFrameCallback(step, speed > 0);
+  const frame = useFrameCallback(step, !live && speed > 0);
   useEffect(() => {
-    frame.setActive(speed > 0);
-  }, [frame, speed]);
+    frame.setActive(!live && speed > 0);
+  }, [frame, live, speed]);
   const soften = useMemo(() => (blurred ? cellBlur(skia, width, height) : undefined), [blurred, skia, width, height]);
   const image = useDerivedValue(() => {
     let u: number[];
-    if (live) {
-      const at = live.place.value;
-      u = packInkUniforms(width, height, at.x, at.y, at.r, phase.value, dark, live.look.value.rgb);
+    if (livePlace && liveLook) {
+      const at = livePlace.value;
+      u = packInkUniforms(width, height, at.x, at.y, at.r, phase.value, dark, liveLook.value.rgb);
     } else {
       u = params.value.slice();
       u[TT_INDEX] = phase.value;

@@ -277,9 +277,12 @@ describe('SEC-BP-11 · one signature, one use, for one purpose and one account',
     }
   });
 
-  it('a Redis that cannot take the mark refuses; the nonce is not taken as fresh', async () => {
+  it('a Redis that cannot take the mark passes nobody, and says that it could not, not that the nonce was used (RA-317)', async () => {
     const inst = await proof(newPhone());
     mockRedis.outage.set = true;
+    await expect(verify(inst)).rejects.toMatchObject({ code: 'SPEND_UNAVAILABLE' });
+    mockRedis.outage.set = false;
+    expect((await verify(inst)).ok).toBe(true);
     expect(await verify(inst)).toEqual({ ok: false });
   });
 
@@ -304,6 +307,63 @@ describe('SEC-BP-11 · one signature, one use, for one purpose and one account',
     await expect(devices.verifyInstallation(user, inst)).rejects.toThrow(TypeError);
     await expect(devices.verifyInstallation(user, inst, { purpose: 'other', account: 'x' })).rejects.toThrow(TypeError);
     await expect(devices.verifyInstallation(user, inst, { purpose: 'sign_in', account: '' })).rejects.toThrow(TypeError);
+  });
+});
+
+describe('RA-317 · Redis is there and cannot take the mark: 503, and 400 only for a nonce that was used', () => {
+  const BUSY = [503, { code: 'UNAVAILABLE', retryAfterSec: expect.any(Number) }];
+  const USED = [400, { code: 'BAD_REQUEST' }];
+  const said = (res) => [res.status, res.body];
+  // The same request with the store away, back, and once more with the nonce it has used by then.
+  async function threeTimes(send, good = 200) {
+    mockRedis.outage.set = true;
+    const away = await send();
+    mockRedis.outage.set = false;
+    expect(said(away)).toEqual(BUSY);
+    expect((await send()).status).toBe(good);
+    expect(said(await send())).toEqual(USED);
+  }
+
+  it('a sign-in', async () => {
+    const phone = newPhone();
+    const installation = await proof(phone);
+    mockRedis.outage.set = true;
+    expect(said(await google(installation))).toEqual(BUSY);
+    expect(await Device.countDocuments({})).toBe(0);
+    mockRedis.outage.set = false;
+    await threeTimes(() => google(installation));
+  });
+
+  it('the erase token: the current one stays until a new one is given', async () => {
+    const phone = newPhone();
+    const { body } = await google(await proof(phone));
+    const installation = await proof(phone, { purpose: 'erase_token', account: `user:${body.user.id}` });
+    const send = () => request(app).post('/api/auth/erase-token').set(bearer(body.token)).send({ installation });
+    mockRedis.outage.set = true;
+    expect(said(await send())).toEqual(BUSY);
+    expect(await jtiOf(phone)).toBe(jwt.decode(body.eraseToken).jti);
+    mockRedis.outage.set = false;
+    await threeTimes(send);
+  });
+
+  it('"sign out other phones": nobody is signed out', async () => {
+    const phone = newPhone();
+    const { body } = await google(await proof(phone));
+    const before = (await User.findOne({}).lean()).authEpoch;
+    const installation = await proof(phone, { purpose: 'sign_out_others', account: `user:${body.user.id}` });
+    const send = (token) => request(app).post('/api/auth/sessions/revoke-others').set(bearer(token)).send({ reason: 'user', installation });
+    mockRedis.outage.set = true;
+    expect(said(await send(body.token))).toEqual(BUSY);
+    expect((await User.findOne({}).lean()).authEpoch).toBe(before);
+    mockRedis.outage.set = false;
+    const ok = await send(body.token);
+    expect(ok.status).toBe(200);
+    expect(said(await send(ok.body.token))).toEqual(USED);
+  });
+
+  it('any other failure is still the app\'s own error answer', async () => {
+    jest.spyOn(devices, 'issueNonce').mockRejectedValueOnce(new Error('boom'));
+    expect((await request(app).post('/api/auth/nonce').send({})).status).toBe(500);
   });
 });
 

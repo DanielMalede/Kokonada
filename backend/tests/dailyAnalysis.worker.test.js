@@ -35,6 +35,7 @@ const baselinesService = require('../app/services/biosonic/baselines');
 beforeEach(async () => {
   await Promise.all([
     MedicalProfile.deleteMany({}), VitalSample.deleteMany({}), MorningState.deleteMany({}), User.deleteMany({}),
+    ConsentRecord.deleteMany({}),
   ]);
 });
 
@@ -43,7 +44,14 @@ const DAY = 86400000;
 
 // J2 (BE-094, S1; fixture F3): the job processes a profile only while its account exists, so every user
 // these tests mean to be processed has a User doc, as every real user does.
-const account = (userId) => User.create({ _id: userId, ssoProvider: 'google', ssoId: `sso-${userId}`, email: `${userId}@example.com` });
+// SEC-BP-1: the job reads a user's health data only under a current grant, so each such user also holds one.
+const ConsentRecord = require('../app/models/ConsentRecord');
+const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consentState');
+const account = async (userId) => {
+  const user = await User.create({ _id: userId, ssoProvider: 'google', ssoId: `sso-${userId}`, email: `${userId}@example.com` });
+  await ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date() });
+  return user;
+};
 
 // Seed N days of plausible restingHeartRate + hrv VitalSample rows ending "yesterday" relative
 // to `now`, plus a MedicalProfile whose lastNightSleep buckets to yesterday.

@@ -13,17 +13,18 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { Card, CardTitle, PageScroll, Para } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import { useOnce } from './useOnce';
+import { todayText } from '../../../i18n/v3/format';
 
 export function LockPreviewScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, paused, offer } = useApp(useShallow((s) => ({ phase: s.set.phase, paused: !s.player.playing && s.set.phase === 'playing', offer: s.set.offer })));
+  const { phase, paused, offer, lang } = useApp(useShallow((s) => ({ phase: s.set.phase, paused: !s.player.playing && s.set.phase === 'playing', offer: s.set.offer, lang: s.lang })));
   const inSet = phase === 'playing' || phase === 'ended';
   const line: StrKey = !inSet ? 'lock.remind' : paused ? 'lock.paused' : offer ? 'lock.continues' : 'lock.setOn';
   return (
     <PageScroll testID="lock">
       <BackBar label={tr('nav.you')} onPress={() => a.back()} />
-      <Para size={12} style={{ textAlign: 'center' }}>{tr('lock.date')}</Para>
+      <Para size={12} style={{ textAlign: 'center' }}>{todayText(lang, new Date())}</Para>
       <Card testID="lock-card">
         <CardTitle>{tr(inSet ? 'lock.active' : 'lock.remind')}</CardTitle>
         <Para>{tr(inSet ? line : 'lock.remindTap')}</Para>
@@ -49,7 +50,7 @@ export function AppLockScreen() {
     if (r === 'error') a.openSheet({ kind: 'bio', for: 'unlock' });
   };
   return (
-    <PageScroll testID="applock" top={0} footer={<PrimaryButton label={tr('applock.open')} busy={once.busy} onPress={() => { void open(); }} />}>
+    <PageScroll testID="applock" top={0} pinned footer={<PrimaryButton label={tr('applock.open')} busy={once.busy} onPress={() => { void open(); }} />}>
       <PebbleSpace />
       <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr('applock.title')}</PGText>
       <Para style={{ textAlign: 'center' }}>{tr('applock.sub')}{playing ? ` ${tr('applock.music')}` : ''}</Para>

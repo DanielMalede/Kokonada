@@ -44,11 +44,14 @@ export type SurfaceInput = {
   afterMode: boolean;
   /** The body screen's own reading (its pulse), which is what that screen shows. */
   pulseWord: BodyState | null;
+  /** The mean of the points as they last left the board (moodNow :376: after the taps and a live body). */
+  lastMood?: Tap | null;
 };
 
-export function surfaceMoodOf({ screen, taps, bodyState, afterMode, pulseWord }: SurfaceInput): Required<SurfaceMood> {
-  const mean = taps.length ? meanOf(taps) : null;
-  const point = mean ? { valence: mean.x, arousal: mean.y } : null;
+export function surfaceMoodOf({ screen, taps, bodyState, afterMode, pulseWord, lastMood = null }: SurfaceInput): Required<SurfaceMood> {
   const body = screen === 'body' ? pulseWord : afterMode ? null : bodyState;
+  // UI-1001: with no points and no body word the colour stays on the last mood, between screens (:221, :376).
+  const mean = taps.length ? meanOf(taps) : body === null ? lastMood : null;
+  const point = mean ? { valence: mean.x, arousal: mean.y } : null;
   return { point, body, recency: body !== null ? LIVE_RECENCY : STALE_RECENCY };
 }

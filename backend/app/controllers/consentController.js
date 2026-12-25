@@ -7,7 +7,20 @@
 const {
   recordConsent, withdrawConsent, getConsentStatus, HEALTH_CONSENT_PURPOSE,
 } = require('../services/privacy/consent');
-const { getConsentStatusWithGrant } = require('../services/privacy/consentState');
+const {
+  getConsentStatusWithGrant, CURRENT_CONSENT_VERSION, CONSENT_DATA_CATEGORIES,
+} = require('../services/privacy/consentState');
+
+// SEC-BP-2: a grant over the wire is recorded only from a client built against this version (clientVersion equal to
+// CURRENT_CONSENT_VERSION, never absent) that names exactly this version's categories, in any order, each once. The
+// live phone sends both (mobile consentApi.ts grantConsent). Anything else would record a person as a current grantor
+// of terms they were not shown, so it gets the answer an outdated app already handles (409 stale_client) and no row.
+function isThisVersionsGrant({ clientVersion, dataCategories }) {
+  if (clientVersion !== CURRENT_CONSENT_VERSION) return false;
+  if (!Array.isArray(dataCategories) || dataCategories.length !== CONSENT_DATA_CATEGORIES.length) return false;
+  const sent = new Set(dataCategories);
+  return sent.size === CONSENT_DATA_CATEGORIES.length && CONSENT_DATA_CATEGORIES.every((c) => sent.has(c));
+}
 const { userLogId, closedErrorType } = require('../services/privacy/logId');
 
 // H3b (DT-S6 W-A) — a withdrawal must also reach the user's OPEN sockets. Each one holds the last
@@ -34,8 +47,8 @@ async function withholdLiveSockets(userId) {
 
 // POST /api/consent  — body { purpose, dataCategories, clientVersion, appVersion, locale }
 // clientVersion (resilience-audit finding) is the contract version the CALLER's consent copy/
-// categories were built against; optional for back-compat, but a mismatch is rejected (409)
-// before anything is recorded — see services/privacy/consent.recordConsent.
+// categories were built against. Required (SEC-BP-2), with exactly this version's dataCategories: an absent or other
+// version, or other categories, is rejected (409 stale_client) before anything is recorded.
 // appVersion and locale (MB-062, REG-034): the build the grant was given in, which names the rendered
 // consent screen, and the device's language setting (not the screen's language: the
 // consent text has no translation yet). Optional for back-compat.
@@ -43,6 +56,9 @@ exports.grantConsent = async (req, res, next) => {
   try {
     const { purpose, dataCategories, clientVersion, appVersion, locale } = req.body || {};
     if (!purpose) return res.status(400).json({ error: 'purpose is required' });
+    if (!isThisVersionsGrant({ clientVersion, dataCategories })) {
+      return res.status(409).json({ error: 'stale_client', currentVersion: CURRENT_CONSENT_VERSION });
+    }
     const result = await recordConsent(req.user._id, { purpose, dataCategories, clientVersion, appVersion, locale });
     if (!result.ok) return res.status(409).json({ error: result.reason, currentVersion: result.currentVersion });
     // Echo the fresh, canonical status so the client confirms the new state in one round trip, with the new

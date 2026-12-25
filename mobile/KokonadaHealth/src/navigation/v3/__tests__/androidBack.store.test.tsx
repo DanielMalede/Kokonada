@@ -40,17 +40,21 @@ describe('the store\'s half of the table', () => {
     h.s().back();
     expect([h.s().sheet, h.s().screen, h.s().appLock.on]).toEqual([null, 'you', false]);
   });
-  it(':986 a deletion or an export under way, over a sheet: a word, and nothing changes', async () => {
+  it(':986 a deletion under way, over a sheet: a word, and nothing changes', async () => {
     const h = await signedIn();
     h.s().openSheet({ kind: 'del' });
     h.store.setState({ deletion: { ...h.s().deletion, phase: 'busy' } });
     h.s().back();
     expect([h.s().sheet, h.s().toast?.key]).toEqual([{ kind: 'del' }, 'saving.wait']);
+  });
+  // UI-1104: the export sheet says "you can close" (L679) and the store finishes the file with the sheet closed (it says so in a toast,
+  // exp.readyLater), so Android's back closes it like the cross does; the prototype's :986 "wait" answer for it would contradict that line.
+  it('an export under way: back closes the sheet and the export goes on', async () => {
     const e = await signedIn();
     e.s().openSheet({ kind: 'exp' });
     e.store.setState({ exportView: { phase: 'busy', handle: null, sizeLabel: null } });
     e.s().back();
-    expect([e.s().sheet, e.s().toast?.key]).toEqual([{ kind: 'exp' }, 'saving.wait']);
+    expect([e.s().sheet, e.s().toast?.key, e.s().exportView.phase]).toEqual([null, undefined, 'busy']);
   });
   it(':987 a consent being saved: a word, and the screen stays; once it was answered back works again', async () => {
     const h = await signedIn();
@@ -183,9 +187,9 @@ describe('the press itself, through every listener on the screen', () => {
     await act(() => tick());
     expect([h.s().sheet, h.s().toast?.key]).toEqual([null, 'bgi.toastNo']);
   });
-  it('an export under way keeps its sheet and says why', async () => {
+  it('an export under way: the press closes the sheet, which the sheet itself says it may do', async () => {
     const h = await at((x) => { x.s().go('you'); x.s().openSheet({ kind: 'exp' }); x.store.setState({ exportView: { phase: 'busy', handle: null, sizeLabel: null } }); });
     expect(await press()).toBe(true);
-    expect([h.s().sheet, h.s().toast?.key]).toEqual([{ kind: 'exp' }, 'saving.wait']);
+    expect([h.s().sheet, h.s().toast?.key, h.s().exportView.phase]).toEqual([null, undefined, 'busy']);
   });
 });

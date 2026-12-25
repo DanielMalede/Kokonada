@@ -39,12 +39,12 @@ const V2_SOCKET: Record<string, string[]> = {
 const V3_SOCKET: Record<string, string[]> = {
   set_start: ['contextKey', 'from', 'lang', 'reqId', 'taps', 'tz', 'v'],
   set_playing: ['setId', 'startedAt', 'v'],
-  set_boundary: ['cause', 'setId', 'toIndex', 'v'],
+  set_boundary: ['cause', 'setId', 'toIndex', 'trackId', 'v'],
   steer_set: ['dir', 'msToTrackEnd', 'reqId', 'setId', 'v'],
   set_end: ['at', 'reason', 'setId', 'v'],
   set_playback: ['at', 'setId', 'state', 'v'],
   offer_shown: ['offerId', 'setId', 'surface', 'v'],
-  offer_answer: ['accept', 'idemKey', 'offerId', 'setId', 'surface', 'v'],
+  offer_answer: ['accept', 'idemKey', 'msToTrackEnd', 'offerId', 'setId', 'surface', 'v'],
 };
 const HTTP: Record<string, string[]> = {
   'GET /api/plan/next': [],
@@ -56,6 +56,7 @@ const HTTP: Record<string, string[]> = {
   'GET /api/moments/:id': [],
   'PUT /api/moments/:id/answers': ['fit', 'howNow', 'mode', 'reasons'],
   'DELETE /api/moments/:id': [],
+  'DELETE /api/moments/by-client/:id': [],
   'GET /api/learned': [],
   'DELETE /api/learned/facets/:id': [],
   'POST /api/learned/reset': [],
@@ -65,7 +66,7 @@ const HTTP: Record<string, string[]> = {
 };
 const routeKey = (method: string, path: string) => {
   const p = path.split('?')[0];
-  const generic = p.replace(/^(\/api\/(?:moments|sets|learned\/facets))\/[^/]+/, '$1/:id');
+  const generic = p.replace(/^(\/api\/moments\/by-client)\/[^/]+$/, '$1/:id').replace(/^(\/api\/(?:moments|sets|learned\/facets))\/(?!by-client\/)[^/]+/, '$1/:id');
   return `${method} ${generic}`;
 };
 // Header names the clients may set; a value may never carry the canary either way.

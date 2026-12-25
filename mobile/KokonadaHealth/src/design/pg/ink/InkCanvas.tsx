@@ -35,7 +35,7 @@ export type InkCanvasProps = {
   scene?: InkSceneTarget;
   /** The person's own "living background" switch (prototype S.fieldOn :398, :400). Off: the field stands still and fainter; the pebble lives on. */
   fieldOn?: boolean;
-  /** The phone's battery saver is on: a tap does not bloom (prototype:403). */
+  /** The phone's battery saver is on: a tap does not bloom (prototype:403), and a resting scene is drawn 15 times a second (UI-1068). */
   saver?: boolean;
   width: number;
   height: number;
@@ -107,7 +107,7 @@ const DrawnCanvas = React.memo(function DrawnCanvas({ scene, fieldOn = true, sav
   const at = scene ? scene.place : pebble;
   const place = { x: at?.cx ?? width / 2, y: at?.cy ?? height / 2, r: at?.r ?? 0, ink: scene ? scene.place.opacity : 1 };
   const plateR = plateRadius(place.r);
-  const live = useInkLive({ theme, place, mood: scene ? scene.mood : null, palette, mk, opacity: field?.opacity ?? 0, fieldOn, animate: breathing, blooms: breathing && !frozen && !saver, plateR });
+  const live = useInkLive({ theme, place, mood: scene ? scene.mood : null, palette, mk, opacity: field?.opacity ?? 0, fieldOn, animate: breathing, blooms: breathing && !frozen && !saver, saver, height, plateR });
   const beads = useBeads();
   const scale = Math.min(width / PEBBLE.layout.baseScreen.widthDp, height / BASE_HEIGHT);
 

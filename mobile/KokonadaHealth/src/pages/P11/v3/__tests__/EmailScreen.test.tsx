@@ -4,6 +4,7 @@ import React from 'react';
 import { accountMount, act, flushAll, typeInto } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { press, texts, byTestId, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
+import { isolated } from '../../../../i18n/v3/format';
 import { peekSignupSecret, clearSignupSecret } from '../../../../state/v3/signupSecret';
 import { EmailScreen } from '../EmailScreen';
 
@@ -27,7 +28,7 @@ describe('P11 email', () => {
   it('signup: the code step appears, six digits verify on their own and the account is signed in', async () => {
     const h = await accountMount({ emailAccounts: true });
     const r = await toCodeStep(h);
-    expect(texts(r.root)).toContain(he('e.sent.signup', { email: MAIL }));
+    expect(texts(r.root)).toContain(he('e.sent.signup', { email: isolated(MAIL) }));
     await typeInto(r.root, he('e.code.label'), h.account.lastCode(MAIL));
     await flushAll();
     expect(h.s().session?.email).toBe(MAIL);

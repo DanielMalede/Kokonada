@@ -32,7 +32,7 @@ async function playingSet(userId) {
   expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(true);
   return s.setId;
 }
-const change = (userId, setId, offerId) => engine.applyHrShift({ userId, setId, d: -1, offerId, appliesFrom: 'next' });
+const change = (userId, setId, offerId) => engine.applyHrShift({ userId, setId, src: 'hr', d: -1, offerId, appliesFrom: 'next' });
 const state = (userId, setId) => live.get(engine.keyOf.live(userId, setId));
 
 test('a withdrawal erases the ids with the shifts, and a re-send under a new grant applies nothing', async () => {

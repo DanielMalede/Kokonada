@@ -6,6 +6,7 @@ it.each([
   ['CONFLICT', 'expired.title'],
   ['BAD_REQUEST', 'notme.failed'],
   ['CANNOT_SIGN', 'notme.failed'],
+  ['UNAVAILABLE', 'notme.failed'], // RA-317: 503, the server could not check just now
 ])('%s says %s, and the person stays signed in', async (code, key) => {
   const h = await accountHarness({ signedIn: true });
   h.s().go('vault');

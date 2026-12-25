@@ -16,8 +16,9 @@ const codes = require('./codes');
 const devices = require('./devices');
 const sessions = require('./sessions');
 const loginThrottle = require('./loginThrottle');
-const { bumpEpoch } = require('./epoch');
+const { bumpEpoch, moveEpoch } = require('./epoch');
 const { hashPassword } = require('./emailAccounts');
+const { dropOtherAddress } = require('./googleLink');
 const { unverifiedSquatter, claimSquatter } = require('./squatter');
 const mail = require('../mail');
 const P = require('./params');
@@ -53,13 +54,15 @@ async function deviceModel(userId, did) {
 
 // ── H-38 ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-async function changePassword({ user, did, jti, ip }, { currentPassword, newPassword } = {}) {
+// `tell(message)`: what the sockets are to be told once the route has answered (BE-856).
+async function changePassword({ user, did, jti, ip, tell }, { currentPassword, newPassword } = {}) {
   const { identity, refusal } = await checkCurrent(user, currentPassword, ip);
   if (refusal) return refusal;
   if (checkPassword(newPassword, user.email)) return err(400, 'WEAK_PASSWORD');
   await Identity.updateOne({ _id: identity._id }, { $set: { passwordHash: await hashPassword(newPassword) } });
-  const ep = await bumpEpoch(user._id, 'password_reset', { keepDid: did, keepJti: jti });
+  const ep = await moveEpoch(user._id);
   if (ep === null) return err(401, 'UNAUTHENTICATED');
+  tell({ userId: user._id, ep, reason: 'password_reset', keepDid: did, keepJti: jti });
   await codes.cancelAll({ emailHash: codes.emailHash(user.email), userId: user._id });
   await mail.send('password_changed', { to: user.email, vars: {} });
   return out(200, await sessions.issueFor(await User.findById(user._id), { did, ep }));
@@ -125,7 +128,7 @@ async function moveAddress(userId, from, to) {
 
 // ── H-40 ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-async function confirmEmailChange({ user, did, jti }, { code } = {}) {
+async function confirmEmailChange({ user, did, jti, tell }, { code } = {}) {
   const pending = await EmailChange.findOne({ userId: user._id, confirmedAt: null, undoneAt: null }).sort({ createdAt: -1 });
   if (!pending) return err(400, 'CODE_EXPIRED');
   const newEmail = pending.newEmail;
@@ -139,7 +142,9 @@ async function confirmEmailChange({ user, did, jti }, { code } = {}) {
   const undoToken = `keu_${crypto.randomBytes(32).toString('base64url')}`;
   const undoUntil = new Date(now.getTime() + P.EMAIL_UNDO_DAYS * DAY_MS);
   await EmailChange.updateOne({ _id: pending._id }, { $set: { confirmedAt: now, undoTokenHash: sha256(undoToken), undoUntil } });
-  const ep = await bumpEpoch(user._id, 'email_changed', { keepDid: did, keepJti: jti });
+  const ep = await moveEpoch(user._id);
+  if (ep === null) return err(401, 'UNAUTHENTICATED');
+  tell({ userId: user._id, ep, reason: 'email_changed', keepDid: did, keepJti: jti });
   await codes.cancelAll({ emailHash: codes.emailHash(oldEmail), userId: user._id, now });
   // Mail 9, to the OLD address: when, from which phone, and the single-use undo until when (spec r20).
   await mail.send('email_changed', {
@@ -188,6 +193,7 @@ async function undoEmailChange({ undoToken } = {}) {
     }
     if (!(await moveAddress(userId, current.email, target))) return giveBack(err(409, 'CONFLICT'));
   }
+  await dropOtherAddress(userId, target); // H-69: whoever held the undone address may have linked their own Google account
   // The other links of this account died with this one: spent, they would send the account somewhere else.
   await EmailChange.updateMany({ userId, _id: { $ne: row._id }, undoneAt: null }, { $set: { undoneAt: now } });
 

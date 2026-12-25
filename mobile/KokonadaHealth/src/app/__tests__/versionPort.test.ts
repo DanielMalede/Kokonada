@@ -68,7 +68,7 @@ describe('the request', () => {
 
   it.each([
     ['a 500', { status: 500, body: { error: 'x' } } as Reply],
-    ['a 503 maintenance', { status: 503, body: { code: 'MAINTENANCE' } } as Reply],
+    ['a 503', { status: 503, body: { code: 'UNAVAILABLE' } } as Reply],
     ['HTML with status 200 (a captive portal)', { status: 200, text: '<html>log in</html>' } as Reply],
     ['a 404 JSON', { status: 404, body: { status: 'ok', minBuild: 99 } } as Reply],
     ['no network', 'network' as Reply],

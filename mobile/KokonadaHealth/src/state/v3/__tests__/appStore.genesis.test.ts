@@ -3,7 +3,7 @@
 // set that became ready behind another app waits for the press. Over the stateful fake server and player.
 import { accountHarness } from './__fixtures__/accountHarness';
 import { genFailOf } from '../genesis';
-import { GEN_BUSY_RETRY_MS, GEN_OFF_GRACE_MS, GEN_SLOW_MS } from '../../../app/params';
+import { GEN_BUSY_RETRY_MS, GEN_OFF_GRACE_MS, GEN_SLOW_MS, GEN_STEP_2_MS } from '../../../app/params';
 
 type H = Awaited<ReturnType<typeof accountHarness>>;
 beforeEach(() => { jest.useFakeTimers(); });
@@ -19,7 +19,6 @@ async function building(): Promise<H> {
   expect(h.s().set.phase).toBe('building');
   return h;
 }
-const say = (h: H, code: string) => h.srv.push('playlist_building', { reqId: h.s().set.reqId, code });
 const done = (h: H) => {
   const reqId = h.s().set.reqId!;
   const [setId, held] = [...h.srv.sets.entries()].find(([, v]) => v.reqId === reqId)!;
@@ -28,15 +27,12 @@ const done = (h: H) => {
 const starts = (h: H) => h.srv.log.filter((l) => l.event === 'set_start').length;
 
 describe('genSlow (L973)', () => {
-  it('is said once the stage took longer than the agreed wait, goes when the stage moves on, and comes back if the next one drags', async () => {
+  it('is said once a stage took longer than the agreed wait, counted again from the second stage, and goes when the set is there', async () => {
     const h = await building();
+    await tick(GEN_STEP_2_MS); // the second stage starts, and its wait with it
     await tick(GEN_SLOW_MS - 1);
     expect(h.s().genSlow).toBe(false);
     await tick(1);
-    expect(h.s().genSlow).toBe(true);
-    say(h, 'ASSEMBLING');
-    expect(h.s().genSlow).toBe(false);
-    await tick(GEN_SLOW_MS);
     expect(h.s().genSlow).toBe(true);
     done(h);
     await tick();
@@ -45,7 +41,8 @@ describe('genSlow (L973)', () => {
 
   it('leaving the build ends it: "save without music" keeps the points as a moment, and nothing is said later', async () => {
     const h = await building();
-    await tick(GEN_SLOW_MS);
+    await tick(GEN_STEP_2_MS + GEN_SLOW_MS);
+    expect(h.s().genSlow).toBe(true);
     void h.s().saveWithoutMusic();
     await tick(GEN_SLOW_MS * 2);
     expect([h.s().genSlow, h.s().screen, h.srv.moments.length]).toEqual([false, 'session', 1]);

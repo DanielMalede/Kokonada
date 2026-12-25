@@ -13,6 +13,7 @@ import { Dialog } from '../../../app/ui/forms';
 import { EqualPair, ErasureDialog, GlassButton, PrimaryButton, QuietButton, Sheet, SystemSheet, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, stroke } from '../../../app/theme/pebble';
 import { BusyCta } from '../../P12/v3/entryKit';
+import { useOnce } from '../../../app/ui/useOnce';
 
 /** The prototype's sheet text: 14 px, text.2, line height 1.55 (every sheet body in P6). */
 const BODY_LH = 14 * 1.55;
@@ -56,7 +57,7 @@ export function SpotifySheet() {
     return (
       <Sheet onClose={close} testID="spotify-sheet"
         actions={<><BusyCta text={tr('spotify.waiting')} /><QuietButton underline label={tr('common.cancel')} onPress={() => a.spotifyCancel()} /></>}>
-        <Txt v="voiceS">{tr('spotify.going')}</Txt>
+        <Txt v="voiceS" role="text">{tr('spotify.going')}</Txt>
         <SheetBody>{tr('spotify.intro')}</SheetBody>
       </Sheet>
     );
@@ -73,7 +74,7 @@ export function SpotifySheet() {
   return (
     <Sheet onClose={close} testID="spotify-sheet"
       actions={<><PrimaryButton label={tr('spotify.go')} onPress={() => { void a.spotifyGo(); }} /><QuietButton underline label={tr('common.cancel')} onPress={() => a.spotifyNoMusic()} /></>}>
-      <Txt v="voiceS">{tr('spotify.going')}</Txt>
+      <Txt v="voiceS" role="text">{tr('spotify.going')}</Txt>
       <SheetBody>{tr('spotify.intro')}</SheetBody>
     </Sheet>
   );
@@ -113,8 +114,9 @@ export function SpNotListedSheet() {
 export function SpReconnDialog() {
   const tr = useT();
   const a = useActions();
+  const revoked = useApp((s) => s.device.spotify === 'revoked'); // that person disconnected nothing (MB-811)
   return (
-    <Question title={tr('sprc.title')} body={tr('sprc.body')} cancel={tr('common.cancel')} confirm={tr('sprc.go')}
+    <Question title={tr('sprc.title')} body={tr(revoked ? 'sprc.bodyRevoked' : 'sprc.body')} cancel={tr('common.cancel')} confirm={tr('sprc.go')}
       onCancel={() => a.closeSheet()} onConfirm={() => a.spotifyReconnect()} testID="spreconn-dialog" />
   );
 }
@@ -124,13 +126,15 @@ export function SpotOffDialog() {
   const a = useActions();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const go = async () => {
+  // One disconnect at a time (UI-991): two taps in one frame, before "busy" drew, sent two; a throw left the dialog busy.
+  const once = useOnce();
+  const go = () => once.run(async () => {
     setBusy(true);
     setFailed(false);
-    const r = await a.spotifyDisconnect();
+    const r = await a.spotifyDisconnect().catch(() => 'failed' as const);
     setBusy(false);
     if (r === 'failed') setFailed(true);
-  };
+  });
   return (
     <ErasureDialog title={tr('spoff.title')} lines={[tr('spoff.body')]} cannotRestore={tr('spoff.cannot')}
       confirm={tr('spoff.go')} cancel={tr('spoff.keep')} busy={busy} onBusy={() => a.showToast('saving.wait')} failed={failed ? tr('spoff.failed') : undefined}
@@ -186,8 +190,9 @@ export function BleLocSheet() {
 export function HcDiscDialog() {
   const tr = useT();
   const a = useActions();
+  const once = useOnce();
   return (
     <Question title={tr('hcd.title')} body={tr('hcd.body')} cancel={tr('hcd.keep')} confirm={tr('hcd.go')}
-      onCancel={() => a.closeSheet()} onConfirm={() => { void a.hcDisconnect(); }} testID="hcdisc-dialog" />
+      onCancel={() => a.closeSheet()} onConfirm={() => { void once.run(() => a.hcDisconnect().catch(() => undefined)); }} testID="hcdisc-dialog" />
   );
 }

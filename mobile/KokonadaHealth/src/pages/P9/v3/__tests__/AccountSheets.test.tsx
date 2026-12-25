@@ -181,14 +181,16 @@ describe('export and sharing', () => {
     expect(h.phone.exportShared).toHaveLength(1);
   });
 
-  it('offline: the export button is off and the line says why', async () => {
+  // LOOK-3 (L679): offline, a note and "close" take the place of the start button, as the prototype draws it.
+  it('offline: the line says why and there is no start button, only "close"', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
     h.s().setOnline(false);
     h.s().openSheet({ kind: 'exp' });
     const r = await h.mount(<Blank />);
     expect(texts(r.root)).toContain(he('exp.offline'));
-    expect(button(r.root, he('exp.go')).props.disabled).toBe(true);
+    expect(() => button(r.root, he('exp.go'))).toThrow();
+    expect(byTestId(r.root, 'exp-close')).toHaveLength(1);
   });
 
   it('an email account without a screen lock is asked for the password before the export', async () => {
@@ -381,14 +383,58 @@ describe('lost phone, rights, support and terms', () => {
     expect(all.indexOf(he('termschg.alt'))).toBeGreaterThan(all.indexOf(he('termschg.ok')));
   });
 
-  it('a sentence report needs a reason first and says plainly when the server cannot take it yet', async () => {
+  // BE-843 (H-13): the report names the sentence by its key and its moment; the text the person read never leaves the phone.
+  const setMoment = (h: Awaited<ReturnType<typeof accountMount>>, momentId: string) => {
+    h.srv.moments.unshift({ momentId, kind: 'set', createdAt: '2026-12-20T10:00:00Z', endedAt: null, taps: [], contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0 } as never);
+  };
+
+  it('a sentence report needs a reason first, then sends the moment and the key, never the sentence; the server keeps it once', async () => {
     const h = await accountMount();
-    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה' });
+    h.signIn(GOOGLE);
+    setMoment(h, 'm-set');
+    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'm-set', sentenceKey: 'rcpt.head.down' });
     const r = await h.mount(<Blank />);
     expect(button(r.root, he('aireport.send')).props.disabled).toBe(true);
     await press(r.root, he('aireport.untrue'));
     await press(r.root, he('aireport.send'));
     await flushAll();
-    expect(texts(r.root)).toContain(he('aireport.unavailable'));
+    expect(h.srv.reports).toEqual([{ momentId: 'm-set', sentenceKey: 'rcpt.head.down', reason: 'untrue', lang: 'he' }]);
+    expect(JSON.stringify(h.srv.reports)).not.toContain('משפט לדוגמה');
+    expect(h.s().sheet).toBeNull();
+    // A second report of the same sentence is the same one to the server.
+    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'm-set', sentenceKey: 'rcpt.head.down' });
+    await flushAll();
+    await press(r.root, he('aireport.offensive'));
+    await press(r.root, he('aireport.send'));
+    await flushAll();
+    expect(h.srv.reports).toHaveLength(1);
+    expect(h.s().sheet).toBeNull();
+  });
+
+  // BE-848: offline, the report is kept and the sheet closes with the prototype's sentence (:963); a 404 is not kept.
+  it('a sentence report offline is kept and the sheet closes saying it goes when the line is back; one the server cannot take says so', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    setMoment(h, 'm-set');
+    h.s().setOnline(false);
+    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'm-set', sentenceKey: 'rcpt.head.auto' });
+    const r = await h.mount(<Blank />);
+    await press(r.root, he('aireport.other'));
+    await press(r.root, he('aireport.send'));
+    await flushAll();
+    expect([h.s().sheet, h.s().toast?.key]).toEqual([null, 'aireport.queued']);
+    expect(h.srv.reports).toEqual([]);
+    h.s().setOnline(true);
+    await h.s().flushPending();
+    expect(h.srv.reports).toEqual([{ momentId: 'm-set', sentenceKey: 'rcpt.head.auto', reason: 'other', lang: 'he' }]);
+    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'no-such', sentenceKey: 'rcpt.head.auto' });
+    await flushAll();
+    await press(r.root, he('aireport.other'));
+    await press(r.root, he('aireport.send'));
+    await flushAll();
+    // the server said 404: the moment is gone, which is not "offline" (W-14 follow-up, coordinator)
+    expect(texts(r.root)).toContain(he('aireport.gone'));
+    expect(texts(r.root)).not.toContain(he('e.err.offline'));
+    expect(h.s().pendingReports).toEqual([]);
   });
 });

@@ -1,5 +1,8 @@
 const crypto = require('crypto');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
+const { verifyTyped } = require('../services/auth/typedTokens');
+const { takeBatch } = require('../services/wearable/healthBatchBudget');
+const { takeSignedIn } = require('../services/limits/signedInBudget');
 
 const WATCH_INGEST_PATH = '/api/integrations/watch/hr';
 
@@ -10,7 +13,33 @@ function isWatchIngest(req) {
   return url.split('?')[0] === WATCH_INGEST_PATH;
 }
 
-exports.apiLimiter = rateLimit({
+const HEALTH_BATCH_PATH = '/api/integrations/health/batch';
+const ME_PATH = '/api/auth/me';
+
+// The path as the router matches it: any case, and a slash at the end is the same route. Read from the parsed path, never from
+// originalUrl, which carries a whole address when the request line does, so no spelling moves a call to a wider budget.
+function routedPath(req) {
+  let path = `${req.baseUrl || ''}${req.path || ''}`.toLowerCase();
+  while (path.endsWith('/')) path = path.slice(0, -1);
+  return path;
+}
+
+// The account of an access token this server signed and that has not ended, or null (no token, a forged, ended or other
+// one). This names a budget and nothing more: the route's own sign-in decides, as before.
+function accountOf(req) {
+  const header = req.headers?.authorization;
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
+  try {
+    const { userId } = verifyTyped(header.slice(7), ['access']).claims;
+    return typeof userId === 'string' && userId ? userId : null;
+  } catch { return null; }
+}
+
+// BE-859: the routes a valid token does not widen: everything under /api/auth (sign-in, refresh, codes, password and e-mail
+// change, export, deletion) but the read of one's own account. Several of them have no other limit for an address.
+const keepsAddressLimit = (req, path) => (path === '/api/auth' || path.startsWith('/api/auth/')) && !(req.method === 'GET' && path === ME_PATH);
+
+const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 min
   max: 100,
   standardHeaders: true,
@@ -18,6 +47,26 @@ exports.apiLimiter = rateLimit({
   skip: isWatchIngest, // watch streaming is governed by watchLimiter instead
   message: { error: 'Too many requests — please try again later' },
 });
+
+// The limit over all of /api/, before the sign-in reads the database, so a session that was revoked is counted as well:
+//   the watch's ingest       its own limiter (watchLimiter)
+//   the health upload        its account's own budget (BE-857, P-37), outside the two below
+//   a valid access token     300 in 15 minutes for its account, 1,000 for its address (BE-859, P-38)
+//   everything else          100 in 15 minutes for its address
+exports.apiLimiter = async (req, res, next) => {
+  const path = routedPath(req);
+  const account = isWatchIngest(req) || keepsAddressLimit(req, path) ? null : accountOf(req);
+  if (account === null) return generalLimiter(req, res, next);
+  const upload = req.method === 'POST' && path === HEALTH_BATCH_PATH;
+  let taken;
+  try { taken = await (upload ? takeBatch(account) : takeSignedIn(account, ipKeyGenerator(req.ip))); } catch (err) { return next(err); }
+  if (taken.ok) return next();
+  res.set('Retry-After', String(taken.retryAfterSec));
+  return res.status(429).json({
+    error: upload ? 'Too many health uploads — please try again later' : 'Too many requests — please try again later',
+    code: 'RATE_LIMITED', retryAfterSec: taken.retryAfterSec,
+  });
+};
 
 // Strict limit on auth endpoints to prevent credential stuffing
 exports.authLimiter = rateLimit({
@@ -114,6 +163,19 @@ exports.momentTracksLimiter = rateLimit({
   handler: (req, res) => {
     const resetAt = req.rateLimit?.resetTime instanceof Date ? req.rateLimit.resetTime.getTime() : Date.now() + 60 * 1000;
     res.status(429).json({ code: 'RATE_LIMITED', retryAfterSec: Math.min(60, Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))) });
+  },
+});
+
+// H-13 (BE-843): a sentence report is a person's own act; ten an hour per account is more than any honest use.
+exports.sentenceReportLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req.user?._id ? String(req.user._id) : ipKeyGenerator(req.ip)),
+  handler: (req, res) => {
+    const resetAt = req.rateLimit?.resetTime instanceof Date ? req.rateLimit.resetTime.getTime() : Date.now() + 60 * 60 * 1000;
+    res.status(429).json({ code: 'RATE_LIMITED', retryAfterSec: Math.min(3600, Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))) });
   },
 });
 

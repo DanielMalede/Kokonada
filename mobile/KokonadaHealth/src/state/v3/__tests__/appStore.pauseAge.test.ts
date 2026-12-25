@@ -4,7 +4,7 @@ import { accountHarness } from './__fixtures__/accountHarness';
 import { FakeDevice } from './__fixtures__/fakeDevice';
 import { FakeServer } from './__fixtures__/fakeServer';
 import { EXT_NOTE_MS, LATE_PAUSE_MS, PAUSE_END_MIN } from '../../../app/params';
-import { NO_ANSWER } from '../../../app/ports/player';
+import { NO_ANSWER } from '../../../app/spotifyPlayer';
 
 beforeEach(() => { jest.useFakeTimers(); });
 afterEach(() => { jest.useRealTimers(); });
@@ -66,6 +66,18 @@ describe('RA-B19 (MB-748): a pause Spotify answered too late is still the person
     await late();
     await pass(EXT_NOTE_MS);
     expect([h.note(), h.reports(), h.player.causeAsked]).toEqual([[null, null], ['paused'], []]);
+    await pass(PAUSE_END_MIN * 60_000);
+    expect(h.ends()).toEqual(['pause_timeout']);
+  });
+
+  it('RA-B22 (MB-758): Spotify\'s report came and its answer never did: it is paused, and said so once', async () => {
+    const h = await playing();
+    const really = h.player.pause.bind(h.player);
+    h.player.pause = async () => { await really(); throw Object.assign(new Error('no answer from Spotify'), { code: NO_ANSWER }); };
+    const toast = h.s().toast;
+    await h.s().pause();
+    await pass(EXT_NOTE_MS);
+    expect([h.reports(), h.note(), h.s().toast]).toEqual([['paused'], [null, null], toast]);
     await pass(PAUSE_END_MIN * 60_000);
     expect(h.ends()).toEqual(['pause_timeout']);
   });

@@ -13,6 +13,7 @@ const { buildMoodParams, resolveMoodKey, bandFromHeartRate, BAND_LOWER_CUT } = r
 const serveLedger = require('../services/ledger/serveLedger');
 const orchestrator = require('../services/generation/orchestrator');
 const { buildDeterministicFallback } = require('../services/generation/deterministicFallback');
+const { isProviderFault, requestTally, providerDown } = require('../services/generation/providerDown');
 const { resolveMusicProvider, resolvePlaybackProvider } = require('../utils/providerSelect');
 const { captureException } = require('../config/sentry');
 const { translateToSpotify } = require('../services/crossPlatform');
@@ -134,6 +135,7 @@ const DISCOVERY_STALL_PAUSE_MS = 5 * 60_000;
 // is Spotify not answering, and shorter than that is not.
 const SPOTIFY_CALL_TIMEOUT_MS = 8_000;
 const SPOTIFY_TIMEOUT_SLACK_MS = 100; // a timer may fire a hair early; a request that ended this close to the call timeout ended by it
+const ARTIST_IDS_PER_REQUEST = 50; // the /artists request's own limit (getArtistsGenres batches 50): a plan step reads no more than one request's ids
 function log(...args) { if (DEBUG) console.log(...args); }
 
 // W4-D03 — the projection a trace line may carry in place of a heart rate. §0.2.2 and ADR-0005
@@ -351,8 +353,10 @@ function emptyPlaylistError(user, reqId, genericMessage) {
 // alone (RA-64), and `message` stays for v1 clients. No message interpolates an exception's text.
 const PLAYLIST_ERROR_REASONS = Object.freeze([
   'TIMEOUT', 'USER_NOT_FOUND', 'NO_PROVIDER', 'TOKEN_REFRESH_FAILED', 'EMPTY', 'NO_PLAYABLE_PROVIDER', 'GENERIC', 'NO_HEART_RATE',
+  'PROVIDER_DOWN', // BE-860: Spotify fails everyone; it alone carries retryAfterSec
 ]);
 const PROGRESS_CODES = Object.freeze(['IN_FLIGHT', 'WARMING_UP', 'LIBRARY_BUILDING', 'ASSEMBLING']);
+const providerDownError = (reqId, { retryAfterSec }) => ({ reqId, reason: 'PROVIDER_DOWN', message: 'The music service is not answering right now — try again later', retryAfterSec });
 const EMPTY_MESSAGE = 'Could not build a playlist from the current sources — try again';
 
 // A corpus discovery candidate is playable on the YouTube path only when it already carries a
@@ -404,10 +408,13 @@ function emitToUser(socket, event, payload) {
 // /audio-features is dead, but artist genres are still available, so relevance is
 // judged on genre overlap + artist novelty. Resolution failures degrade to
 // genre-less tracks (the mixer treats them as "looser", not outliers).
-async function tagSpotifyDiscovery(accessToken, tracks) {
+// `maxIds` (a plan step of "כמה גיוון" only) limits the ids read to one /artists request: every track's lead artist first, then the
+// others in order, so no track leaves the pool for the number of artists it names (RA-313). Without it every id is read, as always.
+async function tagSpotifyDiscovery(accessToken, tracks, maxIds = null) {
   const list = Array.isArray(tracks) ? tracks : [];
   const idsByTrack = list.map((t) => (t.artists || []).map((a) => a.id).filter(Boolean));
-  const allIds = [...new Set(idsByTrack.flat())];
+  const ordered = maxIds ? [...idsByTrack.map((ids) => ids[0]).filter(Boolean), ...idsByTrack.flatMap((ids) => ids.slice(1))] : idsByTrack.flat();
+  const allIds = [...new Set(ordered)].slice(0, maxIds ?? undefined);
 
   let genreMap = {};
   if (allIds.length) {
@@ -455,7 +462,8 @@ async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, excl
   // when Spotify answers nothing. A request that lasted the whole call timeout marks the run; a faster end clears the mark.
   const probe = run ? {
     start: () => stamp(Date.now()),
-    end: () => {
+    end: (err) => {
+      run.requests?.end(err); // BE-860
       run.spotifyTimedOut = run.spotifyStartedAt !== null && Date.now() - run.spotifyStartedAt >= SPOTIFY_CALL_TIMEOUT_MS - SPOTIFY_TIMEOUT_SLACK_MS;
       stamp(null);
     },
@@ -464,13 +472,18 @@ async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, excl
     const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}) });
     if (signal?.aborted) return []; // the pass was cut: what it gathered is not tagged, and nothing more is asked
     stamp(Date.now()); // the genre tagging is the pass's last request
-    const tagged = await tagSpotifyDiscovery(accessToken, raw);
+    const tagged = await tagSpotifyDiscovery(accessToken, raw, variety && variety !== 'middle' ? ARTIST_IDS_PER_REQUEST : null);
     return personalizeWhitelist(tagged, {
       genreSet:       musicProfile.genreSet,
       knownArtistIds: musicProfile.knownArtistIds,
     });
   } finally {
-    if (run) run.spotifyStartedAt = null;
+    if (run) {
+      run.spotifyStartedAt = null;
+      // RA-321: the mark means "the request in flight lasted the whole call timeout"; a pass that ENDED leaves nothing in flight, and a
+      // later budget miss caused by the AI must not read it. A pass that was cut keeps it: the budget's catch reads it after the cut.
+      if (!signal?.aborted) run.spotifyTimedOut = false;
+    }
   }
 }
 
@@ -904,11 +917,18 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // request: it joins before any intent compare. RA-3: a request back to the running intent clears
       // the slot, so A, B, A is one run answering the newest reqId.
       const retriesRunningReq = state.lastReqId !== undefined && state.lastReqId === state.runningReqId;
-      if (state.runningIntent != null && !retriesRunningReq) {
-        if (_intentOf(trigger, state) !== state.runningIntent) {
-          state.waitingRun = { trigger };
+      // BE-854 (wire audit W-1): a set_start for ANOTHER set than the running one is never joined, whatever its points: the running
+      // run would answer the new reqId with the old set (deleted when the newer one began) and the phone would be told SET_NOT_FOUND.
+      // It waits, with its own opts, so its ready carries its own setId and plan. A repeat of the SAME set joins as before.
+      const otherSet = !!opts.set && opts.set.setId !== state.runningSetId;
+      if (state.runningIntent != null && (otherSet || !retriesRunningReq)) {
+        if (otherSet || _intentOf(trigger, state) !== state.runningIntent) {
+          // A waiting set is not displaced by a request that carries no set (an emotion_update): that one is built from the same state.
+          if (opts.set || !state.waitingRun?.opts?.set || state.waitingRun.dropped) state.waitingRun = { trigger, ...(opts.set ? { opts: { set: opts.set } } : {}) };
+          // Nobody waits for the running set's build any more: its Spotify pass stops (the run's own ready is dropped, RA-2).
+          if (opts.set) state.abortRunning?.();
         } else {
-          if (state.waitingRun && !state.waitingRun.dropped) state.waitingRun = null;
+          if (state.waitingRun && !state.waitingRun.dropped && !state.waitingRun.opts?.set) state.waitingRun = null;
           state.runningReqId = state.lastReqId; // D-6: the run now answers the adopted reqId
         }
       }
@@ -923,6 +943,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     return;
   }
   state.generating = true;
+  state.runningSetId = opts.set?.setId ?? null; // BE-854
+  state.abortRunning = null;
   state.runningIntent = _intentOf(trigger, state);
   state.runningReqId = state.lastReqId;
   // What the running intent was built from, so a cleared note can be taken out of it (RA-1, #362).
@@ -952,6 +974,9 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
   // synthetic `bio:<band>:<activity>` key. Declared out here because `emit` is, and a run that
   // dies before resolving a mood must latch nothing.
   let bioServeKey = null;
+  // BE-417: what the run knows of the set's songs, for the pool a press chooses from. Set by each ready path just before
+  // its emit; in-process and in the set's own pool only, never on the wire.
+  let builtSongs = {};
   const emit = (event, payload) => {
     if (state.genSeq !== myGen) return;
     if (payload && 'reqId' in payload) payload = { ...payload, reqId: _replyReqId(state, payload.reqId) };
@@ -960,7 +985,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // set holds the build's tracks until set_playing stores them with the Moment. Every ready path passes here.
       if (opts.set) {
         payload = { ...payload, setId: opts.set.setId, plan: publicPlan(opts.set.plan) };
-        setEngine.recordBuilt(opts.set.userId, opts.set.setId, payload.tracks, payload)
+        setEngine.recordBuilt(opts.set.userId, opts.set.setId, payload.tracks, payload, builtSongs)
           .catch((err) => captureException(err, { scope: 'set.recordBuilt', reqId }));
       }
       // W4-D34: the latch answers "is this key's buffer what is playing", so a playlist that is
@@ -1178,7 +1203,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // RA-22 / RA-25 / RA-26 / RA-102: this run's discovery state: when its Spotify request started (null when
     // none is out), whether the run has missed its budget (after which it sends nothing more), and the abort
     // that stops a pass already in flight between its calls.
-    const discoveryRun = { budgetMissed: false, spotifyStartedAt: null, spotifyTimedOut: false, abort: new AbortController() };
+    const discoveryRun = { budgetMissed: false, spotifyStartedAt: null, spotifyTimedOut: false, abort: new AbortController(), requests: requestTally() };
+    state.abortRunning = () => discoveryRun.abort.abort(); // BE-854: a newer set waits for this build; its Spotify pass stops
     // The ONE policy for a cut discovery pass, the first fetch's and the refresh's (SEC-DR-5): the run sends
     // nothing more, and Spotify is blamed only when a request of its own is STILL pending and has been for at
     // least one call's timeout; an LLM or a late start that left Spotify less proves nothing about it (RA-25).
@@ -1228,8 +1254,9 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           return playable;
         };
       }
-    } catch {
+    } catch (err) {
       // C-P2-2: the exception's own text (a provider's error body, an internal URL) is never sent.
+      if (provider === 'spotify' && isProviderFault(err)) { emit('playlist_error', providerDownError(reqId, { retryAfterSec: null })); return; } // BE-860
       emit('playlist_error', { message: 'Token refresh failed', reqId, reason: 'TOKEN_REFRESH_FAILED' });
       return;
     }
@@ -1334,6 +1361,17 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       }
     };
 
+    // BE-417: what the pool keeps of a ready path's songs (tailPool.buildPool); the reserve in the client's own form, so a
+    // song the sink cannot play is never held.
+    const songsOf = (sources, params, reserve = []) => ({
+      mode: VECTOR_DISCOVERY() ? 'measured' : 'level',
+      moodKey, activity: effectiveActivity, hasTaste: hasTasteToFilter(musicProfile),
+      allowGenres: params?.allow_genres, excludeGenres: params?.exclude_genres,
+      sources,
+      reserve: toServedTracks(reserve, provider, null).served
+        .map((t) => ({ ...t, uri: t.uri ?? `spotify:track:${t.id}` })),
+    });
+
     // ── Deterministic emotion-fallback (§5 Fork 4B) ───────────────────────────────
     // The fallback module's playability PORT: keep ALL provider/token I/O here — translate onto
     // the Spotify sink (if any) then normalize to the client contract. featured=0 (no AudioFeature
@@ -1344,7 +1382,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       let merged = Array.isArray(rawTracks) ? rawTracks : [];
       if (provider === 'spotify' && spotifyToken && merged.length) {
         try {
-          const { tracks } = await translateToSpotify(merged, spotifyToken);
+          const { tracks } = await translateToSpotify(merged, spotifyToken, { probe: discoveryRun.requests });
           if (tracks.length) merged = tracks;
         } catch { /* keep raw; native-Spotify entries still resolve at toClientTracks */ }
       }
@@ -1385,6 +1423,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       console.warn(`[selection.v2] fallback fallbackTier=${fb.fallbackTier} featured=${fb.featured} tracks=${fb.tracks.length} reason=${fb.reason ?? ''} reqId=${reqId}`);
       if (fb.tracks.length > 0) {
         if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
+        builtSongs = songsOf(fb.tracks, fb.params);
         emit('playlist_ready', {
           trigger, mode, reqId,
           params:       fb.params,
@@ -1398,7 +1437,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         recordServeSideEffects(fb.built, fb.tracks, fb.params);
         return;
       }
-      emit('playlist_error', emptyPlaylistError(user, reqId, emptyMessage));
+      const down = provider === 'spotify' ? providerDown(spotify.sharedPauseMs?.(), discoveryRun.requests) : null; // BE-860
+      emit('playlist_error', down ? providerDownError(reqId, down) : emptyPlaylistError(user, reqId, emptyMessage));
     };
 
     // ── Structural dead-end short-circuit: no playback sink ⇒ skip the LLM + vector ──
@@ -1448,6 +1488,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       if (familiarTracks.length > 0) {
         log(`[generate] no playback provider → familiar-only tracks=${familiarTracks.length} reqId=${reqId}`);
         if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
+        builtSongs = songsOf(familiarServed, {});
         emit('playlist_ready', {
           trigger, mode, reqId,
           tracks:    familiarTracks,
@@ -1538,6 +1579,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // cross-provider (YouTube) tracks must survive selection to be resolved to Spotify.
       crossPlatform: provider === 'spotify' && !!spotifyToken,
       variety,
+      // BE-417: only songs with features can be chosen from these; without them the reserve comes by its own searches
+      ...(set && VECTOR_DISCOVERY() ? { reserve: 50 } : {}),
     });
     if (playlist.telemetry) {
       // Always-on: pool/featured/filtered/relax pinpoint an empty or thin playlist in prod
@@ -1557,7 +1600,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // Guarded to the Spotify playback path; a dropped (unmatched) track never blocks the rest.
     if (provider === 'spotify' && spotifyToken && playlist?.merged?.length) {
       try {
-        const { tracks: playable } = await translateToSpotify(playlist.merged, spotifyToken);
+        const { tracks: playable } = await translateToSpotify(playlist.merged, spotifyToken, { probe: discoveryRun.requests });
         if (playable.length) playlist.merged = playable;
         // Serve-time Spotify resolution is EPHEMERAL and per-user: the resolved spotify: URI is used
         // for THIS playback only and is NEVER written back onto the anonymous cross-user discovery
@@ -1654,6 +1697,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     }
 
     if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
+    builtSongs = songsOf(servedMerged, aiResult.params, playlist.reserve);
     emit('playlist_ready', {
       trigger,
       mode,
@@ -1748,10 +1792,12 @@ function _endRun(socket, state) {
   state.runningIntent = null;
   state.runningReqId = undefined;
   state.runningIntentInputs = null;
+  state.runningSetId = null;
+  state.abortRunning = null;
   const waiting = state.waitingRun;
   state.waitingRun = null;
   if (!waiting || waiting.dropped) return null;
-  return generateAndEmitPlaylist(socket, waiting.trigger, state)
+  return generateAndEmitPlaylist(socket, waiting.trigger, state, waiting.opts ?? {})
     .catch((err) => captureException(err, { scope: `generate.${waiting.trigger}`, reqId: state.lastReqId }));
 }
 
@@ -2142,7 +2188,7 @@ function registerBiometricHandler(socket, deps = {}) {
   socket.on('biometric_push', async (payload) => {
     const uid = socket?.data?.user?._id;
     if (!uid) return;
-
+    if (!pushGate.take(`bio:${uid}`)) return;
     const { source, raw } = _payloadOf(payload);
     if (!(await admitHealthProcessing(uid))) {
       // H3a (Q-A): nothing sensed stays in memory without a current grant. Only state that ALREADY

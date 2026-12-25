@@ -149,7 +149,7 @@ export function startBleHeartRate(sender: LiveHrSender, cb: LiveHrCallbacks = {}
     waiting = true;
     gen += 1;
     const mine = gen;
-    (async () => manager.connectToDevice(id, { autoConnect: false }))().then(
+    (async () => manager.connectToDevice(id, { autoConnect: true }))().then(
       (d) => {
         if (stopped) { quietly(() => d.cancelConnection()); return; }
         if (mine !== gen) return; // given up, and cancelled where it was given up
@@ -281,7 +281,7 @@ export function startBleHeartRate(sender: LiveHrSender, cb: LiveHrCallbacks = {}
     look();
   };
   try {
-    states = manager.onStateChange((s) => { if (String(s) === 'Resetting') bluetoothOn(); });
+    states = manager.onStateChange((s) => { if (String(s) === 'PoweredOn') bluetoothOn(); });
   } catch { /* without the state listener the waits above still try again */ }
 
   (o.associated ?? defaultAssociated)()

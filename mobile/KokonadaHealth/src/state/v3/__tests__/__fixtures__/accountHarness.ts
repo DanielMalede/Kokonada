@@ -9,7 +9,7 @@ import { MomentsApi } from '../../../../net/momentsApi';
 import { LearnedApi } from '../../../../net/learnedApi';
 import { ConsentClient } from '../../consentClient';
 import { PulseClient } from '../../pulseClient';
-import type { AppLockPort, OutboxPort } from '../../accountPort';
+import type { AppLockPort, OutboxItemIn, OutboxPort } from '../../accountPort';
 
 export class FakeAppLock implements AppLockPort {
   can: 'ok' | 'none_enrolled' | 'no_device_lock' | 'unsupported' = 'unsupported';
@@ -72,17 +72,17 @@ export class FakeStrapWarming {
 
 export class FakeOutbox implements OutboxPort {
   allow = true;
-  items: Array<{ kind: string; id: string; accountId?: string; clientAt?: string }> = [];
+  items: Array<{ kind: string; id: string; accountId?: string; clientAt?: string; grantId?: string }> = [];
   /** The ids a request of which may have left the phone (the native item's own mark). */
   private tried = new Set<string>();
   /** The accounts whose deletion the server confirmed to the worker. */
   confirmed = new Set<string>();
-  async enqueue(item: { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string; tried?: boolean }) {
+  async enqueue(item: OutboxItemIn) {
     if (!this.allow) return { queued: false as const, reason: 'not_allowed' as const };
     // Like the native store: an item with the same id already queued is kept as it is.
     if (!this.items.some((i) => i.id === item.id)) {
-      this.items.push({ kind: item.kind, id: item.id, accountId: item.accountId, clientAt: item.clientAt });
-      if (item.tried) this.tried.add(item.id); else this.tried.delete(item.id);
+      this.items.push({ kind: item.kind, id: item.id, accountId: item.accountId, clientAt: item.clientAt, ...(item.kind === 'consent_withdraw' ? { grantId: item.grantId } : {}) });
+      if (item.kind === 'account_delete' && item.tried) this.tried.add(item.id); else this.tried.delete(item.id);
     }
     return { queued: true as const };
   }
@@ -134,6 +134,7 @@ export async function accountHarness(opts: FakeOptions & {
 } = {}) {
   const srv = opts.srv ?? new FakeServer(opts);
   const account = new FakeAccount();
+  account.socketEvent = (e) => { srv.push(e as never, undefined); };
   const closed = { count: 0 };
   const phone = new FakeDevice();
   const lock = new FakeAppLock();

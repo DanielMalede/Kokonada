@@ -20,15 +20,18 @@ class Server {
   gone = false;
   keys: string[] = [];
   exports = 0;
-  /** The answer of the next deletion is lost on the way back. */
+  /** The answer of the next action is lost on the way back (the nonce it is signed with is not one). */
   loseAnswer = false;
   revoked: string[] = [];
   signed: unknown[] = [];
+  /** BE-856: what the phone does when its socket is closed; the server closes it and refuses the old pair before H-42's answer is read. */
+  socketClosed: (() => Promise<unknown>) | null = null;
 
   fetch = async (url: string, init: any) => {
     if (!this.online) throw new Error('offline');
     const { status, body } = this.answer(`${init.method} ${url.replace('https://k.test', '')}`, init.headers, init.body ? JSON.parse(init.body) : {});
-    if (this.loseAnswer) { this.loseAnswer = false; throw new Error('reset'); }
+    if (url.endsWith('/sessions/revoke-others') && status === 200) await this.socketClosed?.();
+    if (this.loseAnswer && !url.endsWith('/auth/nonce')) { this.loseAnswer = false; throw new Error('reset'); }
     return { status, ok: status < 300, headers: { get: () => null }, json: async () => body } as any;
   };
 
@@ -69,6 +72,7 @@ async function setup(more: { files?: boolean } = {}) {
   });
   await session.setSession({ v: 2, access: 'acc-0', refresh: 'ref-0', uid: UID, signedInAt: 1000 });
   const api = new ApiClient({ baseUrl: 'https://k.test', getAccessToken: () => session.getAccessToken(), refresh: () => session.refresh(), session, fetchImpl: srv.fetch as unknown as typeof fetch });
+  srv.socketClosed = () => session.refresh();
   const google = { next: { type: 'ok', email: 'D@example.com' } as GoogleConfirm, shown: 0 };
   const held = { email: 'd@example.com' as string | null, session: { id: UID, kind: 'google', email: 'd@example.com', newPhoneUntil: null, name: 'Dana' } as AccountSession | null };
   let n = 0;
@@ -147,6 +151,17 @@ it('signing out the others keeps this phone in: the new pair is kept with its ac
   expect(events).toEqual([]);
 });
 
+it.each([
+  ['the answer never came back', (h: Awaited<ReturnType<typeof setup>>) => { h.srv.loseAnswer = true; }, 'NETWORK'],
+])('BE-856: %s: the refusal the socket met counts then, and the session ends once', async (_l, spoil, code) => {
+  const h = await setup();
+  const events: unknown[] = [];
+  h.session.subscribe((e) => events.push(e));
+  spoil(h);
+  expect(await h.calls.revokeOthers('user')).toEqual({ ok: false, code });
+  expect([h.session.hasSession(), events.length]).toEqual([false, 1]);
+});
+
 it('BE-792: signing out the others is signed by this phone for its account; a phone that cannot sign, or with nobody signed in, asks for nothing', async () => {
   const h = await setup();
   h.key.signs = false;
@@ -159,6 +174,19 @@ it('BE-792: signing out the others is signed by this phone for its account; a ph
   h.held.session = mine;
   expect(await h.calls.revokeOthers('user')).toMatchObject({ ok: true });
   expect(h.srv.signed).toEqual([{ installationId: 'i-1', publicKey: 'k', model: 'Pixel 8', nonce: 'n-1', sig: `sign_out_others user:${UID} n-1` }]);
+});
+
+it('SP-10: confirming who it is asks Google\'s window for this account and the server for nothing; an empty proof confirms nothing', async () => {
+  const h = await setup({ files: true });
+  h.google.next = { type: 'ok', email: 'other@example.com' };
+  expect(await h.calls.confirmIdentity!({ google: true })).toEqual({ ok: false, code: 'WRONG_ACCOUNT' });
+  h.google.next = { type: 'cancelled' };
+  expect(await h.calls.confirmIdentity!({ google: true })).toEqual({ ok: false, code: 'CANCELLED' });
+  h.google.next = { type: 'ok', email: h.held.email };
+  expect(await h.calls.confirmIdentity!({ google: true })).toEqual({ ok: true, data: {} });
+  expect(await h.calls.confirmIdentity!({ password: 'x' })).toEqual({ ok: false, code: 'NOT_BUILT' });
+  expect(await h.calls.confirmIdentity!({})).toEqual({ ok: false, code: 'NOT_BUILT' });
+  expect([h.google.shown, h.srv.exports]).toEqual([3, 0]);
 });
 
 it('while the phone cannot keep a file, the export asks the server for nothing', async () => {

@@ -3,7 +3,7 @@
 import React from 'react';
 import { accountMount, act } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
-import { GlassButton, PrimaryButton } from '../../../../app/ui/primitives';
+import { byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { GlassCta } from '../kit';
 import { VaultScreen } from '../VaultScreen';
 import { NtfAskSheet, NtfSysSheet } from '../NotifSheets';
@@ -29,18 +29,19 @@ describe('one ask at a time', () => {
     h.s().openSheet({ kind: 'ntfask', after: 'remind' } as never);
     const go = jest.spyOn(h.s(), 'ntfGo').mockImplementation(never as never);
     const r = await h.mount(<NtfAskSheet />);
-    const cont = () => r.root.findAllByType(PrimaryButton)[0];
+    const cont = () => byTestId(r.root, 'ntfask-go')[0];
     await act(async () => { cont().props.onPress(); });
     await act(async () => { cont().props.onPress(); });
     expect(go).toHaveBeenCalledTimes(1);
-    expect(cont().props.busy).toBe(true);
+    expect(cont().props.accessibilityState).toMatchObject({ busy: true });
   });
   it('the illustrated dialog: "allow" then "deny" while the first is out answers once', async () => {
     const h = await harness();
     h.s().openSheet({ kind: 'ntfsys', after: 'remind' } as never);
     const answer = jest.spyOn(h.s(), 'ntfAnswer').mockImplementation(never as never);
     const r = await h.mount(<NtfSysSheet />);
-    const [deny, allow] = r.root.findAllByType(GlassButton);
+    const allow = byTestId(r.root, 'sys-allow')[0];
+    const deny = byTestId(r.root, 'sys-deny')[0];
     await act(async () => { allow.props.onPress(); });
     await act(async () => { deny.props.onPress(); });
     expect(answer).toHaveBeenCalledTimes(1);

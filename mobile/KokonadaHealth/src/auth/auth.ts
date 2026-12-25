@@ -74,9 +74,13 @@ export interface KokonadaUser {
   email: string;
   avatarUrl?: string;
   wearableProvider?: string | null;
+  /** An email account's only: whether Google opens it too (http.md H-69). Absent on a Google account. */
+  googleLinked?: boolean;
   /** The versions in force, when the server names them (state/v3/legalVersions.ts reads them). */
   terms?: { version?: unknown; accepted?: unknown };
   policy?: { version?: unknown };
+  /** The phone before this one, as the server sent it (state/v3/previousPhone.ts reads it). */
+  previousPhone?: unknown;
 }
 
 let configured = false;
@@ -206,12 +210,18 @@ export async function googleStep(): Promise<GoogleStepOutcome> {
   return { type: 'idToken', stage: 'google', idToken };
 }
 
+// Google's own window, always shown, whoever Google remembers here: the account to link (H-69) is the one picked in it. The token
+// goes to the server that checks it, and nowhere else.
+export async function googlePick(): Promise<GoogleStepOutcome> {
+  try { ensureConfigured(); await GoogleSignin.signOut(); } catch { /* not signed in there */ }
+  return googleStep();
+}
+
 // The confirmation of a sensitive action on a phone with no screen lock: Google's own window, always shown (the SDK
 // answers without one while it is signed in, so it is signed out first), and the address picked there. No request is
 // made to our server and the Kokonada session is not touched. The token is read for its address and dropped.
 export async function googleConfirm(): Promise<{ type: 'ok'; email: string | null } | { type: 'cancelled' } | { type: 'failed' }> {
-  try { ensureConfigured(); await GoogleSignin.signOut(); } catch { /* not signed in there */ }
-  const step = await googleStep();
+  const step = await googlePick();
   if (step.type === 'cancelled' || step.type === 'inProgress') return { type: 'cancelled' };
   if (step.type === 'failed') return { type: 'failed' };
   return { type: 'ok', email: emailClaim(step.idToken) };

@@ -1,34 +1,33 @@
-// The production AccountPort for the tester build: Google sign-in over src/auth/ and nothing else. Google's own step
+// The production AccountPort: Google sign-in over src/auth/, and the e-mail accounts (emailCalls.ts, H-30 to H-40; the store
+// offers them only while EMAIL_ACCOUNTS_ENABLED is on, flags.ts, and the server answers 404 while its own flag is off). Google's own step
 // and the backend exchange (H-51) run through googleStep() and exchangeGoogle(); the session pair is installed into
 // the one AuthSession token plane, which the socket and the REST client read. Step-up, deletion, "sign out every other
-// phone" and the export are accountCalls.ts over accountApi (H-42 to H-49). Every email-account route answers NOT_BUILT:
-// the screens that call them stay behind EMAIL_ACCOUNTS_ENABLED (flags.ts, false). The methods the server has no route
-// for (held health data, sentence reports) are left out, so the store answers 'unavailable'.
+// phone" and the export are accountCalls.ts over accountApi (H-42 to H-49). The methods the server has no route
+// for (held health data) are left out, so the store answers 'unavailable'; a sentence report goes through the moments client (H-13).
 //
 // The sign-in carries this phone's installation (H-34: src/auth/installationProof.ts), and the erase token it brings goes
 // straight to the native outbox. A phone that cannot sign still signs in; it holds no erase token, so a deletion made with
 // no network is refused there and the store says so.
 //
-// TODO(track 6, H-30..H-48; integration): the exchange carries `ageAttestation`, `ageConsent` and `terms` only when the
+// TODO(track 6, H-51; integration): the exchange carries `ageAttestation`, `ageConsent` and `terms` only when the
 // age check and the terms screens hand them over (ExchangeSends); until the coordinator reconciles that wire this adapter
 // sends none, and a server that requires them answers `attestationRequired` / `termsOutdated`, which the sign-in screen
-// shows as its own lines.
+// shows as its own lines. The e-mail routes have no such fields (http.md H-30 to H-37), so nothing is sent there either.
 import { authSession } from '../auth/session';
 import { handleRevoked } from '../auth/authSession';
 import { apiClient } from '../net/apiClient';
 import { currentUserStore } from '../auth/currentUser';
-import { exchangeGoogle, googleConfirm, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
+import { exchangeGoogle, googleConfirm, googlePick, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
 import { accountApi } from '../auth/accountApi';
 import { googleAccount, installationProof } from '../auth/installationProof';
 import { createAccountCalls } from './accountCalls';
+import { createEmailCalls } from './emailCalls';
 import { exportKeeper } from './exportFiles';
 import { newId } from './ids';
 import { thisPhone } from './thisPhone';
-import type { Lang } from '../i18n/v3/t';
-import type { AccountPort, AccountSession, GoogleFailKind, GoogleOutcome, PortFail } from '../state/v3/accountPort';
-
-const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
-const notBuilt = async (): Promise<PortFail> => NOT_BUILT;
+import type { Lang, StrKey } from '../i18n/v3/t';
+import { previousPhoneOf } from '../state/v3/previousPhone';
+import type { AccountPort, AccountSession, GoogleFailKind, GoogleOutcome } from '../state/v3/accountPort';
 
 const FAIL_KINDS: readonly GoogleFailKind[] = [
   'network', 'playServices', 'noAccount', 'noEmail', 'rateLimited', 'rejected', 'server', 'unknown',
@@ -45,22 +44,34 @@ const LOGOUT_WAIT_MS = 3_000;
 /** The name the server holds, or null when it holds none. */
 export const nameOf = (u: { displayName?: unknown }): string | null => (typeof u.displayName === 'string' && u.displayName.trim() ? u.displayName.trim() : null);
 
-const sessionOf = (u: KokonadaUser, at: number): AccountSession => ({ id: u.id, kind: 'google', email: u.email, newPhoneUntil: newPhoneUntilOf(at), name: nameOf(u) });
+/** Which kind of account it is, as the server says it: `googleLinked` comes with an email account only (http.md H-31, H-69). */
+export const kindOf = (googleLinked: unknown): Pick<AccountSession, 'kind' | 'googleLinked'> =>
+  (typeof googleLinked === 'boolean' ? { kind: 'email', googleLinked } : { kind: 'google' });
+
+const sessionOf = (u: KokonadaUser, at: number): AccountSession => {
+  const previousPhone = previousPhoneOf(u);
+  return { id: u.id, ...kindOf(u.googleLinked), email: u.email, newPhoneUntil: newPhoneUntilOf(at), name: nameOf(u), ...(previousPhone ? { previousPhone } : {}) };
+};
 
 /**
  * `known`: the account the app already holds a session for (signed in before this store, through the v2 flow or a
  * launch that restored it; src/app/sessionWatch.ts). The port answers it until it signs in or out itself.
  * `beforeShown`: runs once the session is installed and before the app is told who signed in (the mount looks up there
- * where the new store starts); it never fails a sign-in. `lang`: the language the app speaks now, for the export's page.
+ * where the new store starts); it never fails a sign-in; `toast`: what an e-mail sign-in says there. `lang`: the language the app speaks now, for the export's page.
  */
-export function googleAccountPort(known: () => AccountSession | null = () => null, beforeShown?: (accountId: string) => Promise<void>, lang: () => Lang = () => 'he'): AccountPort {
+export function googleAccountPort(known: () => AccountSession | null = () => null, beforeShown?: (accountId: string, toast?: StrKey) => Promise<void>, lang: () => Lang = () => 'he'): AccountPort {
   let current: AccountSession | null = null;
   let own = false;
   const session = () => (own ? current : known());
   return {
     session,
     ...createAccountCalls({
-      api: accountApi, phone: thisPhone, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, ...exportKeeper(lang),
+      api: accountApi, phone: thisPhone, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, pickGoogle: googlePick, ...exportKeeper(lang),
+      googleLinked(id, on) {
+        if (current?.id === id) current = { ...current, googleLinked: on };
+        const user = currentUserStore.getState().user;
+        if (user?.id === id) currentUserStore.getState().setUser({ ...user, googleLinked: on });
+      },
       async email() {
         const held = session()?.email;
         if (held) return held;
@@ -116,7 +127,28 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
       await handleRevoked({ reason });
     },
 
-    signup: notBuilt, verify: notBuilt, resendCode: notBuilt, login: notBuilt, resetRequest: notBuilt, resetVerify: notBuilt,
-    resetConfirm: notBuilt, changePassword: notBuilt, requestEmailChange: notBuilt, confirmEmailChange: notBuilt,
+    ...createEmailCalls({
+      api: accountApi, phone: thisPhone, lang, session,
+      async entered(user, toast) {
+        const epoch = authSession.sessionEpoch();
+        await beforeShown?.(user.id, toast).catch(() => undefined);
+        // It ended meanwhile, or another sign-in owns it.
+        if (authSession.sessionEpoch() !== epoch || authSession.getSessionUid() !== user.id) return null;
+        current = sessionOf(user, authSession.getSignedInAt() ?? Date.now());
+        own = true;
+        currentUserStore.getState().setUser(user);
+        return current;
+      },
+      renewed(user) {
+        if (own && current?.id === user.id) current = { ...current, email: user.email };
+        const held = currentUserStore.getState().user;
+        currentUserStore.getState().setUser(held?.id === user.id ? { ...held, ...user } : user);
+      },
+      async passwordReset() {
+        current = null;
+        own = false;
+        if (authSession.hasSession()) await authSession.clear().catch(() => undefined); // it is dead on the server
+      },
+    }),
   };
 }

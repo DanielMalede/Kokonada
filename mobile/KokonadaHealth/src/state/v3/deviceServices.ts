@@ -9,12 +9,17 @@
 // Health Connect reads heart rate and resting heart rate only, 30 days back (DEC-212). Garmin Connect is display
 // only (DEC-211): nothing here reads it.
 
+/** The door at the end of a list of Spotify's items (UI-1036): Spotify itself. open() takes it as an address: Spotify installed (or not known) gets a
+ *  link to open, Spotify missing gets its Play listing. */
+export const SPOTIFY_HOME = 'https://open.spotify.com';
+
 export type SystemDialogs = 'native' | 'illustrated';
 export type Decision = 'allow' | 'deny';
 
 export type SpotifyStatus = 'connected' | 'not_connected' | 'expired' | 'revoked';
 export type SpotifyConnectResult = 'connected' | 'denied' | 'no_answer' | 'not_listed' | 'no_premium' | 'offline' | 'error';
-export type SpotifyDisconnectResult = 'done' | 'queued' | 'failed';
+/** `superseded` (MB-811): the request is complete and nothing was disconnected: a link made after the press stands. */
+export type SpotifyDisconnectResult = 'done' | 'queued' | 'failed' | 'superseded';
 
 /** C2: `unknown` is a status that could not be read (asked again), never taken for `unsupported`. */
 export type HcAvailability = 'unsupported' | 'notInstalled' | 'needsUpdate' | 'available' | 'unknown';
@@ -54,8 +59,9 @@ export interface DeviceServices {
     connect(): Promise<SpotifyConnectResult>;
     /** The person left the wait: a late answer is dropped. */
     cancel(): void;
-    disconnect(): Promise<SpotifyDisconnectResult>;
-    /** Opens Spotify: a track when `uri` is given, else the app (or its store page). */
+    /** BE-865: `at` is the time of the press (ms), kept with an owed request; the server keeps a link another phone made after it. */
+    disconnect(at?: number): Promise<SpotifyDisconnectResult>;
+    /** Opens Spotify: a track, album or playlist when `uri` is one, Spotify itself for SPOTIFY_HOME, else the app's store page (only when it is missing). */
     open(uri?: string): Promise<void>;
     /** B1: whether the Spotify app is on the phone; null when that cannot be told. */
     installed(): Promise<boolean | null>;

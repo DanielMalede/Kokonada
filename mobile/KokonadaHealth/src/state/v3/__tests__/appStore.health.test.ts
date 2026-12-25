@@ -115,3 +115,19 @@ it('a consent of an older wording is no consent: the store says it is outdated, 
   expect(await h.s().giveConsent()).toBe('ok');
   expect([h.s().grantId, h.s().consentOutdated]).toEqual(['g1', false]);
 });
+
+it('RA-8: a strap reading is one write of the store, with the number and when the strap was seen', async () => {
+  const srv = new FakeServer();
+  srv.consent.grantId = 'gA';
+  const h = await accountHarness({ srv, signedIn: 'uA' });
+  h.live.read(61); // the first one also ends "the strap is silent"
+  const seen: Array<[number | undefined, number | null]> = [];
+  const un = h.store.subscribe((s) => { seen.push([s.liveHr?.bpm, s.device.strapSeenAt]); });
+  h.account.clock += 1_000;
+  h.live.read(62);
+  h.account.clock += 1_000;
+  h.live.read(63);
+  un();
+  expect(seen).toEqual([[62, h.account.clock - 1_000], [63, h.account.clock]]);
+  h.s().dispose();
+});

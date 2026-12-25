@@ -82,7 +82,7 @@ describe('mail interface', () => {
 
   it('lists exactly the account mails the contracts name', () => {
     expect([...mail.KINDS].sort()).toEqual(
-      ['account_exists', 'code', 'email_changed', 'export_prepared', 'password_changed', 'sign_in_without_phone'].sort(),
+      ['account_exists', 'code', 'email_changed', 'export_prepared', 'google_linked', 'google_unlinked', 'password_changed', 'sign_in_without_phone'].sort(),
     );
   });
 });

@@ -1,4 +1,4 @@
-// Wire v3 payload types (seam SM-7): the socket events S-01…S-18 (docs/contracts/socket.md) and the HTTP routes
+// Wire v3 payload types (seam SM-7): the socket events S-01…S-20 (docs/contracts/socket.md) and the HTTP routes
 // H-01…H-26 (docs/contracts/http.md). TypeScript types only — this module emits nothing at runtime.
 // The vocabulary unions mirror backend/app/contracts/wire.js; backend/tests/seams.wireParity.test.js reads this
 // file and holds every union equal to its runtime list, so keep each one a single-line union.
@@ -54,7 +54,7 @@ export type PlanSnapshot = {
 };
 
 // ── Socket acks (socket.md § Versioning) ────────────────────────────────────────────────────────────────────
-export type CommonRefusal = 'BAD_PAYLOAD' | 'UNSUPPORTED_VERSION' | 'SET_NOT_FOUND' | 'SET_NOT_PLAYING' | 'NOT_OWNER' | 'RATE_LIMITED' | 'SERVER_ERROR';
+export type CommonRefusal = 'BAD_PAYLOAD' | 'UNSUPPORTED_VERSION' | 'SET_NOT_FOUND' | 'SET_NOT_PLAYING' | 'RATE_LIMITED' | 'SERVER_ERROR';
 export type AckRefusal<C extends string = never> = { ok: false; code: CommonRefusal | C };
 /** A repeat of an idempotent request returns the first ack with `duplicate: true`. */
 type Dup = { duplicate?: boolean };
@@ -68,8 +68,8 @@ type SetStartBase = { v: WireVersion; reqId: number; contextKey: ContextKey | nu
 export type SetStartPayload =
   | (SetStartBase & { from: { kind: 'next'; planVersion: number }; taps: Tap[] })
   | (SetStartBase & { from: { kind: 'repeat'; momentId: string }; taps?: Tap[] });
-export type SetStartRefusal = 'PLAN_VERSION_CONFLICT' | 'NO_PROVIDER' | 'SPOTIFY_NOT_PREMIUM' | 'OFFLINE_SERVER' | 'SET_ALREADY_PLAYING' | 'NOT_FOUND';
-export type SetStartAck = ({ ok: true; setId: string } & Dup) | AckRefusal<SetStartRefusal>;
+export type SetStartRefusal = 'PLAN_VERSION_CONFLICT' | 'NO_PROVIDER' | 'PROVIDER_DOWN' | 'SET_ALREADY_PLAYING' | 'NOT_FOUND';
+export type SetStartAck = ({ ok: true; setId: string } & Dup) | (AckRefusal<SetStartRefusal> & { /** With PROVIDER_DOWN (BE-860). */ retryAfterSec?: number });
 
 // S-02 playlist_ready (server → client): the v2 payload plus these, for a set started by set_start.
 export type PlaylistReadyV3Fields = { setId: string; plan: PlanSnapshot };
@@ -84,12 +84,19 @@ export type SetPlayingAck =
 export type SetPlaybackPayload = { v: WireVersion; setId: string; state: Playback; at: IsoTime };
 
 // S-05 set_boundary (client → server, acked)
-export type SetBoundaryPayload = { v: WireVersion; setId: string; toIndex: number; cause: BoundaryCause };
+export type SetBoundaryPayload = { v: WireVersion; setId: string; toIndex: number; cause: BoundaryCause; /** The provider id of the song really playing at `toIndex` (BE-417). */ trackId?: string };
 export type SetBoundaryAck = { ok: true; appliedShifts: number } | AckRefusal;
 
 // S-06 steer_set (client → server, acked)
 export type SteerSetPayload = { v: WireVersion; setId: string; dir: SteerDir; reqId: string; msToTrackEnd: number };
-export type SteerSetAck = ({ ok: true; appliesFrom: AppliesFrom; shift: -1 | 1 } & Dup) | AckRefusal<'STEER_LIMIT'>;
+/** BE-417, absent from an older server. `fromIndex`: the position the press lands on; `changed: false`: the songs are, for now, the same. */
+export type SteerTailFields = { rev?: number; fromIndex?: number; changed?: boolean };
+export type SteerSetAck = ({ ok: true; appliesFrom: AppliesFrom; shift: -1 | 1 } & SteerTailFields & Dup) | AckRefusal<'STEER_LIMIT'>;
+
+// S-20 set_tail (server → client): the songs from `fromIndex` to the end of the set; a missed `rev` does no harm.
+export type TailTrack = { id: string | null; uri: string; title: string | null; artist: string | null; art: string | null };
+export type SetTail = { rev: number; fromIndex: number; tracks: TailTrack[] };
+export type SetTailEvent = { v: WireVersion; setId: string } & SetTail;
 
 // S-07 set_end (client → server, acked)
 /** `at`: when the set ended, on an end that is sent late (MB-707). */
@@ -107,7 +114,7 @@ export type OfferShownPayload = { v: WireVersion; setId: string; offerId: string
 export type OfferShownAck = { ok: true; counted: true; isLast: boolean; duplicate: boolean } | AckRefusal<'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'FEATURE_OFF'>;
 
 // S-11 offer_answer (client → server, acked): JS answers from the card; the other surfaces answer over H-21.
-export type OfferAnswerPayload = { v: WireVersion; setId: string; offerId: string; accept: boolean; surface: 'card'; idemKey: string };
+export type OfferAnswerPayload = { v: WireVersion; setId: string; offerId: string; accept: boolean; surface: 'card'; idemKey: string; msToTrackEnd?: number };
 /** Only on an accept whose change the set did not take (the line's limit, or the set ended); absent otherwise. */
 export type NotApplied = { applied?: false };
 export type OfferAnswerAck =
@@ -148,6 +155,7 @@ export type BodyMatchedEvent = { v: WireVersion; setId: string; dir: SteerDir; a
 
 /** Server-initiated v3 events, by name. */
 export type ServerToClientV3 = {
+  set_tail: SetTailEvent;
   set_ended: SetEndedEvent;
   offer_candidate: OfferCandidateEvent;
   offer_withdrawn: OfferWithdrawnEvent;
@@ -184,9 +192,9 @@ export type ClientAcksV3 = {
 };
 
 // ── HTTP (http.md § Conventions) ────────────────────────────────────────────────────────────────────────────
-export type CommonHttpError = 'BAD_REQUEST' | 'UNAUTHENTICATED' | 'SESSION_REVOKED' | 'WRONG_TOKEN_TYPE' | 'NOT_FOUND' | 'CONFLICT' | 'RATE_LIMITED' | 'MAINTENANCE';
-/** The error body of a new route; `retryAfterSec` on 429 and 503, `until` on 503 MAINTENANCE. */
-export type ApiError<C extends string = never> = { code: CommonHttpError | C; retryAfterSec?: number; until?: IsoTime };
+export type CommonHttpError = 'BAD_REQUEST' | 'UNAUTHENTICATED' | 'SESSION_REVOKED' | 'WRONG_TOKEN_TYPE' | 'NOT_FOUND' | 'CONFLICT' | 'RATE_LIMITED';
+/** The error body of a new route; `retryAfterSec` on 429 and 503. */
+export type ApiError<C extends string = never> = { code: CommonHttpError | C; retryAfterSec?: number };
 
 // H-01 GET /api/plan/next · H-02 PUT /api/plan/next (If-Match: planVersion)
 export type NextPlan = {
@@ -198,7 +206,7 @@ export type PutNextPlanBody = Omit<NextPlan, 'planVersion'>;
 export type NextPlanError = 'PLAN_VERSION_CONFLICT' | 'STYLE_OVERLAP' | 'TOO_MANY_STYLES';
 
 // H-03 GET /api/sets/:setId
-export type SetShift = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1 | null; atTrack: number; at: IsoTime };
+export type SetShift = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1 | null; atTrack: number; at: IsoTime; /** MB-763: a steer that changed no song is false; absent when not known. */ changed?: boolean };
 export type SetState = {
   setId: string;
   status: 'pending' | 'playing' | 'ended';
@@ -207,12 +215,13 @@ export type SetState = {
   trackIndex: number | null;
   shifts: SetShift[];
   offers: { shownCount: number; pendingOfferId: string | null };
+  /** BE-417: the changed songs of a playing set (S-20); null when none changed, absent from an older server. */
+  tail?: SetTail | null;
 };
 
 // H-04 POST /api/moments — no journal words, ever.
 export type PostMomentBody = { clientId: string; clientAt: IsoTime; taps: Tap[]; contextKey: ContextKey | null; tz?: string };
 export type PostMomentResponse = { momentId: string };
-export type PostMomentError = 'CONSENT_WITHDRAW_PENDING';
 
 // H-05 GET /api/moments · H-06 GET /api/moments/:momentId
 export type MomentKind = 'set' | 'note';
@@ -235,7 +244,7 @@ export type MomentSummary = {
 };
 export type MomentsPage = { items: MomentSummary[]; next: IsoTime | null };
 /** A D-03 row as the trail shows it. `src:'hr'` rows appear only while they exist. */
-export type MomentRowView = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1 | null; bodyState: BodyState | null; at: IsoTime; atTrack: number };
+export type MomentRowView = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1 | null; bodyState: BodyState | null; at: IsoTime; atTrack: number; /** MB-763: as SetShift.changed. */ changed?: boolean };
 export type MomentDetail = Omit<MomentSummary, 'plan'> & {
   plan: PlanSnapshot | null;
   trail: MomentRowView[];
@@ -267,6 +276,11 @@ export type PutAnswersBody = { fit: Fit; reasons: Reason[]; howNow: Tap | null; 
 export type PutAnswersResponse = { momentId: string; answers: MomentAnswers & { mode: PutAnswersBody['mode'] } };
 export type PutAnswersError = 'NO_LEARN_SET';
 
+// H-13 POST /api/moments/:momentId/report (BE-843) → 201 {} first, 200 {} for a repeat. The sentence by its key, never its text.
+export type SentenceKey = 'rcpt.head.auto' | 'rcpt.head.autoNone' | 'rcpt.head.bleWarm' | 'rcpt.head.stay' | 'rcpt.head.down' | 'rcpt.head.up';
+export type ReportReason = 'offensive' | 'untrue' | 'other';
+export type SentenceReportBody = { sentenceKey: SentenceKey; reason: ReportReason; lang: 'he' | 'en' };
+
 // H-08 DELETE /api/moments/:momentId?forget=true|false → 204 (also when not found)
 export type DeleteMomentQuery = { forget?: boolean };
 
@@ -281,7 +295,7 @@ export type ResetLearnedBody = Record<string, never>;
 export type OfferShownHttpBody = { surface: 'notif' | 'lock' };
 export type OfferShownHttpResponse = { counted: true; isLast: boolean; duplicate: boolean };
 // H-21 POST /api/sets/:setId/offers/:offerId/answer (offer or access token)
-export type OfferAnswerHttpBody = { accept: boolean; surface: OfferSurface; idemKey: string };
+export type OfferAnswerHttpBody = { accept: boolean; surface: OfferSurface; idemKey: string; msToTrackEnd?: number };
 export type OfferAnswerHttpResponse = { accept: boolean; appliesFrom: AppliesFrom | null; duplicate: boolean } & NotApplied;
 export type OfferHttpError = 'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'CONSENT_WITHDRAWN' | 'SET_NOT_FOUND' | 'SET_NOT_PLAYING' | 'FEATURE_OFF';
 // H-27 POST /api/sets/:setId/body-match (offer or access token): S-19 over HTTP
@@ -295,7 +309,9 @@ export type Features = { hrOffers: boolean };
 // H-23 POST /api/consent (CHANGED, additive) · H-24 GET /api/consent/status (CHANGED, additive)
 export type ConsentGrantV3Fields = { grantId: string };
 /** `staleVersion`: a consent is held, given under an older wording; the server does not count it, so `grantId` is null. */
-export type ConsentStatusV3Fields = { grantId: string | null; staleVersion?: boolean };
+export type ConsentRecordState = 'none' | 'granted' | 'withdrawn';
+/** `record`: the latest consent record, whatever its version; left out by a server that does not send it yet (MB-799). */
+export type ConsentStatusV3Fields = { grantId: string | null; staleVersion?: boolean; record?: ConsentRecordState };
 
 // H-25 POST /api/consent/withdraw (access or erase token; + Idempotency-Key)
 export type WithdrawConsentBody = { purpose: 'health_biometric_processing'; grantId: string; clientAt: IsoTime; deviceId: string };

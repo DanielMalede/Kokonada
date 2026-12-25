@@ -235,7 +235,7 @@ export function recoverV3Auth(socket: V3AuthSocket, session: V3AuthSession, opts
       unActive?.();
     },
     beforeSend() {
-      if (stopped || !up || !life || renewTimer) return;
+      if (stopped || !up || !life || left() > SEND_MARGIN_MS) return;
       if (fresh) { reopen(); return; }
       renewing = true;
       socket.disconnect?.();

@@ -14,9 +14,12 @@ import { rgba, space } from '../../../app/theme/pebble';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import type { StrKey } from '../../../i18n/v3/t';
+import { isolated } from '../../../i18n/v3/format';
 import type { EmailMode, EmailResult } from '../../../state/v3/accountSlice';
 import { QuietButton } from '../../../design/pg/components/Buttons';
 import { codeDigits, CODE_LENGTH } from './codeDigits';
+import { useDraftEnds } from '../../P12/v3/entryDraft';
+import { mailAppAvailable, openMailApp } from './mailApp';
 import { BackBar, BusyCta, EntryField, EntryFrame, GlassNote, LINK_CENTER, LINK_START, ScreenColumn } from '../../P12/v3/entryKit';
 
 type Step = 'form' | 'code' | 'newpw';
@@ -33,7 +36,7 @@ const FORM_COLUMN = { gap: space.s12 } as const;
 const MAIL_KEYS: StrKey[] = ['e.err.mail'];
 const PW_KEYS: StrKey[] = ['e.err.short', 'e.err.weak'];
 
-function errOf(r: Extract<EmailResult, { ok: false }>, where: 'form' | 'code'): Err {
+function errOf(r: Extract<EmailResult, { ok: false }>): Err {
   switch (r.code) {
     case 'NETWORK': return { key: 'e.err.offline' };
     case 'INVALID_CREDENTIALS': return { key: 'e.err.creds' };
@@ -45,7 +48,7 @@ function errOf(r: Extract<EmailResult, { ok: false }>, where: 'form' | 'code'): 
     case 'CODE_LOCKED': return { key: 'e.code.locked' };
     case 'CODE_EXPIRED': return { key: 'e.code.expired' };
     case 'CODE_STALE': return { key: 'e.code.stale' };
-    default: return { key: where === 'code' ? 'e.code.stale' : 'e.err.server' };
+    default: return { key: 'e.err.server' }; // a code that was not judged is not called dead
   }
 }
 
@@ -53,9 +56,17 @@ export function EmailScreen() {
   const tr = useT();
   const a = useActions();
   const { c } = useUi();
+  useDraftEnds();
+  const [mailApp, setMailApp] = useState(false);
   const entry = useApp((s) => s.emailEntry);
   const [mode, setMode] = useState<EmailMode>(entry.mode);
   const [step, setStep] = useState<Step>(entry.step);
+  useEffect(() => {
+    if (step !== 'code') return undefined;
+    let live = true;
+    void mailAppAvailable().then((ok) => { if (live) setMailApp(ok); });
+    return () => { live = false; };
+  }, [step]);
   const [email, setEmail] = useState(entry.lockEmail ?? '');
   const [pw, setPw] = useState('');
   const [newPw, setNewPw] = useState('');
@@ -81,13 +92,19 @@ export function EmailScreen() {
     const left = Number(e.vars?.left ?? 0);
     return tr('e.code.wrong', { tries: left === 1 ? tr('e.code.left1') : tr('e.code.leftN', { n: left }) });
   };
-  const toMode = (m: EmailMode) => { a.emailForget(); setMode(m); setStep('form'); setErr(null); setBad(NO_BAD); setCode(''); setUnverified(false); };
+  const toMode = (m: EmailMode) => { a.emailForget(); if (m === 'reset') setPw(''); setMode(m); setStep('form'); setErr(null); setBad(NO_BAD); setCode(''); setUnverified(false); };
   const lockedCode = err?.key === 'e.code.locked' || err?.key === 'e.code.expired' || err?.key === 'e.code.stale';
-  const finish = (r: EmailResult, where: 'form' | 'code') => { if (!r.ok) setErr(errOf(r, where)); };
+  const finish = (r: EmailResult) => { if (!r.ok) setErr(errOf(r)); };
+  // The store holds what the code step needs of the password (signupSecret.ts); this form lets go of it.
+  const toCode = () => { setPw(''); setStep('code'); setWait(RESEND_WAIT_S); };
+  // One request at a time (UI-993): the state alone let two taps inside one frame both through (two sign-ups, two codes
+  // checked, which spends the tries); a request that threw was told to nobody.
+  const inFlight = useRef(false);
   const withBusy = async (fn: () => Promise<void>) => {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true); setErr(null); setBad(NO_BAD);
-    try { await fn(); } finally { if (alive.current) setBusy(false); }
+    try { await fn(); } catch { if (alive.current) setErr({ key: 'e.err.server' }); } finally { inFlight.current = false; if (alive.current) setBusy(false); }
   };
 
   const submitForm = () => withBusy(async () => {
@@ -97,20 +114,22 @@ export function EmailScreen() {
     if (mailWrong || pwWrong) { setBad({ mail: mailWrong, pw: pwWrong, at: {} }); return; }
     if (mode === 'login') {
       const r = await a.emailLogin(email.trim(), pw);
-      if (!r.ok && r.code === 'UNVERIFIED') { setUnverified(true); setStep('code'); setWait(RESEND_WAIT_S); return; }
-      finish(r, 'form');
+      if (!r.ok && r.code === 'UNVERIFIED') { setUnverified(true); toCode(); return; }
+      finish(r);
     } else if (mode === 'signup') {
       const r = await a.emailSignup(email.trim(), pw);
-      if (r.ok) { setStep('code'); setWait(RESEND_WAIT_S); } else finish(r, 'form');
+      if (r.ok) toCode(); else finish(r);
     } else {
       const r = await a.resetRequest(email.trim());
-      if (r.ok) { setStep('code'); setWait(RESEND_WAIT_S); } else finish(r, 'form');
+      if (r.ok) toCode(); else finish(r);
     }
   });
 
   const submitCode = (value: string) => withBusy(async () => {
     const r = mode === 'reset' ? await a.resetVerify(email.trim(), value) : await a.emailVerify(email.trim(), value);
-    if (r.ok) { if (mode === 'reset') setStep('newpw'); } else { finish(r, 'code'); setCode(''); }
+    // A code that was not judged stays in the field for "check again" (prototype ecode); any other is done with.
+    if (r.ok || r.code.startsWith('CODE_')) setCode('');
+    if (r.ok) { if (mode === 'reset') setStep('newpw'); } else finish(r);
   });
 
   const onCode = (v: string) => {
@@ -121,13 +140,15 @@ export function EmailScreen() {
 
   const resend = () => withBusy(async () => {
     const r = await a.emailResend(email.trim(), mode === 'reset' ? 'reset' : 'signup');
-    if (r.ok) { setWait(RESEND_WAIT_S); setCode(''); } else finish(r, 'form');
+    if (r.ok) { setWait(RESEND_WAIT_S); setCode(''); } else finish(r);
   });
 
   const savePw = () => withBusy(async () => {
     if (newPw.length < MIN_PW) { setErr({ key: 'e.err.short' }); return; }
     const r = await a.resetConfirm(newPw);
-    if (r.ok) { setNewPw(''); setPw(''); setMode('login'); setStep('form'); } else finish(r, 'form');
+    if (r.ok) { setNewPw(''); setPw(''); setMode('login'); setStep('form'); return; }
+    finish(r);
+    if (r.code.startsWith('CODE_')) { setNewPw(''); setStep('form'); } // what the code allowed ran out: the form sends a new one
   });
 
   const title: StrKey = step === 'code' ? (mode === 'reset' ? 'e.code.resetTitle' : 'e.code.title')
@@ -136,7 +157,7 @@ export function EmailScreen() {
 
   // The password eye (EYE, L448): a 48 box with the drawn eye, struck while the password shows.
   const eye = (
-    <Pressable48 testID="pw-toggle" onPress={() => setShow(!show)} accessibilityLabel={tr(show ? 'e.pw.hide' : 'e.pw.show')} accessibilityState={{ selected: show }} scaleOnPress={false}>
+    <Pressable48 testID="pw-toggle" onPress={() => setShow(!show)} accessibilityLabel={tr(show ? 'e.pw.hide' : 'e.pw.show')} scaleOnPress={false}>
       <Glyph name={show ? 'eyeOff' : 'eye'} sizeDp={22} color={rgba(c.text2)} />
     </Pressable48>
   );
@@ -155,6 +176,7 @@ export function EmailScreen() {
   const pwHintBad = bad.pw ? tr('e.err.short') : serverPw && err ? text(err) : undefined;
   const note = err && !mailBad && !pwBad ? <GlassNote role="alert" testID="email-error" text={text(err)} /> : null;
   const retry = err?.key === 'e.err.server';
+  const unjudged = retry || err?.key === 'e.err.offline' || err?.key === 'e.err.limit';
   const cta = (label: StrKey, busyLabel: StrKey, onPress: () => void) => (busy
     ? <BusyCta text={`${tr(busyLabel)}…`} />
     : <PrimaryButton label={tr(retry ? 'e.retry' : label)} onPress={onPress} />);
@@ -192,17 +214,19 @@ export function EmailScreen() {
         {step === 'code' ? (
           <>
             <Txt v="label" tone={2} testID="code-sent" style={{ lineHeight: 14 * 1.55 }}>
-              {tr(unverified ? 'e.sent.unverified' : mode === 'reset' ? 'e.sent.reset' : 'e.sent.signup', { email: email.trim() })}
+              {tr(unverified ? 'e.sent.unverified' : mode === 'reset' ? 'e.sent.reset' : 'e.sent.signup', { email: isolated(email.trim()) })}
             </Txt>
             {note}
             <EntryField label={tr('e.code.label')} labelOverride={deadLabel ? tr(deadLabel) : tr('e.code.field')} value={code} onChangeText={onCode} keyboard="number-pad" maxLength={6}
               testID="code-field" code editable={!busy && !lockedCode} focusFor={answer(codeBad)} error={codeBad} />
             {busy ? <Txt v="label" tone={2} live style={{ textAlign: 'center' }}>{tr('e.code.checking')}…</Txt> : null}
-            {!busy && retry && code.length === 6 ? <PrimaryButton label={tr('e.code.check')} onPress={() => { void submitCode(code); }} /> : null}
+            {!busy && unjudged && code.length === CODE_LENGTH ? <PrimaryButton label={tr('e.code.check')} onPress={() => { void submitCode(code); }} /> : null}
+            {entry.restored && !err ? <GlassNote testID="email-restored" text={entry.restored.minutesLeft === 1 ? tr('e.restore1') : tr('e.restore', { m: entry.restored.minutesLeft })} /> : null}
+            {mailApp ? <QuietButton underline testID="mailapp" label={tr('e.mailapp')} onPress={() => { void openMailApp().then((ok) => { if (!ok) setMailApp(false); }); }} style={LINK_START} /> : null}
             <Txt v="caption" tone={2} style={{ lineHeight: 12 * 1.45 }}>{tr('e.code.paste')}</Txt>
             <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', columnGap: space.s20 }}>
               {err?.key === 'e.err.sends' ? null : wait > 0 && !lockedCode
-                ? <Txt v="label" tone={3} testID="resend-wait" style={{ lineHeight: PEBBLE.layout.touchTargetMin }}>{tr('e.resend.wait', { s: wait })}</Txt>
+                ? <Txt v="label" tone={3} testID="resend-wait" style={{ lineHeight: PEBBLE.layout.touchTargetMin }}>{tr('e.resend.wait', { n: wait })}</Txt>
                 : <QuietButton underline testID="resend" label={tr('e.resend')} onPress={() => { void resend(); }} style={LINK_CENTER} />}
               {entry.lockEmail ? null : <QuietButton underline testID="fix-mail" label={tr('e.fixMail')} onPress={() => { a.emailForget(); setStep('form'); setCode(''); setErr(null); }} style={LINK_CENTER} />}
             </View>

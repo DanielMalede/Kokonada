@@ -151,7 +151,7 @@ describe('getConsentStatus', () => {
   it('granted=true when the latest row is a grant at the current version', async () => {
     ConsentRecord.latestFor.mockResolvedValue({ status: 'granted', consentVersion: consent.CURRENT_CONSENT_VERSION });
     const s = await consent.getConsentStatus(USER, PURPOSE);
-    expect(s).toEqual({ granted: true, currentVersion: consent.CURRENT_CONSENT_VERSION, staleVersion: false });
+    expect(s).toEqual({ granted: true, currentVersion: consent.CURRENT_CONSENT_VERSION, staleVersion: false, record: 'granted' });
   });
 
   it('granted=false when the latest row is a withdrawal (never reads a stale granted row)', async () => {

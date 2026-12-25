@@ -36,9 +36,34 @@ describe('P2 genesis — no_provider', () => {
     h2.s().tapPlate({ x: 0.3, y: -0.4 });
     await h2.s().makeSet();
     await flush();
+    // UI-1137: with Spotify known to be missing the button says what it does ("GET SPOTIFY FREE") and goes to the listing at once, no wake.
     const r2 = await h2.mount(<GenesisScreen />);
-    await press(r2.root, 'OPEN SPOTIFY');
+    expect(texts(r2.root)).not.toContain('OPEN SPOTIFY');
+    await press(r2.root, 'GET SPOTIFY FREE');
     expect(h2.device.sp.opened).toEqual(['app']);
+  });
+
+  it('UI-1137: Spotify missing, the press never starts the wake; installed, it still does', async () => {
+    const gone = await harness({ installed: false });
+    gone.player.refuse = true;
+    gone.s().tapPlate({ x: 0.3, y: -0.4 });
+    await gone.s().makeSet();
+    await flush();
+    const wake = jest.spyOn(gone.s(), 'spotifyWake').mockResolvedValue(undefined);
+    const r = await gone.mount(<GenesisScreen />);
+    await press(r.root, 'GET SPOTIFY FREE');
+    expect(wake).not.toHaveBeenCalled();
+    expect(gone.device.sp.opened).toEqual(['app']);
+    const here = await harness();
+    here.player.refuse = true;
+    here.s().tapPlate({ x: 0.3, y: -0.4 });
+    await here.s().makeSet();
+    await flush();
+    const wake2 = jest.spyOn(here.s(), 'spotifyWake').mockResolvedValue(undefined);
+    const r2 = await here.mount(<GenesisScreen />);
+    expect(texts(r2.root)).not.toContain('GET SPOTIFY FREE');
+    await press(r2.root, 'OPEN SPOTIFY');
+    expect(wake2).toHaveBeenCalledTimes(1);
   });
 
   it('A1: while Spotify wakes, a live line says so', async () => {

@@ -10,6 +10,14 @@ export interface UploadResult {
   profileMetrics: Record<string, number>;
 }
 
+/** The server did not take a batch. `retryAfterSec`: how long a 429 asked to wait (MB-789). */
+export class UploadRefusedError extends Error {
+  constructor(message: string, readonly status?: number, readonly retryAfterSec?: number) {
+    super(message);
+    this.name = 'UploadRefusedError';
+  }
+}
+
 interface BatchResponse {
   accepted?: number;
   inserted?: number;
@@ -32,7 +40,7 @@ export async function uploadSamples(samples: BackendSample[]): Promise<UploadRes
     });
 
     if (!res.ok) {
-      throw new Error(`Ingest failed (${res.status ?? 'network'}) on chunk starting at ${i}`);
+      throw new UploadRefusedError(`Ingest failed (${res.status ?? 'network'}) on chunk starting at ${i}`, res.status, res.retryAfterSec);
     }
     accepted += res.data.accepted ?? 0;
     inserted += res.data.inserted ?? 0;

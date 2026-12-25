@@ -62,6 +62,7 @@ describe('SEC-378-2: an owed withdrawal is never dropped', () => {
     await a.s().withdrawConsent();
     a.s().endedRemotely('signed_out_everywhere');
     await flush();
+    expect([withdrawals(a.srv).length, a.srv.consent.grantId]).toEqual([0, 'gA']); // nothing of it reached the server yet
     a.srv.online = true;
     await accountHarness({ srv: a.srv, local, signedIn: 'uA' });
     await flush();

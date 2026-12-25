@@ -20,7 +20,8 @@ const MAX_SIG_B64 = 1024;
 
 // ── H-34: the installation nonce ────────────────────────────────────────────────────────────────────────────
 // Stateless and MAC'd under a server subkey: `<body>.<mac>`, body = base64url({ n, e }). Single use: marked in one step
-// (tokenDenylist.spendOnce), and refused when the mark cannot be made (SEC-BP-11).
+// (tokenDenylist.spendOnce), and nobody passes when the mark cannot be made (SEC-BP-11): spendOnce then
+// throws, and the routes answer 503 (RA-317).
 
 const nonceMac = (body) => keyedPseudonym('kokonada:auth:nonce:v1', body);
 
@@ -50,7 +51,7 @@ function readNonce(nonce, now = new Date()) {
 // What the phone signs (http.md H-31; Installation.kt builds the same text): the nonce, what it is for and for which
 // account, so a signature made for one sign-in is no use for another account or for an erase token. None of the parts can
 // hold a line break: the purposes are these, a nonce is base64url, and an address or a provider's id has none.
-const PURPOSES = Object.freeze(['sign_in', 'erase_token', 'sign_out_others']);
+const PURPOSES = Object.freeze(['sign_in', 'erase_token', 'sign_out_others', 'google_link']);
 const signedText = ({ purpose, account }, nonce) => `kokonada:installation:v2\n${purpose}\n${account}\n${nonce}`;
 
 function verifySignature(publicKeyB64, text, sigB64) {
@@ -66,7 +67,7 @@ function verifySignature(publicKeyB64, text, sigB64) {
 // The Installation a sign-in carried (H-31): checked against `user`'s devices. A known installation signs with
 // the key it registered (a different key is refused); an unseen one must bring its public key (security F20:
 // a key the server has not seen is never treated as known). → { ok: true, installationId, publicKey, model,
-// known: boolean } or { ok: false }.
+// known: boolean } or { ok: false }. Throws `SPEND_UNAVAILABLE` when the signature holds and its nonce cannot be marked now.
 // `bind`: { purpose, account }, what the signature must have been made for (signedText): `google:<sub>`, `apple:<sub>` or
 // `password:<address>` at a sign-in, `user:<account id>` for a request of a session.
 async function verifyInstallation(user, inst, bind, now = new Date()) {
@@ -83,9 +84,9 @@ async function verifyInstallation(user, inst, bind, now = new Date()) {
   const key = existing ? existing.publicKey : publicKey;
   if (!key) return no;
   const fresh = readNonce(nonce, now);
-  if (!fresh || !(await spendOnce(fresh.id, Math.ceil(fresh.left) + 1)) || !PURPOSES.some((purpose) => verifySignature(key, signedText({ ...bind, purpose }, nonce), sig))) return no;
+  if (!fresh || !verifySignature(key, signedText(bind, nonce), sig)) return no;
   // Last, so only a request that holds the phone's own signature can use its nonce up.
-
+  if (!(await spendOnce(fresh.id, Math.ceil(fresh.left) + 1))) return no;
   return { ok: true, installationId, publicKey: key, model, known: Boolean(existing) };
 }
 
@@ -113,7 +114,11 @@ async function switchPhone(user, verified, now) {
   const row = await Device.findOne({ userId: user._id, installationId: did }).lean();
   const otherLive = await Device.exists({ userId: user._id, installationId: { $ne: did }, revokedAt: null });
   if (fresh.activeDeviceId === did && row && !row.revokedAt && !otherLive) {
-    if (verified.model && verified.model !== row.model) await Device.updateOne({ _id: row._id }, { $set: { model: verified.model } });
+    // BE-824: the person is back on the phone they signed out of. The erase token from before goes with the mark, in one
+    // write, so it never deletes again; the session issued next mints its fresh one.
+    const back = row.signedOutAt ? { signedOutAt: null, eraseJti: null } : {};
+    const model = verified.model && verified.model !== row.model ? { model: verified.model } : {};
+    if (row.signedOutAt || model.model) await Device.updateOne({ _id: row._id }, { $set: { ...back, ...model } });
     return { did, ep: Number.isInteger(fresh.authEpoch) ? fresh.authEpoch : 0 };
   }
   // This phone's own unrevoked row is a first sign-in that stopped half way, not a phone before it.
@@ -125,14 +130,14 @@ async function switchPhone(user, verified, now) {
     {
       // Round 3 (S3): a (re)activation clears eraseJti, so an erase token the device held before it was signed out
       // never works again; the session issued next mints its fresh one (mintEraseToken).
-      $set: { publicKey: verified.publicKey, model: verified.model || '', activeSince: now, knownAt, revokedAt: null, revokedWhy: null, purgeAt: null, eraseJti: null },
+      $set: { publicKey: verified.publicKey, model: verified.model || '', activeSince: now, knownAt, revokedAt: null, revokedWhy: null, signedOutAt: null, purgeAt: null, eraseJti: null },
       $setOnInsert: { firstSeenAt: now },
     },
     { upsert: true },
   );
   await revokeOthers(user._id, did, now, 'replaced');
-  await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: did } });
   const ep = await require('./epoch').bumpEpoch(user._id, 'other_phone', { keepDid: did });
+  await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: did } });
   return { did, ep };
 }
 
@@ -145,12 +150,46 @@ async function isKnown(userId, did, now = new Date()) {
   return Boolean(row?.knownAt && new Date(row.knownAt).getTime() <= now.getTime());
 }
 
-// True when `did` is the account's active, unrevoked device (OPEN-06: the erase token deletes only from it).
+// H-53: a plain sign-out on this phone. The row, its known time and its erase token stay (a withdrawal it still owes goes
+// with that token); isActive answers false from here on, so nothing is deleted with it, until a sign-in here (switchPhone).
+async function markSignedOut(userId, did, now = new Date()) {
+  if (did) await Device.updateOne({ userId, installationId: did }, { $set: { signedOutAt: now } });
+}
+
+// BE-845: true when `did` names a phone of the account that was signed out (H-53) or revoked. One indexed read; the offer
+// doors (H-20, H-21, H-27) ask it for an `offer` token alone.
+async function phoneSignedOut(userId, did) {
+  if (!did) return false;
+  return Boolean(await Device.exists({ userId, installationId: did, $or: [{ signedOutAt: { $ne: null } }, { revokedAt: { $ne: null } }] }));
+}
+
+// True when `did` is the account's active, unrevoked, signed-in device (OPEN-06: the erase token deletes only from it).
 async function isActive(userId, did) {
   if (!did) return false;
   const u = await User.findById(userId).select('activeDeviceId').lean();
   if (!u || u.activeDeviceId !== did) return false;
-  return Boolean(await Device.exists({ userId, installationId: did, revokedAt: null }));
+  return Boolean(await Device.exists({ userId, installationId: did, revokedAt: null, signedOutAt: null }));
+}
+
+// BE-850: the phone before this one, for the account's own active phone (`did`) alone: { model, platform, signedOutAt, how }, or
+// null. Only the last one, and only while its row is kept (DEVICE_PURGE_DAYS; `purgeAt` is checked, the index removes late).
+// No id, address or place. `how` is 'replaced' only when it is known that this phone's sign-in signed it out. Every
+// installation is an Android one (Device.js), so the platform is no stored field.
+async function previousPhone(userId, did, now = new Date()) {
+  if (!(await isActive(userId, did))) return null;
+  const [mine, last] = await Promise.all([
+    Device.findOne({ userId, installationId: did }).select('activeSince').lean(),
+    Device.findOne({ userId, installationId: { $ne: did }, revokedAt: { $ne: null }, purgeAt: { $gt: now } })
+      .sort({ revokedAt: -1 }).select('model revokedAt revokedWhy signedOutAt').lean(),
+  ]);
+  if (!last?.model) return null;
+  // switchPhone writes one time to both rows; H-42 later rewrites revokedWhy, never revokedAt.
+  const byThis = last.revokedWhy === 'replaced' || (mine?.activeSince && last.revokedAt.getTime() === mine.activeSince.getTime());
+  return {
+    model: last.model, platform: 'android',
+    signedOutAt: (last.signedOutAt ?? last.revokedAt).toISOString(),
+    how: !last.signedOutAt && byThis ? 'replaced' : 'signed_out',
+  };
 }
 
 // H-45: the erase token presented is this device's current one (a newer one replaces it).
@@ -165,7 +204,7 @@ async function eraseTokenCurrent(claims) {
 }
 
 // H-45: a fresh erase token for this device; the previous one stops working (Device.eraseJti rotates).
-// → { eraseToken, expiresAt } or null when the device is unknown or revoked. The caller has just proved the phone: a sign-in
+// → { eraseToken, expiresAt } or null when the device is unknown, revoked or signed out (H-53). The caller has just proved the phone: a sign-in
 // whose installation verified, a password or code change of the session, or renewEraseToken.
 async function mintEraseToken(userId, did, now = new Date()) {
   if (!did) return null;
@@ -173,7 +212,7 @@ async function mintEraseToken(userId, did, now = new Date()) {
   const eraseToken = signTyped('erase', { userId: String(userId), did }, ttlSec);
   const { jti } = jwt.decode(eraseToken);
   const updated = await Device.updateOne(
-    { userId, installationId: did, revokedAt: null },
+    { userId, installationId: did, revokedAt: null, signedOutAt: null },
     { $set: { eraseJti: jti } },
   );
   if (updated.matchedCount !== 1) return null;
@@ -182,16 +221,17 @@ async function mintEraseToken(userId, did, now = new Date()) {
 
 // A request that gives more than a short-lived access token holds (SEC-BP-4, BE-792): the registered key of the phone the
 // token names (`did`) must have signed a fresh nonce for this purpose and this account.
-async function sessionPhoneSigned(user, did, installation, purpose, now = new Date()) {
+// `account`: what was signed for, when it is not the account itself (H-69: the Google account being linked).
+async function sessionPhoneSigned(user, did, installation, purpose, { account = `user:${user._id}`, now = new Date() } = {}) {
   if (!did || installation?.installationId !== did) return false;
-  const verified = await verifyInstallation(user, installation, { purpose, account: `user:${user._id}` }, now);
+  const verified = await verifyInstallation(user, installation, { purpose, account }, now);
   return verified.ok && verified.known;
 }
 
 // H-45: the session's phone asks for a fresh erase token. → { minted }, or { refused: true } when the signature does not
 // hold; the current token then stays.
 async function renewEraseToken(user, did, installation, now = new Date()) {
-  if (installation && !(await sessionPhoneSigned(user, did, installation, 'erase_token', now))) return { refused: true };
+  if (!(await sessionPhoneSigned(user, did, installation, 'erase_token', { now }))) return { refused: true };
   return { minted: await mintEraseToken(user._id, did, now) };
 }
 
@@ -211,6 +251,6 @@ async function revokeOthers(userId, keepDid = null, now = new Date(), why = 'sig
 }
 
 module.exports = {
-  issueNonce, verifyInstallation, activate, isKnown, isActive, eraseTokenCurrent, mintEraseToken, renewEraseToken, sessionPhoneSigned,
+  issueNonce, verifyInstallation, activate, markSignedOut, previousPhone, isKnown, isActive, phoneSignedOut, eraseTokenCurrent, mintEraseToken, renewEraseToken, sessionPhoneSigned,
   revokeOthers,
 };

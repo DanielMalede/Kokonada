@@ -101,10 +101,10 @@ describe('RA-2: set_playing is not lost', () => {
     expect(env.s().screen).toBe('playing');
   });
 
-  it('a refusal (SET_EXPIRED) stops the music and says the set failed', async () => {
+  it('a refusal (SET_NOT_FOUND) stops the music and says the set failed', async () => {
     jest.useFakeTimers();
     const env = await setup();
-    interceptPlaying(env.srv, [{ ok: false, code: 'SET_EXPIRED' }]);
+    interceptPlaying(env.srv, [{ ok: false, code: 'SET_NOT_FOUND' }]);
     env.s().tapPlate({ x: 0.35, y: -0.6 });
     const made = env.s().makeSet();
     await jest.advanceTimersByTimeAsync(1_000);

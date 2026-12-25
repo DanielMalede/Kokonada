@@ -7,7 +7,7 @@ const garmin      = require('../services/wearable/garmin');
 const appleHealth = require('../services/wearable/appleHealth');
 const healthStore = require('../services/wearable/healthStore');
 const { ingestV2Batch } = require('../services/wearable/healthStoreV2');
-const { parseHealthBatchRequest } = require('../services/wearable/healthBatchContract');
+const { parseHealthBatchRequest, withinGrant } = require('../services/wearable/healthBatchContract');
 const garminIngest = require('../services/wearable/garminIngest');
 // garminUserId is encrypted (T3.3) — resolve the webhook's plaintext gid via its blind index.
 const { resolveGarminUser } = require('../services/wearable/garminUserLookup');
@@ -150,7 +150,16 @@ exports.spotifyCallback = async (req, res) => {
     let { user } = recovered;
 
     const tokens = await spotify.exchangeCode(code);
-    await spotify.getProfile(tokens.accessToken); // verify token works before persisting
+    // Verify the token works before persisting. MB-809: a person who is not on a development-mode app's list gets a 403 here, on
+    // the first call after a working login; that is its own closed code (the phone opens its "not on the list" sheet), no token is
+    // stored and nothing is settled for a link that never happened. One fixed line is logged: no Spotify text, no personal data.
+    try {
+      await spotify.getProfile(tokens.accessToken);
+    } catch (e) {
+      if (!spotify.isNotRegisteredError(e)) throw e;
+      console.warn('[spotify] connect refused: the account is not on the developer-mode list');
+      return failTo(res, target, 'spotify_not_listed');
+    }
 
     // BE-053 / BE-064 — purge before link: a revocation marker or an owed erasure is finished BEFORE
     // the new token is stored. A purge that throws lands in the catch below: no token, spotify_failed.
@@ -179,6 +188,7 @@ exports.spotifyCallback = async (req, res) => {
     // Record the GRANTED scopes so /status can tell the client whether Like/Export
     // will work. Log them so a missing-scope reconnect is diagnosable (audit #5).
     user.spotifyScopes = tokens.scope || '';
+    user.spotifyLinkedAt = new Date(); // BE-865: H-67's clientAt is compared with it
     console.info(`[spotify] connected — granted scopes: ${tokens.scope || '(none reported)'}`);
     await user.save();
     await burnState(payload); // single-use
@@ -211,6 +221,31 @@ exports.spotifyCallback = async (req, res) => {
   }
 };
 
+// BE-865: the phone's time of the press, from `?clientAt=` (a DELETE body is not always forwarded) or the body: an ISO instant, or
+// nothing. Anything the server cannot read is "none": there is nothing to compare, and the disconnect is the person's.
+const ISO_INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+// BE-888 (RA-A23): `agoMs` is the age of the press on the PHONE's own stopwatch, whole milliseconds from 0 to 30 days, in the query or the
+// body. It needs no shared clock, so a phone whose clock runs behind cannot read its press as older than a link. The press is the
+// server's now minus agoMs; when both agoMs and clientAt come, agoMs wins. Unlike an unreadable clientAt (ignored), a bad agoMs is
+// refused: the phone sent the newer field and said something that is not a duration.
+const MAX_AGO_MS = 30 * 24 * 3600e3;
+function agoMsOf(req) {
+  const raw = req.query?.agoMs !== undefined ? req.query.agoMs : req.body?.agoMs;
+  if (raw === undefined) return { ms: null };
+  let n;
+  if (typeof raw === 'string' && /^\d+$/.test(raw)) n = Number(raw);
+  else if (typeof raw === 'number') n = raw;
+  return Number.isInteger(n) && n >= 0 && n <= MAX_AGO_MS ? { ms: n } : { bad: true };
+}
+
+function pressedAt(req, ago = agoMsOf(req)) {
+  if (ago.ms !== null && !ago.bad) return Date.now() - ago.ms;
+  const raw = req.query?.clientAt ?? req.body?.clientAt;
+  if (typeof raw !== 'string' || !ISO_INSTANT_RE.test(raw)) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? Math.min(ms, Date.now()) : null; // a clock ahead of ours is "now"
+}
+
 // DELETE /api/integrations/spotify/disconnect
 // Spotify Developer Terms V.8: stop using the account, then delete what was derived from it —
 // synchronously, before answering (HX-2 M5; the purge lives in services/privacy/spotifyErasure).
@@ -225,9 +260,31 @@ exports.spotifyCallback = async (req, res) => {
 exports.spotifyDisconnect = async (req, res, next) => {
   try {
     const userId = req.user._id;
+    // BE-865: pressed (offline) before a link another phone made later: that newer link is not this press's to remove.
+    // Nothing is unlinked and nothing is purged; the phone treats the owed request as done and asks the status again.
+    const ago = agoMsOf(req);
+    if (ago.bad) return res.status(400).json({ error: 'invalid_ago_ms' });
+    const pressed = pressedAt(req, ago);
+    const linkedAt = req.user.spotifyLinkedAt ? new Date(req.user.spotifyLinkedAt).getTime() : null;
+    if (pressed !== null && linkedAt !== null && pressed < linkedAt) {
+      return res.json({ message: 'Spotify link kept: it was made after the disconnect was pressed', superseded: true });
+    }
     // The same unlink write a confirmed revocation makes (BE-053), so both end in the same state.
-    Object.assign(req.user, spotifyUnlinkFields());
-    await req.user.save();
+    if (pressed !== null) {
+      // BE-885: the comparison above was made on the user loaded at the start; a link another phone makes before this write
+      // would be removed with the old one. So the condition is the write's own filter: the link is not newer than the press
+      // (a link with no time, made before BE-865, passes). A write that matched nothing because of it is the same "superseded".
+      const unlink = await User.updateOne(
+        { _id: userId, $or: [{ spotifyLinkedAt: null }, { spotifyLinkedAt: { $lte: new Date(pressed) } }] },
+        { $set: spotifyUnlinkFields() },
+      );
+      if ((unlink?.matchedCount ?? 0) === 0 && await User.exists({ _id: userId, spotifyLinkedAt: { $gt: new Date(pressed) } })) {
+        return res.json({ message: 'Spotify link kept: it was made after the disconnect was pressed', superseded: true });
+      }
+    } else {
+      Object.assign(req.user, spotifyUnlinkFields());
+      await req.user.save();
+    }
     await purgeSpotifyData(userId);
     res.json({ message: 'Spotify disconnected' });
   } catch (err) {
@@ -705,9 +762,11 @@ exports.healthBatchIngest = async (req, res, next) => {
       ? await activatePushWearable(req.user, provider)
       : null;
 
+    // SEC-BP-3: both doors store only the types the grant names; the contract above still validated every sample.
+    const samples = withinGrant(batch.samples);
     const result = batch.version === 2
-      ? await ingestV2Batch(req.user._id, batch.platform, batch.samples, { connectionVersion })
-      : await healthStore.ingestBatch(req.user._id, batch.platform, batch.samples);
+      ? await ingestV2Batch(req.user._id, batch.platform, samples, { connectionVersion })
+      : await healthStore.ingestBatch(req.user._id, batch.platform, samples);
     // W4-D08: `rejected` is a count plus (path, validator-kind) pairs — never a submitted value.
     // W4-D10: this line used to serialise the whole `profileMetrics` object, i.e. write the median
     // resting HR / HRV / SpO2 / respiration and the night's sleep minutes to stdout on EVERY
@@ -918,6 +977,16 @@ exports.getIntegrationsStatus = async (req, res, next) => {
       // MB-375: the Spotify data was erased because Spotify refused access (a confirmed revocation,
       // BE-053), as opposed to never connected or disconnected in the app. Cleared by the next link.
       spotifyErasedAfterRefusal: !!user.spotifyRevocationErasedAt,
+      // BE-864 (MB-809): Spotify refused the grant, so the phone draws "access revoked", not "expired". True from the first
+      // refresh Spotify refuses with invalid_grant (the token is still stored; `spotifyRevocationSuspectedAt`, BE-053) through
+      // the confirmed erasure (the token is gone; `spotifyRevocationErasedAt`) and until a new link or the person's own
+      // disconnect clears both. Any other failure (an expired access token, a wrong client id, a 5xx) marks nothing, so it
+      // stays false and the phone says "expired".
+      spotifyRevoked: !!user.spotifyRevocationErasedAt || (!!user.spotifyToken?.blob && !!user.spotifyRevocationSuspectedAt),
+      // MB-809 (the prototype's spMarked): a new link would delete what came from Spotify first (BE-053 / BE-064: the callback
+      // settles exactly these two markers before it stores a token). True while an erasure is owed after a disconnect or a
+      // revocation mark is not erased yet; false once the purge has run, so the phone can say "deleted before the new connection".
+      spotifyEraseOwed: !!user.spotifyErasurePendingAt || !!user.spotifyRevocationSuspectedAt,
     });
   } catch (err) {
     next(err);

@@ -16,6 +16,8 @@ const KINDS = Object.freeze([
   'account_exists',   // signup for an email that already has an account: vars { provider: 'password'|'google' }
   'password_changed', // after every reset or change
   'email_changed',    // mail 9, to the OLD address: vars { at, model, undoToken, undoUntil }
+  'google_linked',    // a Google sign-in was added to the account (H-69): vars { at, model }
+  'google_unlinked',  // and taken off (H-70): vars { at, model }
   'export_prepared',  // mail 10, on every export: vars { at, model }
   'sign_in_without_phone', // a sign-in that named no phone, on an account that has one (SEC-BP-5): vars { at }
 ]);

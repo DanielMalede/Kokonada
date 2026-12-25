@@ -12,6 +12,7 @@
 const engine = require('../../services/set/setEngine');
 const P = require('../../services/set/params');
 const { socketGate } = require('../../services/set/rateLimit');
+const { setStartDown } = require('../../services/generation/providerDown');
 const biometric = require('../biometricHandler');
 const { captureException } = require('../../config/sentry');
 
@@ -23,6 +24,11 @@ async function defaultResolveProvider(userId) {
   const user = await User.findById(userId);
   if (!user) return null;
   return resolvePlaybackProvider(user) || resolveMusicProvider(user) || null;
+}
+
+// BE-860: while Spotify's 429 holds every search of the app, no set can be built for anyone.
+function defaultProviderDown(provider) {
+  return setStartDown(provider, require('../../services/spotify').sharedPauseMs?.());
 }
 
 const SERVER_ERROR = Object.freeze({ ok: false, code: 'SERVER_ERROR' });
@@ -58,6 +64,7 @@ const ackedBy = (gate) => (event, run) => async (payload, ack) => {
 function registerSet(socket, deps = {}) {
   const userId = () => socket?.data?.user?._id;
   const resolveProvider = deps.resolveProvider || defaultResolveProvider;
+  const providerDown = deps.providerDown || defaultProviderDown;
   const limiter = socketGate({ socketRate: P.SOCKET_RATE, userRate: P.USER_RATE, ...(deps.now ? { now: deps.now } : {}) });
   const gate = () => limiter.take(userId());
   const acked = ackedBy(gate);
@@ -65,18 +72,26 @@ function registerSet(socket, deps = {}) {
   socket.on('set_start', acked('set_start', async (payload) => {
     const key = `${userId()}:${payload?.reqId}`;
     const known = noteStart(key);
-    const res = await engine.start({ userId: userId(), payload, deps: { resolveProvider } });
+    let res;
+    let pending;
+    try {
+      res = await engine.start({ userId: userId(), payload, deps: { resolveProvider, providerDown } });
+      if (res?.ok && res.duplicate) pending = await engine.pendingOf(userId(), res.setId);
+    } catch (err) {
+      // SEC-BP-15: no build began here, so this process does not claim it and the phone's repeat builds the set.
+      if (!known) startsHere.delete(key);
+      throw err;
+    }
     if (!res || !res.ok) {
       if (!known) startsHere.delete(key);
       return res;
     }
     // A set already built (its tracks are held), playing or gone is never built again.
     if (res.duplicate) {
-      const pending = await engine.pendingOf(userId(), res.setId);
       // BE-807: built and not playing yet: its playlist_ready may have reached nobody, so it is sent again, after the ack.
       const ready = engine.readyOf(pending, res.setId, payload.reqId);
-      if (ready) socket.emit('playlist_ready', ready);
-      if (known || pending !== undefined) return { ok: true, setId: res.setId, duplicate: true };
+      if (ready) setImmediate(() => socket.emit('playlist_ready', ready));
+      if (known || pending?.tracks !== null) return { ok: true, setId: res.setId, duplicate: true };
     }
     // The build reports on the v2 events under reqId; the ack does not wait for it.
     biometric.startSetGeneration(socket, { setId: res.setId, reqId: payload.reqId })
@@ -84,7 +99,8 @@ function registerSet(socket, deps = {}) {
     return { ok: true, setId: res.setId, ...(res.duplicate ? { duplicate: true } : {}) };
   }));
 
-  socket.on('set_playing', acked('set_playing', (payload) => engine.playing({ userId: userId(), payload })));
+  // BE-855: the offer token in the ack carries this session's epoch and installation (H-46).
+  socket.on('set_playing', acked('set_playing', (payload) => engine.playing({ userId: userId(), payload, session: { ep: socket?.data?.ep, did: socket?.data?.did } })));
   socket.on('set_boundary', acked('set_boundary', (payload) => engine.boundary({ userId: userId(), payload })));
   socket.on('steer_set', acked('steer_set', (payload) => engine.steer({ userId: userId(), payload })));
   socket.on('set_end', acked('set_end', (payload) => engine.end({ userId: userId(), payload })));

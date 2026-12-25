@@ -22,7 +22,7 @@ const UnclassifiedTrack = require('../../models/UnclassifiedTrack');
 const ConsentRecord = require('../../models/ConsentRecord');
 const Moment = require('../../models/Moment');
 const MomentRow = require('../../models/MomentRow');
-const MomentTracks = require('../../models/MomentTracks');
+const MomentTracks = require('../../models/MomentTracks'); const SentenceReport = require('../../models/SentenceReport'); // BE-843
 const LearningRow = require('../../models/LearningRow');
 const NextPlan = require('../../models/NextPlan');
 // Track 6 (SEC-382-3): the account's phones, its email-change history and its one-time codes.
@@ -138,7 +138,7 @@ async function eraseUserChildData(userId, { emailHash } = {}) {
     // Track 3 (DEC-209, ADR-0019): the moments with their rows and tracks, the learning ledger, the next-set draft.
     Moment.deleteMany({ userId }),
     MomentRow.deleteMany({ userId }),
-    MomentTracks.deleteMany({ userId }),
+    MomentTracks.deleteMany({ userId }), SentenceReport.deleteMany({ userId }), // BE-843: the sentence reports (H-13)
     LearningRow.deleteMany({ userId }),
     NextPlan.deleteMany({ userId }),
     Device.deleteMany({ userId }),

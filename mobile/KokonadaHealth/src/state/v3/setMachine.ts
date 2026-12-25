@@ -8,7 +8,7 @@ import type {
 } from '../../net/wire';
 
 export type SetPhase = 'idle' | 'building' | 'failed' | 'ready' | 'playing' | 'ended';
-export type BuildFailure = 'offline' | 'busy' | 'server' | 'timeout' | 'no_provider' | 'not_premium' | 'plan_conflict' | 'already_playing';
+export type BuildFailure = 'offline' | 'busy' | 'server' | 'timeout' | 'no_provider' | 'provider_down' | 'plan_conflict' | 'already_playing';
 export type SetSource = { kind: 'next' } | { kind: 'repeat'; momentId: string };
 export type Shift = { d: -1 | 1; src: 'user' | 'hr'; atTrack: number };
 export type TrailKind =
@@ -44,6 +44,8 @@ export type SetState = {
   startedAt: string | null;
   trackIndex: number;
   steer: { waiting: -1 | 1 | null; now: -1 | 0 | 1 };
+  /** The place in the set where the waiting press lands (S-06 `fromIndex`); null when none waits. */
+  steerAt: number | null;
   shifts: Shift[];
   trail: TrailRow[];
   offer: PendingOffer | null;
@@ -57,13 +59,16 @@ export type SetState = {
 export type SetEvent =
   | { type: 'build_requested'; reqId: number; source: SetSource }
   | { type: 'build_progress'; reqId: number; code: string }
+  /** The build in progress goes on under a new request (`was`: the one it had). */
+  | { type: 'build_again'; was: number; reqId: number }
   | { type: 'build_failed'; reqId: number; failure: BuildFailure }
   | { type: 'ready'; reqId: number; setId: string; plan: PlanSnapshot }
   | { type: 'playing_ack'; setId: string; momentId: string; startedAt?: string }
   /** RA-1: the set was ready but the player could not start it (Spotify did not play). */
   | { type: 'play_failed'; setId: string; failure?: BuildFailure }
   | { type: 'boundary'; toIndex: number }
-  | { type: 'steer_applied'; dir: -1 | 1; appliesFrom: AppliesFrom }
+  /** `fromIndex` and `changed`: absent from an older server. `changed: false`: the songs are, for now, the same. */
+  | { type: 'steer_applied'; dir: -1 | 1; appliesFrom: AppliesFrom; fromIndex?: number; changed?: boolean }
   | { type: 'offer_candidate'; offer: Omit<PendingOffer, 'shown'> }
   | { type: 'offer_shown'; offerId: string; isLast: boolean }
   /** `applied: false` (S-11, S-13, H-21): accepted, and the set did not take the change. */
@@ -91,6 +96,7 @@ const perSet = () => ({
   startedAt: null as string | null,
   trackIndex: 0,
   steer: { waiting: null, now: 0 } as SetState['steer'],
+  steerAt: null as number | null,
   shifts: [] as Shift[],
   trail: [] as TrailRow[],
   offer: null,
@@ -123,11 +129,17 @@ const capRow = (s: SetState, rows: TrailRow[]): TrailRow[] =>
 
 const addBlock = (have: OfferDir[], dir: OfferDir) => Array.from(new Set(have.concat(blocksOf(dir))));
 
+/** The waiting press lands after the next song, not on it. */
+export const landsLater = (s: Pick<SetState, 'steer' | 'steerAt' | 'trackIndex'>): boolean =>
+  s.steer.waiting !== null && s.steerAt !== null && s.steerAt > s.trackIndex + 1;
+
 export function setReducer(s: SetState, e: SetEvent): SetState {
   switch (e.type) {
     case 'build_requested':
       if (s.phase === 'playing' || s.phase === 'building') return s;
       return { ...s, phase: 'building', reqId: e.reqId, source: e.source, buildCode: null, failure: null };
+    case 'build_again':
+      return s.phase === 'building' && e.was === s.reqId ? { ...s, reqId: e.reqId } : s;
     case 'build_progress':
       return s.phase === 'building' && e.reqId === s.reqId ? { ...s, buildCode: e.code } : s;
     case 'build_failed':
@@ -141,7 +153,12 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
       return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'playing', momentId: e.momentId, startedAt: e.startedAt ?? null } : s;
     case 'boundary': {
       if (s.phase !== 'playing') return s;
-      let next: SetState = { ...s, trackIndex: e.toIndex, steer: { waiting: null, now: s.steer.waiting ?? 0 } };
+      // A press lands where the server said, which can be one song later than the next, or later still after "previous".
+      const early = s.steerAt !== null && e.toIndex < s.steerAt;
+      let next: SetState = {
+        ...s, trackIndex: e.toIndex,
+        steer: early ? { waiting: s.steer.waiting, now: 0 } : { waiting: null, now: s.steer.waiting ?? 0 }, steerAt: early ? s.steerAt : null,
+      };
       if (s.offer) {
         if (s.offer.shown) {
           const rows = s.trail.concat({ kind: 'offer_unanswered', src: 'hr', d: null, atTrack: s.trackIndex });
@@ -162,8 +179,13 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
         const k = trail.map((r) => r.kind).lastIndexOf('steer');
         if (k >= 0) trail = trail.filter((_, i) => i !== k);
       }
+      // The press is kept by the server, and nothing sounds different for it yet: nothing is claimed. The one it replaced is gone.
+      if (e.changed === false) return { ...s, shifts, trail, steer: { waiting: null, now: s.steer.now }, steerAt: null, offer: null };
+      // The song that plays never changes, so a press lands after it even when its answer came late.
+      const at = Math.max(e.fromIndex ?? s.trackIndex + (e.appliesFrom === 'after_next' ? 2 : 1), s.trackIndex + 1);
       return {
         ...s,
+        steerAt: at,
         shifts: shifts.concat({ d: e.dir, src: 'user', atTrack: s.trackIndex }),
         trail: trail.concat({ kind: 'steer', src: 'user', d: e.dir, atTrack: s.trackIndex }),
         steer: { waiting: e.dir, now: s.steer.now },
@@ -181,7 +203,7 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
     case 'offer_answered': {
       const notApplied = e.accept && e.applied === false;
       if (!s.offer || s.offer.offerId !== e.offerId) {
-        const was = notApplied ? s.accepted[s.accepted.length - 1] : undefined;
+        const was = notApplied ? s.accepted.find((a) => a.offerId === e.offerId) : undefined;
         if (!was) return s;
         return { ...s, accepted: s.accepted.filter((a) => a !== was), trail: s.trail.filter((r) => r !== was.row), shifts: s.shifts.filter((x) => x !== was.shift) };
       }

@@ -44,3 +44,18 @@ describe('fetchSixMonthHistory · the read gate (C-P6-4)', () => {
     expect(mockReadRecords).not.toHaveBeenCalled();
   });
 });
+
+// MB-789: an upload that goes on from its mark reads only what is left.
+describe('fetchSixMonthHistory · since', () => {
+  const start = () => Date.parse(mockReadRecords.mock.calls[0][1].timeRangeFilter.startTime);
+  const DAY = 24 * 3_600_000;
+
+  it('starts at the given time, and never further back than 30 days', async () => {
+    const since = Date.now() - 3 * DAY;
+    await fetchSixMonthHistory({ allowed: () => true, since });
+    expect(start()).toBe(since);
+    mockReadRecords.mockClear();
+    await fetchSixMonthHistory({ allowed: () => true, since: Date.now() - 90 * DAY });
+    expect(Math.abs(start() - (Date.now() - 30 * DAY))).toBeLessThan(60_000);
+  });
+});

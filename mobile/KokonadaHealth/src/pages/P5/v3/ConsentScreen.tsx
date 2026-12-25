@@ -32,7 +32,7 @@ export function ConsentScreen() {
   const tr = useT();
   const a = useActions();
   const { c } = useUi();
-  const { grantId, online, serverDown, minor } = useApp(useShallow((s) => ({ grantId: s.grantId, online: s.online, serverDown: s.serverDown, minor: s.minor })));
+  const { grantId, online, serverDown, minor, wdPending } = useApp(useShallow((s) => ({ wdPending: !!s.withdrawPending, grantId: s.grantId, online: s.online, serverDown: s.serverDown, minor: s.minor })));
   const outdated = useConsentOutdated();
   const [note, setNote] = useState<StrKey | null>(null);
   const [saving, setSaving] = useState(false);
@@ -82,10 +82,14 @@ export function ConsentScreen() {
       ) : (
         // A consent choice: the two answers are equal (R-04), side by side, neither one the primary. The prototype puts the
         // refusal first (L515: consentNo, consentYes).
-        <View testID="consent-choices" style={{ flexDirection: 'row', gap: space.s12 }}>
-          <GlassButton testID="consent-choice" label={tr('consent.no')} onPress={() => a.back()} style={{ flex: 1, minHeight: 50 }} />
-          <GlassButton testID="consent-choice" label={tr('consent.yes')} onPress={() => { void agree(); }} style={{ flex: 1, minHeight: 50 }} />
-        </View>
+        // While a withdrawal is on its way the consent cannot be given again (prototype L1372): the agree button is off and a note says when.
+        <>
+          {wdPending ? <GlassNote testID="consent-wd-note" text={tr('connect.afterWd')} /> : null}
+          <View testID="consent-choices" style={{ flexDirection: 'row', gap: space.s12 }}>
+            <GlassButton testID="consent-choice" label={tr('consent.no')} onPress={() => a.back()} style={{ flex: 1, minHeight: 50 }} />
+            <GlassButton testID="consent-choice" label={tr('consent.yes')} disabled={wdPending} onPress={() => { void agree(); }} style={{ flex: 1, minHeight: 50 }} />
+          </View>
+        </>
       )}
       <QuietButton underline testID="consent-privacy" label={tr('consent.privacy')} onPress={() => a.openDoc('privacy')} style={LINK_CENTER} />
     </>
@@ -96,7 +100,7 @@ export function ConsentScreen() {
       {/* Only the sheet is hidden from TalkBack while the withdrawal is asked; the dialog is its sibling, so it stays reachable. */}
       <View testID="consent-behind" style={{ flex: 1 }} importantForAccessibility={confirm ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={confirm}>
       {/* The shield, the title and the lead stay; the short tile and the sections scroll under them (:516-517). */}
-      <Sheet testID="consent-sheet" actions={actions} head={(
+      <Sheet testID="consent-sheet" tall actions={actions} head={(
         <View testID="consent-head" style={{ gap: space.s12 }}>
           <View style={{ marginTop: space.s4 }}><Glyph name="shield" sizeDp={28} color={rgba(c.text2)} testID="consent-shield" /></View>
           {grantId ? <QuietButton underline testID="consent-back" label={tr('common.back')} onPress={() => a.back()} style={LINK_START} /> : null}

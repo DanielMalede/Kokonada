@@ -12,6 +12,7 @@ import { Card, GlassCta, Group, PageList, PageScroll, Para, Row } from './kit';
 import { LANG_NAMES } from './LangSheet';
 import { useConsentRecord } from './stateBridge';
 import type { StrKey } from '../../../i18n/v3/t';
+import { whenText } from '../../../i18n/v3/format';
 import type { DocId } from '../../../state/v3/accountSlice';
 import { layout, rgba, space, stroke, type } from '../../../app/theme/pebble';
 import { FONT_NOTICES } from './fontNotices.generated';
@@ -102,18 +103,19 @@ function VersionRow({ title, sub }: { title: string; sub: string }) {
 export function DocScreen() {
   const tr = useT();
   const a = useActions();
-  const { doc, grantId, withdrawPending, outdated, lang } = useApp(useShallow((s) => ({ doc: s.doc, grantId: s.grantId, withdrawPending: s.withdrawPending, outdated: s.consentOutdated, lang: s.lang })));
+  const { doc, grantId, withdrawPending, outdated, lang, word } = useApp(useShallow((s) => ({ doc: s.doc, grantId: s.grantId, withdrawPending: s.withdrawPending, outdated: s.consentOutdated, lang: s.lang, word: s.consentRecord })));
   const rec = useConsentRecord();
   const back = <BackBar label={tr('doc.back')} onPress={() => a.go(doc.back)} />;
-  const when = (iso: string) => new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB');
+  const when = (iso: string) => whenText(iso, lang);
 
   if (doc.id === 'what') {
     // The prototype's states (L624-626): given, withdrawal waiting for the server, withdrawn, a newer wording waiting, or none yet.
     const given = !!grantId;
     const pending = withdrawPending !== null;
-    const done = !given && !pending && !!rec?.withdrawnAt;
+    // The server's one word (BE-863): a consent that was withdrawn is never called "not given yet", and one nobody read says nothing.
+    const done = !given && !pending && !outdated && (word === 'withdrawn' || !!rec?.withdrawnAt);
     const held = given || pending || done || outdated;
-    const meta = !held ? tr('doc.what.none')
+    const meta = !held ? (word === 'none' ? tr('doc.what.none') : null)
       : rec ? tr('doc.what.given', { at: when(rec.grantedAt), n: rec.version, lang: LANG_NAMES[rec.locale] }) + (rec.withdrawnAt ? tr('doc.what.withdrewOn', { at: when(rec.withdrawnAt) }) : '')
         : null;
     const tile = withdrawPending !== null ? tr('doc.what.pending', { at: when(withdrawPending) }) : done ? tr('doc.what.wordForWord') : outdated && !given ? tr('doc.what.newText') : given ? tr('doc.what.active') : tr('doc.what.preview');

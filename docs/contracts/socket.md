@@ -23,9 +23,9 @@ IDs are `S-nn`. Vocabularies: [`README.md` § Vocabularies](README.md#vocabulari
   (`socket.timeout(ms).emit(event, payload, cb)`). The ack is the only reply; there is no separate "…_ack" event.
   Every ack is `{ ok: true, … }` or `{ ok: false, code }` with `code` from the closed list in each row.
 - **Common refusals** (any acked v3 event): `BAD_PAYLOAD`, `UNSUPPORTED_VERSION`, `SET_NOT_FOUND`,
-  `SET_NOT_PLAYING`, `NOT_OWNER`, `RATE_LIMITED`, `SERVER_ERROR`. Text from an exception never reaches a payload.
-  On the offer doors (S-10, S-11, S-19) `NOT_OWNER` is never sent: another user's set reads as `SET_NOT_FOUND`, as on
-  the HTTP doors (SEC-380-6). The three offer doors share one request budget per socket (`OFFER_SOCKET_RATE`); a
+  `SET_NOT_PLAYING`, `RATE_LIMITED`, `SERVER_ERROR`. Text from an exception never reaches a payload.
+  `NOT_OWNER` never leaves the server (BE-858): on every door another user's set reads as `SET_NOT_FOUND`, as on
+  the HTTP doors (SEC-379-8, SEC-380-6). The three offer doors share one request budget per socket (`OFFER_SOCKET_RATE`); a
   request over it is `RATE_LIMITED` before anything else is read (SEC-380-4).
 
 ## The access token's end (no server change)
@@ -43,7 +43,8 @@ connected sockets; one that is built while none is connected reaches nobody. A r
    `GET /api/sets/:setId` (H-03) and rebuilds from it before emitting anything for that set. One exception (RA-A1): a
    `set_end` the server has not answered is **owed**. The phone keeps its `setId`, `reason` and `at` per account across
    restarts and sends it again on every connect, and before any `set_start`, until it is acked or refused with
-   `SET_NOT_FOUND`, `SET_NOT_PLAYING` or `BAD_PAYLOAD`. After H-03 of a playing set the phone sends `set_boundary` with
+   `SET_NOT_FOUND`, `SET_NOT_PLAYING` or `BAD_PAYLOAD`. When H-03 says a set the phone never ended is `ended`, the phone
+   sends its `set_end` without `at`: a set that only expired closes its moment and learns (BE-809). After H-03 of a playing set the phone sends `set_boundary` with
    its own index when the server's `trackIndex` differs, and `set_playback` with the current state; both state what is,
    so a repeat changes nothing. A `steer_set` is never sent again by itself (S-06 says what a second press sends).
 2. A set moves `pending → playing → ended`. `steer_set`, `set_boundary`, `set_playback`, `offer_shown` and
@@ -83,18 +84,36 @@ Replaces `emotion_update` + `request_playlist` for v3 clients.
 - `contextKey`: closed, or null. **No `textPrompt`, no heart rate, no body word** (DEC-208, DEC-215).
 
 Ack: `{ ok: true, setId }` · refusals: `PLAN_VERSION_CONFLICT` (the draft moved; re-read H-01), `NO_PROVIDER`,
-`SPOTIFY_NOT_PREMIUM`, `OFFLINE_SERVER`, `SET_ALREADY_PLAYING`, and `NOT_FOUND` (`from.kind: 'repeat'` names a moment
-that is not the user's, or has no plan; not `SET_NOT_FOUND`, which is S-03's). A repeat of the same `reqId` answers
+`SET_ALREADY_PLAYING`, `NOT_FOUND` (`from.kind: 'repeat'` names a moment
+that is not the user's, or has no plan; not `SET_NOT_FOUND`, which is S-03's), and `PROVIDER_DOWN` (below). The server does not know whether the Spotify
+account is Premium: the set is built and Spotify's own app says no when it is played, so there is no refusal for it, nor an
+"offline" one (BE-858). A repeat of the same `reqId` answers
 `{ ok: true, setId, duplicate: true }` and starts no second build, except when the server process that took the first one
 is gone and the set is still pending with no tracks: that build died, so the repeat starts it again (RA-211). When the
 set is built and still pending, the repeat also gets its `playlist_ready` again, after the ack and on the asking socket
 only (BE-807, S-02).
+The phone uses this after a lost connection (MB-770): the build it waits for is asked for again with the same `reqId` and
+body, and with a new `reqId` only when that brought no result within `GEN_REPEAT_MS`.
+
+How long the phone waits (MB-790, MB-793, W-1): 90 s with no word, counted again from each `playlist_building` of this
+`reqId`, and never past 180 s from the press. A normal build sends no `playlist_building`: `WARMING_UP` comes every 30 s while
+an account whose music profile is new is being built for (up to 180 s), `IN_FLIGHT` answers a second request, and `ASSEMBLING`
+is in the list and never sent. `LIBRARY_BUILDING` ends the request with no set: the phone sends `set_start` again after 5 s,
+with a new `reqId`. A `playlist_ready` whose `setId` is not the one this request's ack named is not played.
 
 Server: builds the `PlanSnapshot` (D-02) into `set:pending:<setId>`, draws `fitAskDrawn`, sends Groq only the
 taps, `contextKey`, `styles` and `excludeStyles` (DEC-215), and reports progress and the result on the existing
 v2 events, keyed by `reqId`: `playlist_building` (`code`), `playlist_error` (`reason`), `playlist_ready` (S-02).
 **It does not create a Moment and does not consume one-shot choices.** On a failure the draft is untouched, so
 "לנסות שוב" simply sends `set_start` again (developer F1).
+
+**`PROVIDER_DOWN` · the music is out for everyone (BE-860, additive: an older app reads it as any reason it does not know).** Both
+`playlist_error` `{ "reqId": 17, "reason": "PROVIDER_DOWN", "message": "…", "retryAfterSec": 120 }` and the refusal of `set_start`
+`{ "ok": false, "code": "PROVIDER_DOWN", "retryAfterSec": 120 }`. `retryAfterSec`: whole seconds until this server asks Spotify
+again, or null when nothing names it; no other reason carries it. `playlist_error` says it when a build ends with no song and either
+the app's shared Spotify pause is on (a 429 on search or discovery, or a stall) or every Spotify request of the build failed with a 5xx or
+no answer, the token refresh included; `set_start` only while the 429 pause is on. One person's 401 or 403, a 429 on the
+token refresh and an empty result are never it: they stay `TOKEN_REFRESH_FAILED` and `EMPTY`. The pause is each server process's own.
 
 ## S-02 · `playlist_ready` (server → client) — CHANGED, additive · track 3 · DEC-209
 
@@ -118,6 +137,10 @@ prompt or a log line.
 **Sent again (BE-807).** The answer to a repeated `set_start` is the same set: the same `setId`, `plan`, `tracks` and
 `contextUri`, under the same `reqId`, read from the pending set, with no build and no provider request. It has no `params`,
 and `aims` is null when a reading had a part in them (such aims are never held). A phone that already has the set ignores it.
+
+**`contextUri: string | null` (MB-661).** The account's private "Kokonada Session" playlist, holding these `tracks` in this
+order; null or absent when it could not be written. With `SET_AS_PLAYLIST` on, the phone plays the set as this playlist, so
+Spotify goes on while the app sleeps; else, and whenever the playlist does not start, song by song.
 
 ## S-03 · `set_playing` (client → server, acked) — NEW · track 3 · DEC-209, DEC-210
 
@@ -144,17 +167,23 @@ else `offerToken: null`; emits `setBus 'set_playing'`. Refusals: `SET_EXPIRED` (
 "music playing" condition. `ext_paused` = a call, headphones out or another app. After `PAUSE_END_MIN` (P-11)
 in a paused state the phone sends `set_end` with `pause_timeout`. Android lets its timers sleep during a pause with the
 screen off, so the end can come later: on the app's return, a reconnect or the next press, before any music, with
-`at` = the pause's start + P-11 (MB-726). The server ends no paused set itself: a set whose phone never comes back stops
+`at` = the pause's start + P-11 (MB-726). The phone writes that end when the
+pause begins, so an app killed meanwhile sends it at its next start, once it is due (MB-709). The server ends no paused set itself: a set whose phone never comes back stops
 blocking a new one when its live key expires (D-07).
 
 ## S-05 · `set_boundary` (client → server, acked) — NEW · track 3 serves, track 4 subscribes · DEC-209, DEC-210
 
 ```json
-{ "v": 3, "setId": "…", "toIndex": 4, "cause": "natural" }
+{ "v": 3, "setId": "…", "toIndex": 4, "cause": "natural", "trackId": "…" }
 ```
+An app that slept while the set went on sends one boundary when it comes back, to the song that plays: `toIndex` may be more than
+one past the last one, and the due shifts of the places between are applied with it (MB-661).
 `cause`: `natural` \| `skip` \| `previous` — one function for all three (spec r19). **`cause` is never stored and
 never learned** (skips are not learned, DEC-213); it lives only in this message. Ack: `{ ok: true, appliedShifts: n }`.
-Server: applies due shifts to the rest of the line and rewrites the provider playlist two tracks ahead; emits
+`trackId` (optional, additive, BE-417): the provider id of the song that is really playing at `toIndex`. The server reads
+it only when it names a track of this set's own pool, and then corrects its order at that position (the phone was ahead
+of a `set_tail`); any other value is ignored and never refuses the boundary.
+Server: applies due shifts to the rest of the line; the songs after it change by S-20 only. It emits
 `setBus 'set_boundary'`, on which the offer engine expires a shown, unanswered offer (row `offer_unanswered`,
 direction blocked) and silently drops an unshown candidate (no count, no row, no block).
 
@@ -163,13 +192,39 @@ direction blocked) and silently drops an unshown candidate (no count, no row, no
 ```json
 { "v": 3, "setId": "…", "dir": "softer" | "livelier", "reqId": "uuid", "msToTrackEnd": 41000 }
 ```
-Ack: `{ ok: true, appliesFrom: "next" | "after_next", shift: -1 | 1 }` · refusals: `STEER_LIMIT` (the line is
+Ack: `{ ok: true, appliesFrom: "next" | "after_next", shift: -1 | 1, rev, fromIndex, changed }` · refusals: `STEER_LIMIT` (the line is
 already `STEER_MAX_CUM` from the plan, P-08). Writes a `MomentRow { src:'user', kind:'steer' }` (D-03); learnable
 (DEC-213) unless `noLearn`. Not available offline (spec r13): the phone shows the offline state and queues nothing.
+`rev`, `fromIndex` and `changed` are additive (BE-417; absent from an older server). `rev`: the set's tail revision after
+this press (S-20). `fromIndex`: the position the press lands on, `appliesFrom` as an index; the phone lands a waiting press
+at a boundary only when `toIndex >= fromIndex`. `changed`: whether other songs were chosen for it. `changed: false` = the
+press is kept and the songs are, for now, the same (no softer or livelier song is held, or this is the last song): the phone
+claims no change. A later `set_tail` may still change them (the server's reserve of songs lands after the set starts).
+The ack drives the words; S-20 is the truth for the songs, and may arrive before or after the ack.
+A press in the other direction, before the first one landed, **replaces** it: the server drops the first press and its row.
 A press that got no answer may have been applied, so the same `dir` pressed again on the same track carries the same
 `reqId` and gets the first ack with `duplicate: true` (MB-706); another direction or track is a new `reqId`.
 A steer while an offer is **shown** withdraws that offer (`offer_withdrawn`, `reason:'steer'`): it stays counted,
 its direction is not blocked. A steer while a candidate is **unshown** drops it silently.
+
+## S-20 · `set_tail` (server → client) — NEW · track 3 · BE-417 · DEC-209, DEC-210
+
+The songs after the one that plays changed: a press, an accepted offer, a withdrawal, or songs that arrived for an earlier press.
+```json
+{ "v": 3, "setId": "…", "rev": 2, "fromIndex": 4,
+  "tracks": [ { "id": "…", "uri": "spotify:track:…", "title": "…", "artist": "…", "art": "https://i.scdn.co/…" } ] }
+```
+- `tracks` is the whole list from `fromIndex` to the end of the set; the number of songs in the set never changes. `id`,
+  `title`, `artist` and `art` can be null (`art` as in S-02).
+- `fromIndex` is the position after the one the server knows is playing, also when the change itself lands one song later
+  (the songs before that are then the same as before). So every event holds everything a missed one held.
+- `rev` is 0 at the build and rises by one with each change.
+- It carries **no cause and no `src`**: a reason could tell a heart-rate one.
+- Sent to the user's connected v3 sockets, only for a set that is `playing`.
+
+The phone ignores another `setId`, and a `rev` at or below the last one it applied. It never replaces the song that plays or
+a start it has already sent: when it is at or past `fromIndex`, it applies only the positions after its own. H-03 carries the
+same list for a phone that was not connected. An older phone ignores the event and plays the built list, as before.
 
 ## S-07 · `set_end` (client → server, acked) — NEW · track 3 · DEC-209, DEC-213
 
@@ -179,7 +234,8 @@ its direction is not blocked. A steer while a candidate is **unshown** drops it 
 ```
 `at` (optional, ISO 8601 UTC, additive, MB-707): when the set ended, on an end that is sent late (an owed end, a pause
 that ended while the phone slept). The server takes it only between the set's start, or its last `set_boundary`, and its
-own clock; otherwise, and without it, the end is the server's own time. A bad `at` never refuses the end.
+own clock; otherwise, and without it, the end is the server's own time, or, for a set whose live state has expired,
+the end of its length when that has passed (BE-809). A bad `at` never refuses the end.
 `completed` = the last planned track ended; Spotify Autoplay after it is not the set (spec r20). Ack:
 `{ ok: true, momentId, fitAsk: boolean }` (`fitAsk` = `plan.fitAskDrawn`). Server writes `endedAt`, the
 `plan` and `steer` learning rows (unless `noLearn`), drops any pending offer, emits `setBus 'set_ended'`.
@@ -214,8 +270,10 @@ reported only over HTTP (H-20) by the native layer** — one writer per surface.
 ## S-11 · `offer_answer` (client → server, acked) — NEW · track 4 · DEC-210, DEC-213
 
 ```json
-{ "v": 3, "setId": "…", "offerId": "…", "accept": true, "surface": "card", "idemKey": "uuid" }
+{ "v": 3, "setId": "…", "offerId": "…", "accept": true, "surface": "card", "idemKey": "uuid", "msToTrackEnd": 41000 }
 ```
+`msToTrackEnd` (optional, additive): the milliseconds left of the song at the press, finite and non-negative. Below
+`LATE_CHANGE_CUTOFF_S` an accepted change lands on the song after the next one (`after_next`); absent, it is told as `next`.
 Ack: `{ ok: true, accept: boolean, appliesFrom: "next" | "after_next" | null, duplicate: boolean }` — `accept` is
 the **first** answer received from any surface; a second surface gets it back with `duplicate: true`.
 Refusals: `OFFER_EXPIRED` (the offer closed: boundary, steer, source lost), `OFFER_UNKNOWN` (no such offer in this set),
@@ -228,6 +286,8 @@ but the set will not take the change: the line is already at its limit (P-08), o
 the trail. **An absent field means what it always meant**, so an older phone keeps working. A change that could not be
 applied yet (a store failure, a restart) is not `applied: false`: the server keeps it and applies it on a repeat of the
 answer, the next heart-rate sample or the next boundary, once.
+
+The songs that follow an accepted offer arrive by S-20; this ack and S-13 keep their shape (BE-417).
 
 ## S-12 · `offer_withdrawn` (server → client) — NEW · track 4 · DEC-210
 
@@ -309,7 +369,8 @@ offer and stops screen-off offers. Steer rows stay.
 
 `{ "v": 3, "reason": "other_phone" | "signed_out_everywhere" | "password_reset" | "email_changed" | "account_deleted" }`,
 then the server disconnects the socket. Sent through the `kokonada:auth` channel to every instance; a 60-second
-sweep (P-28) is the fallback. Replaces nothing: `auth_expired` (`sockets/index.js:96`) stays for an expired token.
+sweep (P-28) is the fallback. The socket of the phone that asked (H-38, H-40, H-42) is closed without the event, and all of
+them only after that request was answered (BE-856): the epoch and the refresh families moved before the answer. Replaces nothing: `auth_expired` (`sockets/index.js:96`) stays for an expired token.
 
 ## S-18 · `wire_error` (server → client) — NEW · track 6 (loader) · all
 

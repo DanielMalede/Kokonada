@@ -7,6 +7,7 @@ import { act, press, texts, byTestId, flat } from '../../../../app/ui/__tests__/
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
+import { isolated } from '../../../../i18n/v3/format';
 import { M } from '../../../P12/v3/entryMetrics';
 
 const he = (k: Parameters<typeof t>[0], v?: Record<string, string | number>) => t(k, 'he', v);
@@ -116,7 +117,7 @@ describe('connect — the rows', () => {
     expect(h.s().sheet).toEqual({ kind: 'blepick' });
     await act(() => h.s().strapPicked());
     await flush();
-    expect(texts(r.root)).toContain(he('connect.strap.on', { name: 'HRM-Pro' }));
+    expect(texts(r.root)).toContain(he('connect.strap.on', { name: isolated('HRM-Pro') }));
     await act(() => byTestId(r.root, 'connect-strap-off')[0].props.onPress());
     await flush();
     expect(byTestId(r.root, 'connect-strap')).toHaveLength(1);

@@ -9,6 +9,8 @@ delete process.env.REDIS_URL;
 // reaches the playing phone's socket at once: consent_withdrawn, the shown offer withdrawn (reason consent), the
 // live sample gone, and a later lock-screen answer refused with CONSENT_WITHDRAWN. Real Mongo, the real consent
 // router, the real offer runtime (in-process ports), a recorder standing in for this instance's sockets.
+// BE-855: the set is a real one (the real set engine) and the lock-screen token is the one its set_playing ack hands
+// out, under an account at epoch 1 (it has bound a phone), never a token made by hand at epoch 0.
 
 const mockSockets = [];
 jest.mock('../app/sockets/index', () => ({
@@ -17,7 +19,8 @@ jest.mock('../app/sockets/index', () => ({
     local: { in: (room) => ({ fetchSockets: async () => mockSockets.filter((s) => s.room === room) }) },
   }),
 }));
-jest.mock('../app/config/redis', () => ({ getRedis: () => null, createConnection: () => { throw new Error('no redis'); } }));
+jest.mock('../app/config/redis', () => ({ getRedis: () => null, connectRedis: async () => {}, createConnection: () => { throw new Error('no redis'); } }));
+jest.mock('../app/config/sentry', () => ({ captureException: jest.fn(), initSentry: jest.fn() }));
 
 const express = require('express');
 const request = require('supertest');
@@ -28,11 +31,13 @@ const { signTyped } = require('../app/services/auth/typedTokens');
 const Device = require('../app/models/Device');
 const { mintEraseToken } = require('../app/services/auth/devices');
 const setBus = require('../app/services/set/setBus');
+const setEngine = require('../app/services/set/setEngine');
 const { HR_TRIGGER } = require('../app/services/offers/params');
 const runtime = require('../app/services/offers');
 const consentRouter = require('../app/routes/consent');
 const offerMounts = require('../app/routes/mounts.d/offers');
 const { HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
+const { CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consentState');
 
 jest.setTimeout(120000);
 
@@ -52,10 +57,10 @@ beforeEach(() => { infoSpy = jest.spyOn(console, 'info').mockImplementation(() =
 afterEach(() => { infoSpy.mockRestore(); delete process.env.HR_OFFERS_ENABLED; });
 
 test('the old phone withdraws; the playing phone hears it and its offer is closed', async () => {
-  const user = await User.create({ ssoProvider: 'google', ssoId: `p-${Date.now()}`, email: 'p@example.test' });
+  const user = await User.create({ ssoProvider: 'google', ssoId: `p-${Date.now()}`, email: 'p@example.test', authEpoch: 1 });
   const uid = String(user._id);
-  const access = { Authorization: `Bearer ${signTyped('access', { userId: uid }, 3600)}` };
-  const grant = await request(app).post('/api/consent').set(access).send({ purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] });
+  const access = { Authorization: `Bearer ${signTyped('access', { userId: uid, ep: 1, did: 'this-phone' }, 3600)}` };
+  const grant = await request(app).post('/api/consent').set(access).send({ purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate', 'resting_heart_rate'], clientVersion: CURRENT_CONSENT_VERSION }); // the live phone's body (SEC-BP-2)
   const { grantId } = grant.body;
 
   const phone = { room: `user:${uid}`, data: { wire: 3 }, got: [], emit(e, p) { this.got.push({ e, p }); } };
@@ -63,8 +68,12 @@ test('the old phone withdraws; the playing phone hears it and its offer is close
   const engine = runtime.getOfferEngine();
   const wiredIdle = () => runtime.offerRuntimeIdle();
 
-  setBus.emit(setBus.EVENTS.SET_PLAYING, { userId: uid, setId: 'set-1', plan: { consentGrantId: grantId, setLenMin: 40, dir: 'auto' } });
-  setBus.emit(setBus.EVENTS.SET_PLAYBACK, { userId: uid, setId: 'set-1', state: 'playing', at: new Date().toISOString() });
+  // The real set: set_start, then set_playing from this phone's session; its ack holds the lock-screen token.
+  const s = await setEngine.start({ userId: uid, payload: { v: 3, reqId: 1, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: 'walking', lang: 'he' }, deps: { resolveProvider: async () => 'spotify' } });
+  const ack = await setEngine.playing({ userId: uid, payload: { v: 3, setId: s.setId }, session: { ep: 1, did: 'this-phone' } });
+  expect(typeof ack.offerToken).toBe('string');
+  const setId = ack.momentId;
+  setBus.emit(setBus.EVENTS.SET_PLAYBACK, { userId: uid, setId, state: 'playing', at: new Date().toISOString() });
   let t = Date.now() - 20_000;
   for (let i = 0; i < HR_TRIGGER.minSamples; i += 1) {
     setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId: uid, socketId: 's', source: 'ble_strap', bpm: 70, sampleAt: new Date(t += 1000).toISOString(), settled: true });
@@ -75,7 +84,7 @@ test('the old phone withdraws; the playing phone hears it and its offer is close
   await wiredIdle();
   const cand = phone.got.find((g) => g.e === 'offer_candidate');
   expect(cand).toBeDefined();
-  expect((await engine.shown({ userId: uid, setId: 'set-1', offerId: cand.p.offerId, surface: 'card' })).counted).toBe(true);
+  expect((await engine.shown({ userId: uid, setId, offerId: cand.p.offerId, surface: 'card' })).counted).toBe(true);
 
   // The other (old) phone's outbox sends the withdrawal with its erase token.
   // Track 6 (H-45): the old phone is a registered device and its erase token is its current one, minted as the server does.
@@ -90,8 +99,8 @@ test('the old phone withdraws; the playing phone hears it and its offer is close
   expect(phone.got.filter((g) => g.e === 'offer_withdrawn').map((g) => g.p.reason)).toEqual(['consent']);
   expect(engine.heldVitals(uid)).toBe(false);
 
-  const offerTok = { Authorization: `Bearer ${signTyped('offer', { userId: uid, sid: 'set-1' }, 3600)}` };
-  const late = await request(app).post(`/api/sets/set-1/offers/${cand.p.offerId}/answer`).set(offerTok)
+  const offerTok = { Authorization: `Bearer ${ack.offerToken}` };
+  const late = await request(app).post(`/api/sets/${setId}/offers/${cand.p.offerId}/answer`).set(offerTok)
     .send({ accept: true, surface: 'lock', idemKey: 'late' });
   expect([late.status, late.body]).toEqual([409, { code: 'CONSENT_WITHDRAWN' }]);
 });

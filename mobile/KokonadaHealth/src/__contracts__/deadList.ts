@@ -6,6 +6,8 @@
 // declared name.
 
 export const DEAD_LIST: readonly { readonly file: string; readonly name: string; readonly row: string }[] = [
+  // Waits for the lab route that will call it (development builds only), which this guard does not count as shipped.
+  { file: 'src/app/flags.ts', name: 'labSetAsPlaylist', row: 'MB-661' },
   { file: 'src/auth/auth.ts', name: 'isLoggedIn', row: 'OPS-429' },
   { file: 'src/design/accentInk.ts', name: 'accentInkFor', row: 'OPS-430' },
   { file: 'src/design/contrast.ts', name: 'flatten', row: 'OPS-431' },

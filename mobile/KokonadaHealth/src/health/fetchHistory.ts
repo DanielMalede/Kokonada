@@ -15,6 +15,8 @@ export class HealthReadBlockedError extends Error {
 export interface FetchHistoryOptions {
   /** The health-read gate (default: healthReadAllowed for the signed-in account, Health Connect kind). */
   allowed?: () => boolean;
+  /** Read from here on (ms), never further back than the 30 days (MB-789: what an earlier upload left). */
+  since?: number;
 }
 
 const defaultAllowed = (): boolean => healthReadAllowed(getCurrentUserId(), 'healthConnect');
@@ -27,9 +29,9 @@ export interface HistoryResult {
   window: { startTime: string; endTime: string };
 }
 
-function historyWindow() {
+function historyWindow(since = 0) {
   const end = new Date();
-  const start = new Date(end.getTime() - HISTORY_DAYS * 24 * 60 * 60 * 1000);
+  const start = new Date(Math.min(end.getTime(), Math.max(since, end.getTime() - HISTORY_DAYS * 24 * 60 * 60 * 1000)));
   return { startTime: start.toISOString(), endTime: end.toISOString() };
 }
 
@@ -61,7 +63,7 @@ async function readAll(recordType: string, timeRangeFilter: any, allowed: () => 
 export async function fetchSixMonthHistory(o: FetchHistoryOptions = {}): Promise<HistoryResult> {
   const allowed = o.allowed ?? defaultAllowed;
   if (!allowed()) throw new HealthReadBlockedError();
-  const window = historyWindow();
+  const window = historyWindow(o.since);
   const timeRangeFilter = { operator: 'between', ...window };
 
   const [heartRate, restingHeartRate] = await Promise.all([

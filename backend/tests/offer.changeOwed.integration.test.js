@@ -140,6 +140,19 @@ describe('RA-305: an accepted change the set engine did not store', () => {
     expect(await changeRows(userId)).toBe(0);
   });
 
+  // RA-320 (BE-838): an owed change is retried only while the set plays. A set that ends first never changes its music
+  // for it, so the row that says it did goes with the end.
+  test('the set ends straight after the lost shift: the row goes, and nothing is sent later', async () => {
+    const { userId, setId } = await acceptedButLost();
+    expect(await changeRows(userId)).toBe(1); // the row was written before the shift was lost (not vacuous)
+    expect((await setEngine.end({ userId, payload: { v: 3, setId, reason: 'user_stopped' } })).ok).toBe(true);
+    await idle();
+    expect(await changeRows(userId)).toBe(0);
+    feed(userId, 90, 1);
+    await idle();
+    expect(await changeRows(userId)).toBe(0);
+  });
+
   test('"match my body": the same tap sent again applies the lost change once', async () => {
     const { userId } = await makeUser();
     await grant(userId);

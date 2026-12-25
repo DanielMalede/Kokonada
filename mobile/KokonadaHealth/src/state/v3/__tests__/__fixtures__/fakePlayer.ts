@@ -37,7 +37,10 @@ export class FakePlayer implements PlayerPort {
   heardDelayMs = 0;
   /** RA-37: each play (and stop) takes a number; a play a newer one superseded while it waited answers false. */
   private seq = 0;
-  async play(uris: string[]) {
+  /** What each play was given as the set's playlist. */
+  contexts: Array<string | null | undefined> = [];
+  async play(uris: string[], opts: { contextUri?: string | null } = {}) {
+    this.contexts.push(opts.contextUri);
     const mine = ++this.seq;
     if (this.refuse || this.silent || this.link !== 'connected') return false;
     if (this.heardDelayMs) await new Promise((r) => setTimeout(r, this.heardDelayMs));
@@ -50,6 +53,15 @@ export class FakePlayer implements PlayerPort {
   }
   /** App Remote lost its link to Spotify: pause and resume reject, and nothing changes. */
   controlsFail = false;
+  /** What Spotify went over to while the app slept (nothing was told), until it is asked; 'no answer': it cannot be. */
+  unheard: 'plays' | 'no answer' | null = null;
+  asksPlays = 0;
+  async playsNow() {
+    this.asksPlays += 1;
+    if (this.unheard === 'no answer') return null;
+    if (this.unheard === 'plays') { this.unheard = null; this.playing = true; this.emit(null); }
+    return this.playing;
+  }
   async pause() { if (this.controlsFail) throw new Error('remote disconnected'); this.playing = false; this.emit(null); }
   async resume() {
     if (this.controlsFail) throw new Error('remote disconnected');
@@ -88,6 +100,25 @@ export class FakePlayer implements PlayerPort {
   askOnDemand() { this.demands.forEach((cb) => cb(this.onDemand)); }
   async previous() { if (this.index > 0) { this.index -= 1; this.emit('previous'); } }
   async stop() { this.seq += 1; this.playing = false; this.uris = []; this.index = -1; this.emit(null); }
+  /** Like the adapter: the song that plays, and those before it, are never replaced. */
+  async replaceTail(fromIndex: number, uris: string[]): Promise<number | null> {
+    if (this.index < 0 || this.index >= this.uris.length || fromIndex > this.uris.length) return null;
+    const first = Math.max(fromIndex, this.index + 1);
+    this.uris = this.uris.slice(0, first).concat(uris.slice(first - fromIndex));
+    this.emit(null);
+    return first;
+  }
+  /** Spotify went on to this place while the app slept: nothing was told until the app looks. */
+  asleepAt: number | null = null;
+  looks = 0;
+  async look() {
+    this.looks += 1;
+    if (this.asleepAt === null || this.asleepAt === this.index) return;
+    this.index = this.asleepAt;
+    this.asleepAt = null;
+    this.playing = this.index < this.uris.length;
+    this.emit('natural');
+  }
   /** The current track ends on its own. */
   finishTrack() { this.index += 1; this.emit('natural'); }
 

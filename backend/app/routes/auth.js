@@ -11,6 +11,13 @@ const requireToken = require('../middleware/requireToken');
 const { emailAccountsEnabled } = require('../config/features');
 const { requireStepUp } = require('../services/auth/stepUp');
 
+// RA-317: the phone's signature held and its nonce could not be marked as used (Redis is there and fails). Nobody passes,
+// and it is not the phone's error: it may ask again. Every other error goes on to the app's handler.
+const RETRY_AFTER_S = 5;
+const spendUnavailable = (err, req, res, next) => (err?.code === 'SPEND_UNAVAILABLE' && !res.headersSent
+  ? res.status(503).json({ code: 'UNAVAILABLE', retryAfterSec: RETRY_AFTER_S })
+  : next(err));
+
 // P-31: the email-account routes answer 404 NOT_FOUND while the flag is off (read per request).
 const emailOnly = (req, res, next) => (emailAccountsEnabled() ? next() : res.status(404).json({ code: 'NOT_FOUND' }));
 
@@ -41,6 +48,9 @@ function createAuthRouter({
   router.post('/email/change/request', emailOnly, requireToken('access'), requireStepUp('email'), ctl.emailChangeRequest);
   router.post('/email/change/confirm', emailOnly, requireToken('access'), ctl.emailChangeConfirm);
   router.post('/email/change/undo',    undoLimiter, ctl.emailChangeUndo);
+  // H-69, H-70: an email account adds a Google sign-in to itself, or takes it off.
+  router.post('/google/link',   emailOnly, requireToken('access'), requireStepUp('google_link'), ctl.googleLink);
+  router.post('/google/unlink', emailOnly, requireToken('access'), requireStepUp('google_unlink'), ctl.googleUnlink);
 
   // Refresh-token rotation, on its own budget.
   router.post('/refresh',  refreshLimiter, ctl.refresh);
@@ -68,6 +78,7 @@ function createAuthRouter({
   // H-42: sign out every other phone.
   router.post('/sessions/revoke-others', requireToken('access'), ctl.revokeOthers);
 
+  router.use(spendUnavailable);
   return router;
 }
 

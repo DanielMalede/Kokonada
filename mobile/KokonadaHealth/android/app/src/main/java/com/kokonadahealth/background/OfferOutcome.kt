@@ -9,7 +9,7 @@ object OfferOutcome {
   private const val CONFLICT = 409
 
   /** Worth sending again: no answer at all, a timeout, a limit, or a server that failed. */
-  private fun mayRetry(status: Int) = status == 408 || status == 429 || status >= 500
+  private fun mayRetry(status: Int) = status < 200 || status == 408 || status == 429 || status >= 500
 
   /**
    * After an H-21 answer. An answer that did not reach the server leaves the offer up, so it can be tapped again; it

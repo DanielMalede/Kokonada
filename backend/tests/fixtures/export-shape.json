@@ -395,6 +395,25 @@
     "google_link",
     "google_unlink"
    ]
+  },
+  "sentencereports": {
+   "sentenceKey": [
+    "rcpt.head.auto",
+    "rcpt.head.autoNone",
+    "rcpt.head.bleWarm",
+    "rcpt.head.stay",
+    "rcpt.head.down",
+    "rcpt.head.up"
+   ],
+   "reason": [
+    "offensive",
+    "untrue",
+    "other"
+   ],
+   "lang": [
+    "he",
+    "en"
+   ]
   }
  },
  "full": {
@@ -912,6 +931,7 @@
      "source": "ble_strap",
      "at": "2026-12-20T18:30:00.000Z",
      "atTrack": 0.5,
+     "changed": true,
      "expiresAt": "2026-12-20T18:30:00.000Z",
      "__v": 0,
      "id": "65a000000000000000000024"
@@ -989,6 +1009,7 @@
      "knownAt": "2026-12-20T18:30:00.000Z",
      "revokedAt": "2026-12-20T18:30:00.000Z",
      "revokedWhy": "signed_out",
+     "signedOutAt": "2026-12-20T18:30:00.000Z",
      "purgeAt": "2026-12-20T18:30:00.000Z",
      "__v": 0,
      "id": "65a00000000000000000002a"
@@ -1023,6 +1044,20 @@
      "gen": 0.5,
      "__v": 0,
      "id": "65a00000000000000000002c"
+    }
+   ],
+   "sentencereports": [
+    {
+     "_id": "65a00000000000000000002e",
+     "userId": "507f1f77bcf86cd799439011",
+     "momentId": "65a00000000000000000002d",
+     "sentenceKey": "rcpt.head.auto",
+     "reason": "offensive",
+     "lang": "he",
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "expiresAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a00000000000000000002e"
     }
    ]
   }
@@ -1068,7 +1103,8 @@
    "nextplans": [],
    "devices": [],
    "emailchanges": [],
-   "authcodes": []
+   "authcodes": [],
+   "sentencereports": []
   }
  }
 }

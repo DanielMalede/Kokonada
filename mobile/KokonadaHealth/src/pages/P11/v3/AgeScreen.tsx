@@ -12,10 +12,13 @@ import { rgba, space } from '../../../app/theme/pebble';
 import { Chip } from '../../../design/pg/components/Selection';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { useBackToClose } from '../../../design/pg/surface/modalLayer';
+import { usePG } from '../../../design/pg/theme/PGProvider';
+import { LARGE_TEXT } from '../../../design/pg/components/metrics';
 import type { StrKey } from '../../../i18n/v3/t';
 import { useEndNote } from '../../P12/v3/entryState';
 import { CheckLine, EntryFrame, GlassNote, GlassSelect, PROTO, SmallLink, useProtoY } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
+import { entryDraft, useDraftEnds } from '../../P12/v3/entryDraft';
 import { YEAR_COLS, YEAR_START, nearestYearIndex, yearScrollOffset } from './ageYears';
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -45,9 +48,16 @@ export function AgeScreen() {
   const y = useProtoY();
   const { note: endNote, clear: clearEndNote } = useEndNote();
   const endText = endNote ? (endNote.kind === 'deletedOn' ? tr('age.end.deletedOn', { at: endNote.at }) : tr(endNote.kind === 'out' ? 'age.end.out' : 'age.end.deleted')) : null;
-  const [month, setMonth] = useState<number | null>(null);
-  const [year, setYear] = useState<number | null>(null);
-  const [consented, setConsented] = useState(false);
+  useDraftEnds();
+  // Kept above the screen while the policy is read (D-9), never stored.
+  const [month, setMonth] = useState<number | null>(() => entryDraft.read().month);
+  const [year, setYear] = useState<number | null>(() => entryDraft.read().year);
+  const [consented, setConsented] = useState(() => entryDraft.read().ageConsent);
+  useEffect(() => { entryDraft.write({ month, year, ageConsent: consented }); }, [month, year, consented]);
+  const { fontScale } = usePG();
+  // :211 — from large text the pickers are two columns.
+  const monthCols = fontScale >= LARGE_TEXT ? 2 : 3;
+  const yearCols = fontScale >= LARGE_TEXT ? 2 : YEAR_COLS;
   const [picker, setPicker] = useState<'m' | 'y' | null>(null);
   const [invalid, setInvalid] = useState(false);
 
@@ -64,18 +74,26 @@ export function AgeScreen() {
     if (!month || !year) return;
     clearEndNote();
     const r = a.checkAge(month, year, consented);
+    if (r === 'ok' || r === 'blocked') entryDraft.clear();
     setInvalid(r === 'invalid');
   };
   // The month leads straight to the year (:964); the year ends the choice.
-  const choose = (k: 'm' | 'y', v: number) => { setInvalid(false); if (k === 'm') { setMonth(v); setPicker('y'); } else { setYear(v); setPicker(null); } };
+  const choose = (k: 'm' | 'y', v: number) => {
+    setInvalid(false);
+    // A tick given under other words is not an agreement to these (D-8): a change of band takes it back.
+    const m = k === 'm' ? v : month;
+    const yr = k === 'y' ? v : year;
+    if ((m && yr ? a.ageBand(m, yr) === 'minor' : false) !== minor) setConsented(false);
+    if (k === 'm') { setMonth(v); setPicker('y'); } else { setYear(v); setPicker(null); }
+  };
   // The year list opens centred on the chosen year, or on 2000 (:1394).
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [rowH, setRowH] = useState(0);
   const [viewH, setViewH] = useState(0);
   const centre = nearestYearIndex(years, year ?? YEAR_START);
   useEffect(() => {
-    if (picker === 'y' && rowH > 0 && viewH > 0) scroller.current?.scrollTo({ y: yearScrollOffset(centre, rowH, space.s8, viewH), animated: false });
-  }, [picker, rowH, viewH, centre]);
+    if (picker === 'y' && rowH > 0 && viewH > 0) scroller.current?.scrollTo({ y: yearScrollOffset(centre, rowH, space.s8, viewH, yearCols), animated: false });
+  }, [picker, rowH, viewH, centre, yearCols]);
 
   // The title block ends at 372 + 37 (title) + 8 + 21 (line) = 438; the picks start at 540.
   const picksGap = y(M.agePicksY, { shift: false }) - y(M.ageTitleEndY, { shift: false });
@@ -94,7 +112,7 @@ export function AgeScreen() {
           <GlassSelect testID="age-year" label={tr('age.year')} value={year ? String(year) : tr('age.choose')} accessibilityLabel={tr('age.yearLabel')} onPress={() => setPicker('y')} />
         </View>
         <View style={{ marginTop: space.s20, marginHorizontal: EDGE }}>
-          <CheckLine label={tr(minor ? 'age.consent18' : 'age.consent')} checked={consented} onChange={setConsented} disabled={!month || !year}>
+          <CheckLine testID="age-consent" label={tr(minor ? 'age.consent18' : 'age.consent')} hint={tr('age.consentWhy')} checked={consented} onChange={setConsented} disabled={!month || !year}>
             <Txt v="label" style={{ lineHeight: 14 * 1.4 }}>{tr(minor ? 'age.consent18' : 'age.consent')}</Txt>
           </CheckLine>
           <View testID="age-legal-line" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.s8, rowGap: space.s4, marginTop: space.s4 }}>
@@ -113,12 +131,12 @@ export function AgeScreen() {
             </Pressable48>
           </View>
           {picker === 'm' ? (
-            <ChipGrid cols={3}>
+            <ChipGrid cols={monthCols}>
               {MONTHS.map((m) => <Chip key={m} testID={`age-m-${m}`} label={tr(`month.${m}` as StrKey)} selected={month === m} onPress={() => choose('m', m)} />)}
             </ChipGrid>
           ) : (
             <ScrollView ref={scroller} testID="age-year-list" style={{ maxHeight: 340 }} nestedScrollEnabled onLayout={(e) => setViewH(e.nativeEvent.layout.height)}>
-              <ChipGrid cols={YEAR_COLS} onRowLayout={setRowH}>
+              <ChipGrid cols={yearCols} onRowLayout={setRowH}>
                 {years.map((yr) => <Chip key={yr} testID={`age-y-${yr}`} label={String(yr)} selected={year === yr} onPress={() => choose('y', yr)} />)}
               </ChipGrid>
             </ScrollView>

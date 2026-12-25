@@ -17,6 +17,7 @@ import { SectionHead, ToggleRow, BackBar } from '../../../app/ui/primitives';
 import { stylesLine } from './GenresSheet';
 import { Group, PageScroll, Pill, Row, Tile } from './kit';
 import { VarietyRow } from './VarietyRow';
+import { LoadingPage } from './LoadingPage';
 import { radius, space, spacing } from '../../../app/theme/pebble';
 import type { SetLenMin } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -27,11 +28,16 @@ function ProviderRow() {
   const tr = useT();
   const a = useActions();
   const sp = useApp((s) => s.device.spotify);
+  const owed = useApp((s) => s.spotifyOwed !== null);
   const again = sp === 'expired' || sp === 'revoked';
   const sub: StrKey = sp === 'connected' ? 'music.spotifyOn' : sp === 'expired' ? 'connect.sp.expired' : sp === 'revoked' ? 'connect.sp.revoked' : 'music.spotifyOff';
   const pill = sp === 'connected'
     ? <Pill testID="music-spotify-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'spotoff' })} />
     : <Pill testID="music-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} onPress={() => a.spotifyOpen()} />;
+  // :591: disconnected here, the server half still to go: the row says so and offers nothing (MB-807).
+  if (owed) {
+    return <Row testID="music-spotify-row" title="Spotify" sub={tr('music.spotifyOwed')} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={<PGText step="label" tone={2}>{tr('music.spotifyWaits')}</PGText>} />;
+  }
   return <Row testID="music-spotify-row" title="Spotify" sub={tr(sub)} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={pill} />;
 }
 
@@ -58,7 +64,13 @@ function OfflineTile({ text }: { text: string }) {
   );
 }
 
+// The first read not done and no plan held: the lit tiles of the prototype (L919), never offline (UI-1105).
 export function MusicScreen() {
+  const loading = useApp((s) => !s.ready && s.online && !s.nextPlan);
+  return loading ? <LoadingPage id="music" title="music.title" /> : <MusicBody />;
+}
+
+function MusicBody() {
   const tr = useT();
   const a = useActions();
   const online = useApp((s) => s.online);

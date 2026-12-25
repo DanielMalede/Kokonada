@@ -83,7 +83,8 @@ let eraseToken;
 const erase = () => ({ Authorization: `Bearer ${eraseToken}` });
 
 async function grant() {
-  const r = await request(app).post('/api/consent').set(access()).send({ purpose: PURPOSE, dataCategories: ['heart_rate'] });
+  // What the live phone sends (SEC-BP-2: the door records only this version's grant).
+  const r = await request(app).post('/api/consent').set(access()).send({ purpose: PURPOSE, dataCategories: ['heart_rate', 'resting_heart_rate'], clientVersion: CURRENT_CONSENT_VERSION });
   expect(r.status).toBe(201);
   return r.body.grantId;
 }
@@ -92,13 +93,16 @@ const userRow = (at) => mockMomentRows().insertOne({ userId: String(user._id), m
 const bio = (at) => BiometricLog.create({ userId: user._id, heartRate: 70, source: 'ble_strap', recordedAt: at });
 
 test('H-23 returns the new grantId; H-24 returns the current grantId, and null after a withdrawal', async () => {
+  // BE-863: before any grant H-24 says the record is none (never gave consent), not withdrawn.
+  const never = await request(app).get('/api/consent/status').query({ purpose: PURPOSE }).set(access());
+  expect(never.body).toEqual({ granted: false, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, record: 'none', grantId: null });
   const g = await grant();
   expect(g).toMatch(/^[0-9a-f]{24}$/);
   const s = await request(app).get('/api/consent/status').query({ purpose: PURPOSE }).set(access());
-  expect(s.body).toEqual({ granted: true, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, grantId: g });
+  expect(s.body).toEqual({ granted: true, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, record: 'granted', grantId: g });
   await request(app).post('/api/consent/withdraw').set(access()).send({ purpose: PURPOSE, grantId: g });
   const after = await request(app).get('/api/consent/status').query({ purpose: PURPOSE }).set(access());
-  expect(after.body).toEqual({ granted: false, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, grantId: null });
+  expect(after.body).toEqual({ granted: false, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, record: 'withdrawn', grantId: null });
 });
 
 test('withdrawing the latest grant: full erasure of HR rows in every moment, steer rows kept, bound row written', async () => {
@@ -111,7 +115,7 @@ test('withdrawing the latest grant: full erasure of HR rows in every moment, ste
     .send({ purpose: PURPOSE, grantId: g, clientAt: '2026-12-17T09:00:00.000Z', deviceId: 'phone-1' });
   expect(r.status).toBe(200);
   expect(r.body).toEqual({
-    granted: false, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, status: 'withdrawn', grantId: g, newerGrantKept: false, erasure: 'done',
+    granted: false, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, record: 'withdrawn', status: 'withdrawn', grantId: g, newerGrantKept: false, erasure: 'done',
   });
   expect(await mockMomentRows().countDocuments({ src: 'hr' })).toBe(0);
   expect(await mockMomentRows().countDocuments({ src: 'user' })).toBe(1);
@@ -211,4 +215,21 @@ test('SEC-380-8: an erase token withdraws only the health-data purpose', async (
   const g = await grant();
   expect((await request(app).post('/api/consent/withdraw').set(erase()).send({ purpose: PURPOSE, grantId: g })).status).toBe(200);
   expect((await request(app).post('/api/consent/withdraw').set(access()).send({ purpose: other })).status).not.toBe(403);
+});
+
+// SEC-BP-12 (security review of the joined server at f8a9912): the erase token is the outbox's, and the outbox always
+// names the grant it withdraws. Without a grantId the erase token withdrew the LATEST grant, so a withdrawal queued on
+// an old phone took down a newer grant given since and erased its data. Now the erase token must name its grant;
+// the access token keeps the legacy body (the case above).
+test('SEC-BP-12: an erase token without a grantId is refused and the newer grant stays current', async () => {
+  await grant();
+  const newer = await grant();
+  await hrRow(new Date());
+  const before = await ConsentRecord.countDocuments({});
+  const r = await request(app).post('/api/consent/withdraw').set(erase()).send({ purpose: PURPOSE });
+  expect([r.status, r.body]).toEqual([400, { code: 'GRANT_ID_REQUIRED' }]);
+  expect(await ConsentRecord.countDocuments({})).toBe(before);
+  expect(await mockMomentRows().countDocuments({ src: 'hr' })).toBe(1);
+  const s = await request(app).get('/api/consent/status').query({ purpose: PURPOSE }).set(access());
+  expect(s.body).toEqual(expect.objectContaining({ granted: true, grantId: newer }));
 });

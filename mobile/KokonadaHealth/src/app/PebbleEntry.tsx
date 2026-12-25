@@ -17,8 +17,9 @@ import { grantConsent } from '../health/consentApi';
 import { grantProvenance } from '../health/grantProvenance';
 import { Outbox } from '../native';
 import { apiGet } from '../net/apiClient';
+import type { StrKey } from '../i18n/v3/t';
 import { bootSecureStore, openV3Store, v3Health } from '../prodBootstrap';
-import { nameOf, newPhoneUntilOf } from './accountPort';
+import { kindOf, nameOf, newPhoneUntilOf } from './accountPort';
 import { productionServices, signedOutServices } from './productionServices';
 import { accountServices } from './accountServices';
 import { appLang } from './appLang';
@@ -45,19 +46,19 @@ const ignition = createIgnition({
 
 /** How long a sign-in waits to hear whether Spotify is connected; no answer means the connect screen, which asks again. */
 const LOOK_AHEAD_MS = 3_000;
-/** The account that signed in a moment ago, and whether its Spotify is connected: read once, by the store built for it. */
-let arrival: { accountId: string; spotify: boolean } | null = null;
-async function lookAhead(accountId: string): Promise<void> {
+/** The account that signed in a moment ago, whether its Spotify is connected, and what is said of the sign-in: read once, by the store built for it. */
+let arrival: { accountId: string; spotify: boolean; toast: StrKey } | null = null;
+async function lookAhead(accountId: string, toast: StrKey = 'toast.googleIn'): Promise<void> {
   const status = apiGet<{ spotifyConnected?: boolean }>('/api/integrations/status').then((r) => r.ok && r.data.spotifyConnected === true, () => false);
   const spotify = await Promise.race([status, new Promise<boolean>((r) => { setTimeout(() => r(false), LOOK_AHEAD_MS); })]);
-  arrival = { accountId, spotify };
+  arrival = { accountId, spotify, toast };
 }
 
 /** The services of the signed-in person, or those of an app nobody is signed in to. */
 export function pebbleServices(): MountServices {
   const known = () => {
     const now = signedIn.current();
-    return now ? { id: now.accountId, kind: 'google' as const, email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()), name: nameOf({ displayName: now.name }), ...(now.legal ? { legal: now.legal } : {}) } : null;
+    return now ? { id: now.accountId, ...kindOf(now.googleLinked), email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()), name: nameOf({ displayName: now.name }), ...(now.legal ? { legal: now.legal } : {}), ...(now.previousPhone ? { previousPhone: now.previousPhone } : {}) } : null;
   };
   const account = accountServices(known, lookAhead, () => appLang(phone));
   const who = signedIn.current();
@@ -70,10 +71,10 @@ export function pebbleServices(): MountServices {
   return {
     ...session, ...account,
     stopHealth: v3Health.withdrawn,
-    health: { linked: v3Health.linked, changed: v3Health.changed, isLinked: v3Health.isLinked },
+    health: { linked: v3Health.linked, changed: v3Health.changed, isLinked: v3Health.isLinked, importState: v3Health.importState, onImport: v3Health.onImport, holdImport: v3Health.holdImport },
     liveHr: withHealthConnect(session.liveHr, v3Health),
     restored: ignition.restoredKey() === who.key,
-    ...(here ? { arrived: { screen: here.spotify ? 'session' as const : 'connect' as const, toast: 'toast.googleIn' as const } } : {}),
+    ...(here ? { arrived: { screen: here.spotify ? 'session' as const : 'connect' as const, toast: here.toast } } : {}),
   };
 }
 

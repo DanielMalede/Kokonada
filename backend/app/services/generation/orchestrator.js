@@ -61,16 +61,17 @@ async function generateV2({
   crossPlatform = false,
   refreshDiscovery = null,
   variety = null, // "כמה גיוון": the set's step; null (a request_playlist) is today's lambda
+  reserve = 0, // BE-417: a set asks for the best songs not chosen, for a later press
 }) {
   // Use a precomputed band verbatim when the caller supplies one (band-aware
   // discovery threads the SAME object so discovery and the pipeline never drift);
   // otherwise compute it here (mood-fallback + legacy callers).
   const resolvedTargets = targets != null ? targets : await buildTargets({ userId, live, moodKey, now });
   const selectArgs = {
-    userId, musicProfile, moodKey, provider, aiParams, targets: resolvedTargets, discoveryTracks, k, now, crossPlatform, variety,
+    userId, musicProfile, moodKey, provider, aiParams, targets: resolvedTargets, discoveryTracks, k, now, crossPlatform, variety, ...(reserve > 0 ? { reserve } : {}),
   };
   const first = await selectPlaylist(selectArgs);
-  const { tracks, telemetry, gradients } = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now });
+  const { tracks, telemetry, gradients, reserve: held } = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now });
 
   return {
     familiar:  tracks.filter(t => !t.isDiscovery),
@@ -82,6 +83,7 @@ async function generateV2({
     // the scorer's per-term values and the weight table in force both die with the request.
     gradients,
     targets: resolvedTargets,
+    ...(held ? { reserve: held } : {}),
   };
 }
 

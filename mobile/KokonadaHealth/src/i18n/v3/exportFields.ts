@@ -170,7 +170,8 @@ const MOMENT_ROWS: Collection = {
     }),
     d: f('לאן האנרגיה זזה', 'Which way the energy moved', { v: { '-1': ['רך יותר', 'Softer'], '1': ['חי יותר', 'Livelier'] } }), bodyState: f('מילת מצב הגוף, הערכה אוטומטית', 'Body-state word, an automatic estimate', { v: 'body.', s: 'body' }),
     source: f('מאיפה הגיע הדופק', 'Where the heart rate came from', { s: 'phone', v: { ble_strap: EXPORT_SOURCES.ble_strap, health_connect: EXPORT_SOURCES.health_connect } }),
-    at: d('מתי', 'When'), atTrack: f('באיזה שיר (הראשון הוא 0)', 'At which track (the first is 0)'), expiresAt: d('נמחק בתאריך', 'Deleted on'),
+    at: d('מתי', 'When'), atTrack: f('באיזה שיר (הראשון הוא 0)', 'At which track (the first is 0)'),
+    changed: f('האם השירים הבאים השתנו', 'Whether the songs that follow changed', { v: YES_NO }), expiresAt: d('נמחק בתאריך', 'Deleted on'),
   },
 };
 const LEARNING: Collection = {
@@ -212,6 +213,18 @@ const MOMENT_TRACKS: Collection = {
   fields: {
     momentId: f('הרגע', 'The moment', { s: 'kokonada' }), provider: f('שירות המוזיקה', 'Music service', { s: 'kokonada', v: MUSIC }),
     'tracks.id': f('מספר השיר בשירות המוזיקה. את שמו אנחנו לא שומרים', 'The track\'s number at the music service. We do not keep its name'), createdAt: d('נרשם', 'Recorded', { s: 'kokonada' }), expiresAt: d('נמחק בתאריך', 'Deleted on', { s: 'kokonada' }),
+  },
+};
+/** H-13 (BE-843): the sentences you reported, named by their key; the value reads as the sentence the app showed. */
+const SENTENCE_KEYS = ['rcpt.head.auto', 'rcpt.head.autoNone', 'rcpt.head.bleWarm', 'rcpt.head.stay', 'rcpt.head.down', 'rcpt.head.up'] as const;
+const SENTENCE_REPORTS: Collection = {
+  name: 'sentencereports', title: ['דיווחים על משפטים', 'Sentence reports'], source: 'you',
+  fields: {
+    momentId: f('הרגע', 'The moment', { s: 'kokonada' }),
+    sentenceKey: f('המשפט שדיווחת עליו', 'The sentence you reported', { v: Object.fromEntries(SENTENCE_KEYS.map((k) => [k, [STRINGS[k].he, STRINGS[k].en] as Pair])) }),
+    reason: f('הסיבה', 'The reason', { v: 'aireport.' }),
+    lang: f('שפת האפליקציה', 'App language', { s: 'phone', v: { he: ['עברית', 'Hebrew'], en: ['אנגלית', 'English'] } }),
+    createdAt: d('דווח', 'Reported', { s: 'kokonada' }), expiresAt: d('נמחק בתאריך', 'Deleted on', { s: 'kokonada' }),
   },
 };
 const SESSIONS: Collection = {
@@ -322,7 +335,7 @@ const DEVICES: Collection = {
   fields: {
     model: f('דגם', 'Model'), installationId: f('מספר ההתקנה', 'Number of the installation'), publicKey: f('המפתח הציבורי של ההתקנה, לאימות הטלפון', 'The installation\'s public key, to check the phone'),
     firstSeenAt: d('כניסה ראשונה', 'First sign-in', { s: 'kokonada' }), activeSince: d('הטלפון הפעיל מאז', 'The active phone since', { s: 'kokonada' }), knownAt: d('נחשב מוכר מאז', 'Counts as known since', { s: 'kokonada' }), revokedAt: d('יצא מהחשבון', 'Signed out', { s: 'kokonada' }),
-    revokedWhy: f('למה יצא', 'Why it was signed out', { s: 'kokonada', v: { signed_out: ['הייתה יציאה ממנו', 'It was signed out'], replaced: ['הייתה כניסה מטלפון אחר', 'Another phone signed in'] } }), purgeAt: d('הרשומה תימחק בתאריך', 'The record is deleted on', { s: 'kokonada' }),
+    revokedWhy: f('למה יצא', 'Why it was signed out', { s: 'kokonada', v: { signed_out: ['הייתה יציאה ממנו', 'It was signed out'], replaced: ['הייתה כניסה מטלפון אחר', 'Another phone signed in'] } }), signedOutAt: d('יציאה מהחשבון בטלפון הזה', 'Signed out on this phone', { s: 'kokonada' }), purgeAt: d('הרשומה תימחק בתאריך', 'The record is deleted on', { s: 'kokonada' }),
   },
 };
 const TOKENS: Collection = {
@@ -347,7 +360,7 @@ export const EXPORT_SECTIONS: readonly Section[] = [
   { title: 'exp.i.account', sub: 'exp.i.account.sub', collections: [USER, IDENTITIES, EMAIL_CHANGES] },
   { title: 'exp.i.consents', sub: 'exp.i.consents.sub', collections: [CONSENTS] },
   { title: 'exp.i.moments', sub: 'exp.i.moments.sub', collections: [MOMENTS] },
-  { title: 'exp.i.feedback', sub: 'exp.i.feedback.sub', collections: [MOMENT_ROWS] },
+  { title: 'exp.i.feedback', sub: 'exp.i.feedback.sub', collections: [MOMENT_ROWS, SENTENCE_REPORTS] },
   { title: 'exp.i.learned', sub: 'exp.i.learned.sub', collections: [LEARNING, REWARDS, WEIGHTS] },
   { title: 'exp.i.music', sub: 'exp.i.music.sub', collections: [NEXT_PLAN] },
   { title: 'exp.i.tracks', sub: 'exp.i.tracks.sub', collections: [MOMENT_TRACKS, SESSIONS, SERVES, PROFILE, UNCLASSIFIED] },

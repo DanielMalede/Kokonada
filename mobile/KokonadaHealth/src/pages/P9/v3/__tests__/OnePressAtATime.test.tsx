@@ -25,7 +25,7 @@ describe('one press, one request', () => {
   it('the AI sentence report sends once, and its button says busy', async () => {
     const h = await harness();
     const report = jest.spyOn(h.s(), 'reportSentence').mockImplementation(never as never);
-    const r = await h.mount(<AiReportSheet sentence="s" />);
+    const r = await h.mount(<AiReportSheet sentence="s" momentId="m1" sentenceKey="rcpt.head.auto" />);
     await act(async () => { r.root.findAllByType(GlassButton)[0].props.onPress(); });
     await twice(() => r.root.findAllByType(PrimaryButton)[0].props.onPress());
     expect(report).toHaveBeenCalledTimes(1);

@@ -12,6 +12,19 @@ export const warmed = [RN.View, RN.Text, RN.Pressable, RN.ScrollView, RN.StyleSh
 export type R = ReactTestRenderer.ReactTestRenderer;
 export type Node = ReactTestRenderer.ReactTestInstance;
 
+/** The owner's phone at normal text. React Native's own jest window is 750 x 1334 at a font scale of 2, so a screen drew its
+ *  200% layout in every suite that set no window (MB-800). */
+export const OWNER_PHONE = { width: 384, height: 832, scale: 2.8125, fontScale: 1 };
+
+/** The window every screen of these fixtures is drawn in: the owner's phone, or what a suite says otherwise (`phone({ fontScale: 2 })`).
+ *  Set it before the screen is mounted; the next test starts from the owner's phone again. */
+export function phone(over: Partial<typeof OWNER_PHONE> = {}) {
+  const size = { ...OWNER_PHONE, ...over };
+  RN.Dimensions.set({ window: size, screen: size });
+}
+phone();
+beforeEach(() => phone()); // registered with the import, so before a suite's own beforeEach
+
 const mounted: R[] = [];
 
 /** Every tree is unmounted after its test, so effect cleanups (timers, subscriptions) run inside the test. */

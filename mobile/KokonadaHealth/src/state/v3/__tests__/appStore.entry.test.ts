@@ -3,6 +3,7 @@
 // An end the store did not make runs its teardown once; one it made runs nothing twice.
 import { accountHarness, FakeLocal } from './__fixtures__/accountHarness';
 import { createAppStore, ONB_SEEN_KEY } from '../appStore';
+import { GEN_OFF_GRACE_MS } from '../../../app/params';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -72,6 +73,28 @@ it('the line that closes with the session is not a server that does not answer: 
   expect(await h.s().signInGoogle(true)).toBe('ok');
 });
 
+// closeSession puts serverDown back by itself; what only the guard on the closed line keeps is a build under way: its
+// "the connection was lost" clock (RA-A3) never starts for a line this phone closed.
+it('the line that closes with the session is not a lost build either', async () => {
+  jest.useFakeTimers();
+  try {
+    const h = await accountHarness({ signedIn: true });
+    h.svc.close = () => { h.closed.count += 1; h.srv.push('disconnect' as never, 'io client disconnect'); };
+    h.srv.dropResult = true; // the build is still under way
+    h.s().tapPlate({ x: 0.2, y: 0.3 });
+    await h.s().makeSet();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(h.s().set.phase).toBe('building');
+    h.s().sessionExpired();
+    h.s().relogin();
+    await jest.advanceTimersByTimeAsync(GEN_OFF_GRACE_MS * 2);
+    expect([h.closed.count, h.s().set.phase, h.s().set.failure]).toEqual([1, 'building', null]);
+    h.s().dispose();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('a remote end takes the tokens this phone holds with it', async () => {
   const h = await accountHarness({ signedIn: true });
   const ended: string[] = [];
@@ -85,9 +108,13 @@ it('the account\'s details arriving later are shown; another account\'s never ar
   h.account.current = { ...h.account.current!, email: 'new@example.com' };
   h.s().refreshSession();
   expect(h.s().session?.email).toBe('new@example.com');
-  h.account.current = { ...h.account.current!, id: 'other' };
+  const previousPhone = { model: 'Pixel 6', platform: 'android' as const, signedOutAt: '2026-12-20T08:00:00.000Z', how: 'replaced' as const };
+  h.account.current = { ...h.account.current!, previousPhone };
   h.s().refreshSession();
-  expect(h.s().session?.id).toBe('u1');
+  expect(h.s().session?.previousPhone).toEqual(previousPhone);
+  h.account.current = { ...h.account.current!, id: 'other', previousPhone: { ...previousPhone, model: 'Galaxy S24' } };
+  h.s().refreshSession();
+  expect([h.s().session?.id, h.s().session?.previousPhone?.model]).toEqual(['u1', 'Pixel 6']);
 });
 
 it('a withdrawal stops the health lane on this phone, made here or on another one', async () => {

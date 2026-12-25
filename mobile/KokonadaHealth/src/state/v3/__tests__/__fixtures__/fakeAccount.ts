@@ -180,13 +180,50 @@ export class FakeAccount implements AccountPort {
     this.pendingEmail = null;
     return OK(this.current);
   }
+  /** H-69: the account picked in Google's window; null: the window was closed, 'failed': Google did not answer. */
+  googlePicked: { sub: string; email: string; verified: boolean } | null | 'failed' = { sub: 'g-1', email: 'me@example.com', verified: true };
+  /** Whose each Google id is on the server (another account's id for one that is taken). */
+  googleOwners = new Map<string, string>();
+  windows = 0;
+  async linkGoogle(proof: Proof): Promise<PortResult<{ googleLinked: boolean }>> {
+    this.windows += 1; // Google's window comes first; it needs no server of ours
+    const g = this.googlePicked;
+    if (g === 'failed') return FAIL('GOOGLE_FAILED');
+    if (!g) return FAIL('CANCELLED');
+    const off = this.net<{ googleLinked: boolean }>('linkGoogle'); if (off) return off;
+    if (this.needsStepUp(proof)) return FAIL('STEPUP_REQUIRED');
+    if (proof.stepUpToken && !(proof.stepUpToken.startsWith('stepup:google_link:') && this.stepUpTokens.delete(proof.stepUpToken))) return FAIL('STEPUP_REQUIRED');
+    const me = this.current;
+    if (me?.kind !== 'email') return FAIL('GOOGLE_ACCOUNT');
+    if (!g.verified) return FAIL('GOOGLE_UNVERIFIED');
+    if (g.email.toLowerCase() !== me.email.toLowerCase()) return FAIL('GOOGLE_OTHER_EMAIL');
+    const owner = this.googleOwners.get(g.sub);
+    if (owner !== undefined && owner !== me.id) return FAIL('GOOGLE_TAKEN');
+    this.googleOwners.set(g.sub, me.id);
+    this.current = { ...me, googleLinked: true };
+    return OK({ googleLinked: true });
+  }
+  async unlinkGoogle(proof: Proof): Promise<PortResult<{ googleLinked: boolean }>> {
+    const off = this.net<{ googleLinked: boolean }>('unlinkGoogle'); if (off) return off;
+    if (this.needsStepUp(proof)) return FAIL('STEPUP_REQUIRED');
+    if (proof.stepUpToken && !(proof.stepUpToken.startsWith('stepup:google_unlink:') && this.stepUpTokens.delete(proof.stepUpToken))) return FAIL('STEPUP_REQUIRED');
+    const me = this.current;
+    if (me?.kind !== 'email') return FAIL('GOOGLE_ACCOUNT');
+    for (const [sub, id] of this.googleOwners) if (id === me.id) this.googleOwners.delete(sub);
+    this.current = { ...me, googleLinked: false };
+    return OK({ googleLinked: false });
+  }
   revoked: Array<'user' | 'not_me'> = [];
   /** The refusal the server answers H-42 with: 'CONFLICT' for a session bound to no phone. */
   revokeRefusal: string | null = null;
+  /** What this phone's socket sees: the server closes the one opened under the old epoch (BE-856), and it connects again. */
+  socketEvent: ((event: 'disconnect' | 'connect') => void) | null = null;
   async revokeOthers(reason: 'user' | 'not_me'): Promise<PortResult<AccountSession>> {
     const off = this.net<AccountSession>('revokeOthers'); if (off) return off;
     if (this.revokeRefusal) return FAIL(this.revokeRefusal);
     this.revoked.push(reason);
+    this.socketEvent?.('disconnect');
+    queueMicrotask(() => this.socketEvent?.('connect'));
     return OK(this.current!);
   }
 
@@ -233,6 +270,14 @@ export class FakeAccount implements AccountPort {
     this.heldDeleted += 1;
     return OK({});
   }
+  /** What Google's window answers when it is asked who this is. */
+  googleConfirm: 'ok' | 'CANCELLED' | 'WRONG_ACCOUNT' = 'ok';
+  async confirmIdentity(proof: Proof): Promise<PortResult<Record<string, never>>> {
+    const off = this.net<Record<string, never>>('confirmIdentity'); if (off) return off;
+    if (proof.google) return this.googleConfirm === 'ok' ? OK({}) : FAIL(this.googleConfirm);
+    if (this.current?.kind !== 'email' || proof.password === undefined) return FAIL('NOT_BUILT');
+    return this.checkPassword(proof) ?? OK({});
+  }
   async exportData(proof: Proof): Promise<PortResult<{ handle: string; sizeLabel: string }>> {
     const off = this.net<{ handle: string; sizeLabel: string }>('exportData'); if (off) return off;
     if (this.needsStepUp(proof)) return FAIL('STEPUP_REQUIRED');
@@ -252,7 +297,9 @@ export class FakeDevice implements DevicePort {
   exportShared: string[] = [];
 
   async openMail(to: string, subject: string, body: string) { if (!this.mail) return false; this.mails.push({ to, subject, body }); return true; }
-  async copy(text: string) { this.copied.push(text); return true; }
+  /** Who told the person: true, nobody yet; 'shown', the phone itself; false, nothing was copied. */
+  copyAnswer: boolean | 'shown' = true;
+  async copy(text: string) { this.copied.push(text); return this.copyAnswer; }
   async openSettings() { this.settingsOpened += 1; }
   /** The picture a share leaves on the phone for the receiving app. */
   leftFile = false;

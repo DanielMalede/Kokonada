@@ -59,7 +59,7 @@ describe('MB-719: deleteAccount never stays busy', () => {
 
   it('the server finished it and the cleaning of the phone throws: it still ends as deleted', async () => {
     const { h } = await signedIn();
-    h.account.ended = async () => boom();
+    Object.assign(h.account, { ended: async () => boom() }); // the production port has it, the fake has not
     h.player.stop = boom;
     expect(await h.s().deleteAccount()).toBe('done');
     expect([h.s().screen, h.s().session, h.s().endNote?.kind]).toEqual(['age', null, 'deleted']);

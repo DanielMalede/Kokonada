@@ -192,7 +192,7 @@ class OutboxStore(
    */
   fun cancel(accountId: String, id: String): Boolean = synchronized(lock) {
     val item = items(accountId).firstOrNull { it.id == id } ?: return false
-    if (item.kind != OutboxKind.ACCOUNT_DELETE || item.state == OutboxState.SENDING) return false
+    if (item.kind != OutboxKind.ACCOUNT_DELETE || item.tried || item.state == OutboxState.SENDING) return false
     remove(accountId, id)
     true
   }

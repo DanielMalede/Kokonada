@@ -260,7 +260,7 @@ async function resetConfirm({ user, auth }, { newPassword, installation } = {}) 
   if (!identity) return err(401, 'UNAUTHENTICATED');
   // SEC-BP-10: before anything changes, so the reset token still works for the phone's next try.
   const phone = await checkInstallation(user, installation, `password:${identity.providerUserId}`);
-
+  if (!phone) return err(400, 'BAD_REQUEST');
   const passwordHash = await hashPassword(newPassword);
   const now = new Date();
   // Spend the token first: the epoch bump below is what makes it single use, the denylist is the fast path.
@@ -272,7 +272,7 @@ async function resetConfirm({ user, auth }, { newPassword, installation } = {}) 
     { new: true },
   );
   if (!verifiedUser) return err(401, 'UNAUTHENTICATED');
-  await Identity.updateOne({ _id: identity._id }, { $set: { passwordHash, emailVerified: true }, $unset: { signupPendingAt: 1 } }); if (!phone) return err(400, 'BAD_REQUEST');
+  await Identity.updateOne({ _id: identity._id }, { $set: { passwordHash, emailVerified: true }, $unset: { signupPendingAt: 1 } });
   const ep = await bumpEpoch(user._id, 'password_reset');
   if (ep === null) return err(401, 'UNAUTHENTICATED');
   await devices.revokeOthers(user._id, null, now);

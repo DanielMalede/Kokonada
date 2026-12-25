@@ -2,8 +2,8 @@
 // stepped bar, saved through the same plan edit as the set length. Run against the stateful fake server, which refuses what the
 // real one refuses (an older server refuses the key; a newer one keeps the stored step when it is absent).
 import React from 'react';
-import { AccessibilityInfo, Dimensions } from 'react-native';
-import { act, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { AccessibilityInfo } from 'react-native';
+import { act, phone, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
@@ -24,16 +24,13 @@ const dot = (r: R, i: number) => byTestId(r.root, `${ID}.${i}`)[0];
 const press = (r: R, i: number) => act(() => dot(r, i).props.onPress());
 const selected = (r: R) => [0, 1, 2, 3, 4].filter((i) => dot(r, i).props.accessibilityState?.selected === true);
 
-// The jest window reports a font scale of 2, which is the list; the bar is drawn at normal text. (Dimensions.set is what the
-// provider reads; a spy on the module namespace never reaches it.)
-const WIN = Dimensions.get('window');
-const SCREEN = Dimensions.get('screen');
-const textScale = (fontScale: number) => Dimensions.set({ window: { ...WIN, width: 360, height: 800, scale: 3, fontScale }, screen: { ...SCREEN, fontScale } });
+// At large text the row is a list; the bar is drawn at normal text.
+const textScale = (fontScale: number) => phone({ width: 360, height: 800, scale: 3, fontScale });
 // Reduced motion is a setting a listener has: the surface changes colour at once, with no timer (the colour transition is
 // real-time, and a screen of five presses would spend seconds in it).
 const REAL_REDUCE = AccessibilityInfo.isReduceMotionEnabled;
 beforeEach(() => { textScale(1); (AccessibilityInfo as { isReduceMotionEnabled: unknown }).isReduceMotionEnabled = jest.fn().mockResolvedValue(true); });
-afterEach(() => { Dimensions.set({ window: WIN, screen: SCREEN }); (AccessibilityInfo as { isReduceMotionEnabled: unknown }).isReduceMotionEnabled = REAL_REDUCE; });
+afterEach(() => { (AccessibilityInfo as { isReduceMotionEnabled: unknown }).isReduceMotionEnabled = REAL_REDUCE; });
 
 describe('the variety row', () => {
   it('shows the title, the current word and the two ends, in the prototype\'s words', async () => {

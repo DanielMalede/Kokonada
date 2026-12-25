@@ -52,8 +52,8 @@ describe('P12 splash', () => {
     const r = await mount(false, jest.fn());
     expect(BootSplash.hide).not.toHaveBeenCalled();
     const frame = r.root.findAll((n) => n.props.testID === 'splash')[0];
-    await act(() => { frame.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 750, height: 1334 } } }); });
-    await act(() => { frame.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 750, height: 1334 } } }); });
+    await act(() => { frame.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 384, height: 832 } } }); });
+    await act(() => { frame.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 384, height: 832 } } }); });
     expect(BootSplash.hide).toHaveBeenCalledTimes(1);
     expect(BootSplash.hide).toHaveBeenCalledWith({ fade: true });
   });

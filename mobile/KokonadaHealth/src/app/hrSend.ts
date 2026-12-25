@@ -124,7 +124,7 @@ export function createHrSend(d: HrSendDeps): HrSend {
     const steady = prevAt === null || (s.at >= prevAt && s.at - prevAt <= STRAP_SIGNAL_GAP_MS);
     prevAt = s.at;
     const t = now();
-
+    if (t < strapCutoff) strapCutoff = t - AHEAD_MS;
     if (!open() || !measuredNow(s.at, strapCutoff)) return;
     if (within(lastStrapSentAt, STRAP_MIN_GAP_MS)) return;
     lastStrapSentAt = t;

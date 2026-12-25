@@ -35,7 +35,7 @@ describe('the cover card on the phone\'s edges', () => {
   it('hidden under .3 of its size: not drawn at all', async () => {
     const { ArtCard } = require('../PlayingParts');
     const h = await harness();
-    const r = await h.mount(<ArtCard track={undefined} ended={false} fit={cover({ hidden: true, scale: 0, height: 0 })} />);
+    const r = await h.mount(<ArtCard track={undefined} ended={false} cardFit={cover({ hidden: true, scale: 0, height: 0 })} />);
     expect(host(r.root, 'art-card')).toHaveLength(0);
   });
 
@@ -43,7 +43,7 @@ describe('the cover card on the phone\'s edges', () => {
     const { ArtCard } = require('../PlayingParts');
     const h = await harness();
     const c = cover({});
-    const r = await h.mount(<ArtCard track={undefined} ended={false} fit={c} />);
+    const r = await h.mount(<ArtCard track={undefined} ended={false} cardFit={c} />);
     const s = StyleSheet.flatten(host(r.root, 'art-card')[0].props.style);
     expect(s).toMatchObject({ width: c.cardWidth, paddingTop: c.padTop, paddingHorizontal: c.padH, paddingBottom: c.padBottom, alignSelf: 'center' });
   });

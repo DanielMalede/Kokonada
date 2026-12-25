@@ -60,6 +60,8 @@ const momentRowSchema = new mongoose.Schema({
   source: encryptedClosed(encryptedString, VOCAB.hrSource, 'source'),
   at: { type: Date, required: true, default: Date.now },
   atTrack: { type: Number, min: 0, required: true },
+  // BE-417 / MB-763: whether a steer changed the songs that follow; absent on every other kind and on an older row.
+  changed: { type: Boolean, default: undefined, validate: { validator(v) { return v == null || this.kind === 'steer'; }, message: 'changed only on a steer' } },
   expiresAt: { type: Date, default: undefined },
 }, { strict: 'throw', toJSON: { getters: true }, toObject: { getters: true } });
 

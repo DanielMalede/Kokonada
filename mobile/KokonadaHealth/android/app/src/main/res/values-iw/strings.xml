@@ -1,0 +1,6 @@
+<resources>
+    <!-- W-12: the Health Connect privacy page, in Hebrew. The address stays in values/strings.xml alone. -->
+    <string name="privacy_policy_label">מדיניות פרטיות</string>
+    <string name="privacy_policy_unavailable">לא הצלחנו לטעון אותה בגלל בעיית חיבור או שרת. היא נמצאת בכתובת:</string>
+    <string name="privacy_policy_open_in_browser">לפתוח בדפדפן</string>
+</resources>

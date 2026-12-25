@@ -1,4 +1,4 @@
-import { initialSetState, setReducer, offerBlocked, type SetState, type SetEvent } from '../setMachine';
+import { landsLater, initialSetState, setReducer, offerBlocked, type SetState, type SetEvent } from '../setMachine';
 import type { PlanSnapshot } from '../../../net/wire';
 
 const PLAN: PlanSnapshot = {
@@ -104,6 +104,36 @@ describe('setMachine — steer ("רך יותר / חי יותר")', () => {
     expect(s.offer).toBeNull();
     expect(s.offersShown).toBe(1);
     expect(s.blockedDirs).toEqual([]);
+  });
+
+  it('a press that lands one song later waits through the next song (S-06 fromIndex)', () => {
+    let s = run([{ type: 'steer_applied', dir: -1, appliesFrom: 'after_next', fromIndex: 2, changed: true }], playing());
+    expect(landsLater(s)).toBe(true);
+    s = setReducer(s, { type: 'boundary', toIndex: 1 });
+    expect([s.steer, s.steerAt, landsLater(s)]).toEqual([{ waiting: -1, now: 0 }, 2, false]);
+    s = setReducer(s, { type: 'boundary', toIndex: 2 });
+    expect([s.steer, s.steerAt]).toEqual([{ waiting: null, now: -1 }, null]);
+  });
+  it('an older server names no place: "after next" is still two songs on', () => {
+    const s = run([{ type: 'steer_applied', dir: 1, appliesFrom: 'after_next' }, { type: 'boundary', toIndex: 1 }], playing());
+    expect(s.steer).toEqual({ waiting: 1, now: 0 });
+  });
+  it('an answer that comes after the set moved on lands on the next song, never on the one that plays', () => {
+    const s = run([{ type: 'boundary', toIndex: 3 }, { type: 'steer_applied', dir: 1, appliesFrom: 'next', fromIndex: 1, changed: true }], playing());
+    expect([s.steer, s.steerAt]).toEqual([{ waiting: 1, now: 0 }, 4]);
+  });
+  it('"previous" does not land a waiting press', () => {
+    const s = run([{ type: 'boundary', toIndex: 2 }, { type: 'steer_applied', dir: 1, appliesFrom: 'next', fromIndex: 3, changed: true }, { type: 'boundary', toIndex: 1 }], playing());
+    expect(s.steer).toEqual({ waiting: 1, now: 0 });
+  });
+  it('changed: false claims nothing: no waiting, no row, no line; and the press it replaced is gone', () => {
+    const none = run([{ type: 'steer_applied', dir: -1, appliesFrom: 'next', fromIndex: 1, changed: false }], playing());
+    expect([none.steer, none.steerAt, none.trail, none.shifts]).toEqual([{ waiting: null, now: 0 }, null, [], []]);
+    const replaced = run([
+      { type: 'steer_applied', dir: -1, appliesFrom: 'next', fromIndex: 1, changed: true },
+      { type: 'steer_applied', dir: 1, appliesFrom: 'next', fromIndex: 1, changed: false },
+    ], playing());
+    expect([replaced.steer.waiting, replaced.trail, replaced.shifts]).toEqual([null, [], []]);
   });
 
   it('a steer is ignored outside a playing set', () => {
