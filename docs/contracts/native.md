@@ -355,11 +355,8 @@ lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last
 - `lastExit` reads `ApplicationExitInfo` (API 30 and later). While a set is on the module leaves one byte with Android
   (`setProcessStateSummary`), and only an exit that carries it is told. The song queue lives in JS, so after such an exit the
   set does not go on by itself: no words may say that it did.
-- App Remote (`modules/spotify-remote`): the SDK ends a link in one way (`SpotifyConnectionTerminatedException`) both when
-  Spotify's process ended and when Spotify let the link go and runs on. The module tells them apart by a binder of Spotify's service it
-  took while linked: `spotifyClosed` (the process is gone, or not known), `remoteDisconnected` (it runs). After the first nothing of
-  ours starts Spotify until the person does, or opens Kokonada; after the second the player opens the link again while a song plays, at
-  most six times for one song (MB-857, `RELINK_WAITS_MS`). The closed note appears only when this phone is silent too. `canPlayOnDemand` is Spotify's word on Premium.
+- App Remote (`modules/spotify-remote`): `spotifyClosed` is the SDK's `SpotifyConnectionTerminatedException`: the
+  connection ended, not why; the note appears only when this phone is silent too. `canPlayOnDemand` is Spotify's word on Premium.
   `switchToLocalDevice` moves the playback here. App Remote names neither the playing device nor the account: "another device" is
   concluded in `src/app/soundPlace.ts`, and "another account" (MB-598) is never told.
 - `getPlayOrder` (MB-755) reads Spotify's shuffle and repeat (`PlayerState.playbackOptions`). `src/app/playOrder.ts` keeps them when a

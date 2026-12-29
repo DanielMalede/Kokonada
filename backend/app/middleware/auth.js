@@ -1,5 +1,5 @@
 const { verifyToken } = require('../utils/jwt');
-const { isRevoked, revoke } = require('../utils/tokenDenylist');
+const { isRevoked, spendOnce } = require('../utils/tokenDenylist');
 const User = require('../models/User');
 const { verifyTyped } = require('../services/auth/typedTokens');
 const { epochHolds } = require('../services/auth/epoch');
@@ -73,10 +73,10 @@ module.exports = async function authMiddleware(req, res, next) {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    // Reject revoked tokens (logged out, or a connect token already spent). (audit F7)
-    // BE-915, when the denylist is silent: a session goes by its phone's row; a connect token, single-use, is refused.
-    const ifSilent = () => (singleUse ? true : require('../services/auth/devices').sessionEnded(payload.userId, payload.did));
-    if (payload.jti && (await isRevoked(payload.jti, { ifSilent }))) {
+    // Reject revoked sessions (logged out); a connect token's one use is taken below. (audit F7)
+    // BE-915, when the denylist is silent: a session goes by its phone's row.
+    const ifSilent = () => require('../services/auth/devices').sessionEnded(payload.userId, payload.did);
+    if (!singleUse && payload.jti && (await isRevoked(payload.jti, { ifSilent }))) {
       return res.status(401).json({ error: 'Token revoked' });
     }
 
@@ -93,10 +93,10 @@ module.exports = async function authMiddleware(req, res, next) {
       return res.status(401).json({ error: 'Session revoked', code: 'SESSION_REVOKED' });
     }
 
-    // Burn the single-use connect token so it can't be replayed from logs/history. (audit F1)
-    if (singleUse && payload.jti) {
+    // The connect token's one use, so it can't be replayed from logs/history (audit F1): in one step, or 503 when it cannot be marked (BE-923).
+    if (singleUse) {
       const ttl = payload.exp ? payload.exp - Math.floor(Date.now() / 1000) : 120;
-      await revoke(payload.jti, Math.max(ttl, 1));
+      if (!(await spendOnce(payload.jti, ttl))) return res.status(401).json({ error: 'Token revoked' });
     }
 
     req.user = user;

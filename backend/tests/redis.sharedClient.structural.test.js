@@ -40,6 +40,14 @@ it('a command that waits, or that walks everything, is on no connection but a su
   expect([...new Set(found)].sort()).toEqual(['services/auth/authChannel.js', 'services/offers/instanceBus.js']);
 });
 
+// BE-929: whatever the client is called there, and after a multi() too. The names a list or a database also has (sort, keys) are the test above's.
+it('a file that takes the shared client names no command that waits', () => {
+  const BLOCKS = /\.(b[lrz]\w*pop\w*|blmove|brpoplpush|xread\w*|waitaof|psubscribe|ssubscribe|monitor|flushall|flushdb)\(/i;
+  const takers = sources.filter(({ src }) => /\bgetRedis\(/.test(src));
+  expect(takers.length).toBeGreaterThanOrEqual(20);
+  expect(takers.filter(({ src }) => BLOCKS.test(src)).map(({ rel }) => rel)).toEqual([]);
+});
+
 it('the queues, the workers and the subscribers never take the shared client', () => {
   for (const rel of ['queues/queue.js', 'queues/stateVectorJob.js', 'queues/userJobPurge.js', 'workers/index.js']) {
     const { src } = sources.find((s) => s.rel === rel);

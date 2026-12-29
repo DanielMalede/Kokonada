@@ -73,8 +73,10 @@ function fakeRedis() {
     },
     // liveStore.update's compare-and-set script (services/set/liveStore.js CAS_SCRIPT), atomic as one Redis call is:
     // SET with its EX only while the key still holds the value read (ARGV[1] '0': it was absent).
-    async eval(_script, _n, k, had, expected, next, ttl) {
+    // liveStore.delIf's script: DEL only while the key still holds ARGV[1].
+    async eval(script, _n, k, had, expected, next, ttl) {
       const cur = alive(k)?.v ?? null;
+      if (script === require('../../app/services/set/liveStore').DEL_IF_SCRIPT) return cur === had && m.delete(k) ? 1 : 0;
       if (had === '0' ? cur !== null : cur !== expected) return 0;
       m.set(k, { v: String(next), exp: Date.now() + Number(ttl) * 1000 });
       return 1;

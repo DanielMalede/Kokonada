@@ -2075,12 +2075,12 @@ describe('round 9: the join closes BE-560, 567, 568, 571, 572, 573, 650 and 652;
 
   it('BE-567 and BE-652: each step of the withdrawal is at the lines the declarations cite, and the residuals are rows, not markers', () => {
     const bullet = pd().split('\n').find((l) => l.includes('`withdrawn` row'));
-    for (const cite of ['`services/privacy/consent.js:248-276`', '`services/privacy/consent.js:253-257`', '`services/privacy/consent.js:248-257,300-315`', '`services/set/setEngine.js:1166`', '`sessionHealthPolicy.js:49-50,166-170`', '`backend/app/services/privacy/consent.js:285-292`']) expect(bullet).toContain(cite);
+    for (const cite of ['`services/privacy/consent.js:248-276`', '`services/privacy/consent.js:253-257`', '`services/privacy/consent.js:248-257,300-315`', '`services/set/setEngine.js:1188`', '`sessionHealthPolicy.js:49-50,166-170`', '`backend/app/services/privacy/consent.js:285-292`']) expect(bullet).toContain(cite);
     expect(lineSpan('backend/app/services/privacy/consent.js', 253, 257)).toContain("erasureFailures.push('hr-rows')");
     expect(lineSpan('backend/app/services/privacy/consent.js', 263, 268)).toContain("['set-hr-shifts', () => setPort.eraseHrShifts({ userId })],");
     expect(lineSpan('backend/app/services/privacy/consent.js', 263, 268)).toContain("['hr-learning', () => eraseHrLearning({ userId })],");
     expect(lineSpan('backend/app/services/privacy/consent.js', 268)).toContain("['sentence-reports',");
-    expect(lineSpan('backend/app/services/set/setEngine.js', 1166)).toContain('async function eraseHrShifts(');
+    expect(lineSpan('backend/app/services/set/setEngine.js', 1188)).toContain('async function eraseHrShifts(');
     expect(lineSpan('backend/app/services/privacy/sessionHealthPolicy.js', 49, 50)).toContain('moodKey: null,');
     expect(lineSpan('backend/app/services/privacy/sessionHealthPolicy.js', 166, 170)).toContain("name: 'liveMarks'");
     expect(lineSpan('backend/app/services/offers/offerEngine.js', 696, 721)).toContain('await store.scrubUser(k);');

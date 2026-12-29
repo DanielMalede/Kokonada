@@ -572,14 +572,26 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
 // accepted offer), is used as given; otherwise it is read from msToTrackEnd.
 // RA-204: an offer's change (`offerId`) applies once: a re-send of one already applied changes nothing.
 const MAX_HR_OFFER_IDS = 50;
+// BE-925: a person's press (`pressId`, its reqId) acts once too. The store command that kept it, or its answer, can run and then
+// time out, so the phone sends it again. The set keeps its last presses with their answers, written with the change itself: a
+// repeat changes nothing and gets the first answer. `goneBy`: a later press replaced it, so its row does not come back.
+const MAX_STEERS = 20;
+function rememberPress(cur, next, pressId, r) {
+  const mark = (p) => (r.replaced.length && !p.goneBy && p.shift === -r.shift && p.fromIndex > cur.trackIndex ? { ...p, goneBy: pressId } : p);
+  const { appliesFrom, shift, fromIndex, entry, replaced, trackIndex, rev, changed } = r;
+  const mine = { id: pressId, appliesFrom, shift, fromIndex, entry, replaced, trackIndex, rev, changed };
+  return { ...next, steers: [...(cur.steers || []).map(mark), mine].slice(-MAX_STEERS) };
+}
 // BE-417: the songs are chosen in the same compare-and-set. A user press the other way, before the first one landed,
 // replaces it (`replaced`). A user press that can never act (its side is used up or not held, or no measured song would
 // answer it) stores no shift and answers changed:false; an accepted offer that can never act is STEER_LIMIT.
-async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, appliesFrom: given = null, offerId = null, atTrack = null }) {
+async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, appliesFrom: given = null, offerId = null, atTrack = null, pressId = null }) {
   let result;
   await updateWithPool(uid, setId, liveTtl(setLenMin), (cur, pool) => {
     if (!cur || cur.status !== 'playing') { result = fail('SET_NOT_PLAYING'); return undefined; }
     if (offerId && (cur.hrOfferIds || []).includes(offerId)) { result = fail('DUPLICATE'); return undefined; }
+    const sent = pressId === null ? undefined : (cur.steers || []).find((p) => p.id === pressId);
+    if (sent) { result = { ...sent, ok: true, repeat: true }; return undefined; }
     const d = dir === 'softer' ? -1 : 1;
     let replaced = src === 'user' ? cur.pendingShifts.filter((p) => p.src === 'user' && Math.sign(p.delta) === -d) : [];
     let base = replaced.length ? { ...cur, pendingShifts: cur.pendingShifts.filter((p) => !replaced.includes(p)) } : cur;
@@ -588,7 +600,8 @@ async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, 
     const fromIndex = Number.isInteger(atTrack) ? Math.max(cur.trackIndex + 1, atTrack) : cur.trackIndex + (appliesFrom === 'next' ? 1 : 2);
     const answer = (entry, t) => {
       result = { ok: true, appliesFrom, shift: d, fromIndex, entry, replaced, trackIndex: cur.trackIndex, rev: t.cur.rev ?? 0, changed: t.changed, was: cur.order };
-      return entry || replaced.length ? t.cur : undefined;
+      const next = entry || replaced.length ? t.cur : undefined;
+      return pressId === null ? next : rememberPress(cur, next ?? cur, pressId, result);
     };
     const kept = () => (src === 'hr' ? ((result = fail('STEER_LIMIT')), undefined) : answer(null, retail(base, pool, fromIndex)));
     if (!pool && hasTail(cur)) {
@@ -615,7 +628,7 @@ async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, 
 
 // RA-205: takes back what shiftLine just did (its entry, or the presses it replaced), when what had to follow it failed.
 // Equal entries are interchangeable: the newest such entry goes.
-async function unshiftLine(uid, setId, { entry, replaced = [], fromIndex, changed = false, rev = 0, was = null }, setLenMin) {
+async function unshiftLine(uid, setId, pressId, { entry, replaced = [], fromIndex, changed = false, rev = 0, was = null }, setLenMin) {
   await updateWithPool(uid, setId, liveTtl(setLenMin), (cur, pool) => {
     if (!cur || cur.userId !== uid) return undefined;
     const pendingShifts = [...cur.pendingShifts];
@@ -627,8 +640,10 @@ async function unshiftLine(uid, setId, { entry, replaced = [], fromIndex, change
     const landed = replaced.filter((p) => p.fromIndex <= cur.trackIndex);
     pendingShifts.push(...replaced.filter((p) => p.fromIndex > cur.trackIndex));
     const back = { ...cur, pendingShifts, lineShift: round3(cur.lineShift + landed.reduce((a, p) => a + p.delta, 0)) };
+    // BE-925: taken back with what it did, so the same press sent again acts
+    back.steers = (cur.steers || []).filter((p) => p.id !== pressId).map(({ goneBy, ...p }) => (goneBy && goneBy !== pressId ? { ...p, goneBy } : p));
     // Without the songs nothing can be chosen again: the order it had comes back, when nothing changed it since.
-    if (!pool) return changed && cur.rev === rev ? { ...back, order: was, rev: rev + 1 } : back;
+    if (!pool) return changed && was && cur.rev === rev ? { ...back, order: was, rev: rev + 1 } : back;
     return retail(back, pool, fromIndex).cur;
   });
 }
@@ -653,26 +668,33 @@ async function steer({ userId, payload }) {
   return replayOr(idemKey(uid, 'steer_set', `${setId}:${reqId}`), P.IDEM_TTL_S, () => inTurn(uid, async () => {
     const { s, err } = await livePlaying(uid, setId);
     if (err) return fail(err);
-    const r = await shiftLine(uid, setId, { dir, step: P.STEER_STEP, msToTrackEnd, src: 'user', setLenMin: s.setLenMin });
+    const r = await shiftLine(uid, setId, { dir, step: P.STEER_STEP, msToTrackEnd, src: 'user', setLenMin: s.setLenMin, pressId: reqId });
     if (!r.ok) return r;
+    let row = null;
     // RA-205: a press whose row cannot be written is taken back before the error goes out, so the press the user
     // makes next is the only change, never a second one on top of a change nobody recorded.
     try {
-      await momentRepo.appendRow({ userId: uid, momentId: setId, src: 'user', kind: 'steer', d: r.shift, atTrack: r.fromIndex, changed: r.changed });
+      // BE-925: one row a press, whatever is sent again
+      if (!r.goneBy) row = await momentRepo.appendRow({ userId: uid, momentId: setId, src: 'user', kind: 'steer', d: r.shift, atTrack: r.fromIndex, changed: r.changed, key: `steer:${reqId}` });
     } catch (rowErr) {
-      await unshiftLine(uid, setId, r, s.setLenMin).catch(() => {});
+      await unshiftLine(uid, setId, reqId, r, s.setLenMin).catch(() => {});
       if (r.changed) sendTail(uid, setId); // BE-883: whatever the server holds now, taken back or not, is what the phones play
       throw rowErr;
     }
     // The press this one replaced is gone from the line, so its row goes too: it is neither shown nor learned.
-    if (r.replaced.length) {
+    if (r.replaced.length && !r.goneBy) {
       await momentRepo.dropWaitingSteers({ userId: uid, momentId: setId, d: -r.shift, after: r.trackIndex })
         .catch((dropErr) => captureException(dropErr, { scope: 'set.replacedPress' }));
     }
     // Track 4 withdraws a shown offer (and drops an unshown candidate) on the user's own steer (S-06).
-    setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId: uid, setId, d: r.shift, src: 'user', kind: 'steer' });
-    if (r.changed) tailChanged(uid, setId);
-    return { ok: true, appliesFrom: r.appliesFrom, shift: r.shift, rev: r.rev, fromIndex: r.fromIndex, changed: r.changed };
+    // A repeat whose row was there had all of this told the first time; the songs are told again, in case that did not go out.
+    if (r.repeat && (r.goneBy || row?.duplicate)) {
+      if (r.changed) sendTail(uid, setId);
+    } else {
+      setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId: uid, setId, d: r.shift, src: 'user', kind: 'steer' });
+      if (r.changed) tailChanged(uid, setId);
+    }
+    return { ok: true, appliesFrom: r.appliesFrom, shift: r.shift, rev: r.rev, fromIndex: r.fromIndex, changed: r.changed, ...(r.repeat ? { duplicate: true } : {}) };
   }));
 }
 

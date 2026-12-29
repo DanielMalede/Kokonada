@@ -376,3 +376,21 @@ describe('set_playing offer token (SEC-379-9)', () => {
     expect(late).toMatchObject({ ok: true, duplicate: true, momentId: s.setId, offerToken: null, offerTokenExp: null });
   });
 });
+
+test('RA-332: a press whose stored answer timed out, sent again with the same reqId, counts once', async () => {
+  const { userId } = await makeUser();
+  const setId = await playingSet(userId);
+  const payload = { v: 3, setId, dir: 'softer', reqId: 'lost', msToTrackEnd: 60000 };
+  const realSet = live.set;
+  let failed = false;
+  const spy = jest.spyOn(live, 'set').mockImplementation(async (key, value, ttl) => {
+    await realSet(key, value, ttl); // it ran; only its answer is lost
+    if (!failed && key.includes(':steer_set:')) { failed = true; throw new Error('Command timed out'); }
+  });
+  try {
+    await expect(engine.steer({ userId, payload })).rejects.toThrow('Command timed out');
+    expect(failed).toBe(true);
+    expect((await engine.steer({ userId, payload })).ok).toBe(true);
+  } finally { spy.mockRestore(); }
+  expect(await MomentRow.countDocuments({ userId, momentId: setId, kind: 'steer' })).toBe(1);
+});

@@ -26,12 +26,6 @@ class World implements RemoteLike {
   private last: boolean | null = null;
   private states = new Set<(s: RemoteState) => void>();
   private closed = new Set<() => void>();
-  private drops = new Set<() => void>();
-  /** Whether App Remote's link is up, and how often it was asked for. */
-  linked = true;
-  connects = 0;
-  /** Spotify runs and does not take the link. */
-  refuses = false;
   private ears = new Set<(on: boolean) => void>();
   /** The phone knows nothing of its sound (no module). */
   deaf = false;
@@ -40,34 +34,23 @@ class World implements RemoteLike {
   private clock() { const t = Date.now(); if (!this.paused && !this.stalled) this.pos += t - this.at; this.at = t; return this.pos; }
   /** Every change goes through here: the clock is settled before it, the phone's sound is told after it. */
   now(change: () => void) { this.clock(); change(); const on = this.here(); if (this.watching && on !== this.last) { this.last = on; this.ears.forEach((e) => e(on)); } }
-  private report() { if (this.linked) this.states.forEach((cb) => cb({ trackUri: this.uri, isPaused: this.paused, positionMs: this.clock(), durationMs: 180_000 })); }
+  private report() { this.states.forEach((cb) => cb({ trackUri: this.uri, isPaused: this.paused, positionMs: this.clock(), durationMs: 180_000 })); }
 
-  async isConnected() { return this.linked; }
-  /** Opening the link starts a closed Spotify, which then holds its last song, paused, and tells it. */
-  async connect() {
-    this.connects += 1;
-    if (this.refuses) throw new Error('refused');
-    this.alive = true; this.linked = true;
-    this.report();
-  }
+  async isConnected() { return this.alive; }
+  async connect() { this.alive = true; }
   async playUri(uri: string) { this.played.push(uri); this.now(() => { this.uri = uri; this.paused = false; this.pos = 0; }); this.report(); }
   async pause() { this.now(() => { this.paused = true; }); this.report(); }
   async resume() { this.now(() => { this.paused = false; }); this.report(); }
-  async getPlayerState() { if (!this.linked) throw new Error('not connected'); return { trackUri: this.uri, isPaused: this.paused, positionMs: this.clock(), durationMs: 180_000 }; }
+  async getPlayerState() { if (!this.alive) throw new Error('not connected'); return { trackUri: this.uri, isPaused: this.paused, positionMs: this.clock() }; }
   onPlayerStateChanged(cb: (s: RemoteState) => void) { this.states.add(cb); return () => { this.states.delete(cb); }; }
-  onDropped(cb: () => void) { this.drops.add(cb); return () => { this.drops.delete(cb); }; }
   onClosed(cb: () => void) { this.closed.add(cb); return () => { this.closed.delete(cb); }; }
   async canPlayOnDemand() { if (!this.alive || this.premium === null) throw new Error('no answer'); return this.premium; }
   async switchToLocalDevice() { if (!this.canMove) throw new Error('refused'); this.now(() => { this.device = 'here'; }); this.report(); }
   /** The Spotify app is closed: its sound ends and its service goes. */
-  close() { this.now(() => { this.alive = false; this.linked = false; this.paused = true; }); this.closed.forEach((cb) => cb()); }
-  /** Spotify ended the link and plays on. */
-  lose() { this.linked = false; this.drops.forEach((cb) => cb()); }
-  /** The song ran out unheard and Spotify went on to a song of its own. */
-  radio() { this.now(() => { this.uri = 'spotify:track:radio'; this.pos = 0; }); this.report(); }
+  close() { this.now(() => { this.alive = false; this.paused = true; }); this.closed.forEach((cb) => cb()); }
   /** Spotify is started again in the background and tells what it holds: some song, paused. */
-  back(uri: string) { this.now(() => { this.alive = true; this.linked = true; this.uri = uri; this.paused = true; }); this.report(); }
-  listeners() { return this.states.size + this.closed.size + this.drops.size + this.ears.size; }
+  back(uri: string) { this.now(() => { this.alive = true; this.uri = uri; this.paused = true; }); this.report(); }
+  listeners() { return this.states.size + this.closed.size + this.ears.size; }
 
   phone = {
     watch: (on: boolean) => { this.watching = on; this.last = null; if (on && !this.deaf) this.now(() => undefined); },
@@ -124,90 +107,7 @@ describe('Spotify closed during the set (MB-596)', () => {
     await pass(ELSEWHERE_QUIET_MS + ELSEWHERE_READ_MS);
     w.close();
     await pass(10_000);
-    expect([heard, w.connects]).toEqual([['elsewhere'], 0]); // and Spotify is not started again here to be asked
-  });
-});
-
-describe('the link goes in the middle of a song and Spotify plays on (MB-857)', () => {
-  it('is opened again at once, with no timer (they stand still in the pocket), and the next song starts when this one ends', async () => {
-    const { w, heard, states } = await playing();
-    await pass(60_000);
-    w.lose();
-    await pass(0);
-    expect([w.connects, w.linked, heard, states[states.length - 1]]).toEqual([1, true, [], true]);
-    await pass(120_000);
-    w.radio();
-    await pass(0);
-    expect(w.played).toEqual(SET.slice(0, 2));
-  });
-
-  it('the song ended before the link was back: the next song starts then', async () => {
-    const { w } = await playing();
-    await pass(170_000);
-    w.refuses = true;
-    w.lose();
-    await pass(10_000);
-    w.radio();
-    w.refuses = false;
-    await pass(1_000);
-    expect(w.played).toEqual(SET.slice(0, 2)); // the try just after the song's end, not the next one in the row
-  });
-
-  it('a Spotify that does not take the link is asked 5 times for one song and once more at its end, then not again', async () => {
-    const { w } = await playing();
-    w.refuses = true;
-    const at: number[] = [];
-    const start = Date.now();
-    const connect = w.connect.bind(w);
-    w.connect = () => { at.push((Date.now() - start) / 1000); return connect(); };
-    w.lose();
-    await pass(3_600_000);
-    expect(at).toEqual([0, 3, 18, 48, 108, 181]);
-  });
-
-  it('a link that is taken and lost again and again is not opened without end', async () => {
-    const { w } = await playing();
-    for (let i = 0; i < 100; i += 1) { w.lose(); await pass(1_000); }
-    expect(w.connects).toBeLessThanOrEqual(5);
-    await pass(100_000);
-    expect(w.linked).toBe(true); // the last try is kept for the song's end
-  });
-
-  it('is not opened while the music is paused, nor after the set was stopped', async () => {
-    const paused = await playing();
-    await paused.p.pause();
-    paused.w.lose();
-    const over = await playing();
-    await over.p.stop();
-    over.w.lose();
-    await pass(600_000);
-    expect([paused.w.connects, over.w.connects]).toEqual([0, 0]);
-    await paused.p.resume();
-    expect([paused.w.linked, paused.w.connects]).toEqual([true, 1]);
-  });
-
-  it('a pause, a stop or a closed Spotify ends the tries that are still to come', async () => {
-    const run = async (then: (x: Awaited<ReturnType<typeof playing>>) => unknown) => {
-      const x = await playing();
-      x.w.refuses = true;
-      x.w.lose();
-      await pass(0);
-      await then(x);
-      await pass(600_000);
-      return x.w.connects;
-    };
-    const stopped = await run(({ p }) => { void p.stop().catch(() => undefined); });
-    expect(stopped).toBeLessThanOrEqual(2); // the stop itself opens the link once, for its pause (MB-498)
-    expect(await run(({ w }) => w.close())).toBe(1);
-  });
-
-  it('music on another device: the link is opened again and it still plays there', async () => {
-    const { w, heard } = await playing();
-    w.now(() => { w.device = 'other'; });
-    await pass(ELSEWHERE_QUIET_MS + ELSEWHERE_READ_MS);
-    w.lose();
-    await pass(10_000);
-    expect([heard, w.linked]).toEqual([['elsewhere'], true]);
+    expect(heard).toEqual(['elsewhere']);
   });
 });
 

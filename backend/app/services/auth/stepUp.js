@@ -11,7 +11,7 @@
 // its own access token (`sid`, the access jti) since it has no phone to bind to.
 
 const { verifyTyped, TypedTokenError, signTyped } = require('./typedTokens');
-const { isRevoked, revoke } = require('../../utils/tokenDenylist');
+const { spendOnce } = require('../../utils/tokenDenylist');
 const { userEpoch } = require('./epoch');
 const devices = require('./devices');
 const codes = require('./codes');
@@ -85,9 +85,9 @@ function requireStepUp(action) {
       }
       const boundHere = binding.did ? claims.did === binding.did : (claims.did === undefined && claims.sid === binding.sid);
       const holds = claims.userId === String(req.user._id) && claims.act === action && boundHere
-        && claims.ep === userEpoch(req.user) && claims.jti && !(await isRevoked(claims.jti));
-      if (!holds) return res.status(403).json({ code: 'STEP_UP_REQUIRED' });
-      await revoke(claims.jti, Math.max(1, (claims.exp || 0) - Math.floor(Date.now() / 1000)));
+        && claims.ep === userEpoch(req.user) && claims.jti;
+      // BE-922, BE-923: its one use, in one step and after every other check. One that cannot be marked throws (503): the code was right.
+      if (!holds || !(await spendOnce(claims.jti, (claims.exp || 0) - Math.floor(Date.now() / 1000)))) return res.status(403).json({ code: 'STEP_UP_REQUIRED' });
     } catch (err) {
       return next(err);
     }

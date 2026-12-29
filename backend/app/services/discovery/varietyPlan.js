@@ -139,4 +139,4 @@ function distinctCount(lists) {
   return seen.size;
 }
 
-module.exports = { planFor, genreQuotas, shapeQuery, shapePool, distinctCount, SEED_COUNT, CAP };
+module.exports = { planFor, genreQuotas, shapeQuery, shapePool, distinctCount, artistKeyOf, SEED_COUNT, CAP };

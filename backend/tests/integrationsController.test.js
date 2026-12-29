@@ -65,6 +65,8 @@ jest.mock('../app/config/redis', () => {
   const keys = new Set();
   const fake = {
     __keys: keys,
+    // The OAuth state's one use (BE-923): SET … NX.
+    set: async (k, _v, ...opts) => { if (opts.includes('NX') && keys.has(k)) return null; keys.add(k); return 'OK'; },
     scan: async (_c, _m, pattern) => ['0', [...keys].filter((k) => k.startsWith(pattern.replace(/\*$/, '')))],
     del: async (...ks) => ks.reduce((n, k) => n + (keys.delete(k) ? 1 : 0), 0),
     // The keys here hold no values; a disconnect first reads the user's set index (RA-1, #379), and no set plays.
@@ -287,7 +289,7 @@ describe('youtubeDisconnect — a sealed no-op (DEC-122; reversed under DEC-123)
 });
 
 describe('integrationsController — buildProfile wiring', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); redisFake.__keys.clear(); }); // every test is a new link, with a state not used yet
 
   // ── Spotify callback ─────────────────────────────────────────────────────────
 

@@ -414,6 +414,8 @@ only within 24 h of a new installation (spec r12); the first factor is checked b
 
 ### H-44 · `POST /api/auth/step-up/verify` — NEW · access
 Body `{ "action", "code" }`. 200 → `{ "stepUpToken": … }` (`typ:'stepup'`, one action, 5 min).
+Its one use is taken when the action is asked for. While Redis cannot mark that use, the action answers 503 `UNAVAILABLE` with
+`retryAfterSec`, never 403 `STEP_UP_REQUIRED`, and is not done (BE-922, BE-923).
 
 ### H-45 · `POST /api/auth/erase-token` — NEW · access + this phone's signature
 Body `{ "installation": Installation }`, of the phone the access token names, signed for `erase_token` and `user:<account id>`
@@ -434,7 +436,8 @@ revoked phone refuses it too, 401 `SESSION_REVOKED` (BE-845); a token with no `d
 signed-out phone never queues an account deletion (spec r11, r12).
 
 ### H-48 · `GET /api/auth/account/deletion-status` — NEW · receipt
-200 → `{ "state": "pending" | "done" }`. Nothing else.
+200 → `{ "state": "pending" | "done" }`. Nothing else. `done` is said only once the account's `Device` rows are gone too; when
+they could not be deleted with the account, H-47 still answers 202, and `pending` stands while the server tries again (BE-921).
 
 ### H-49 · `GET /api/auth/account/export` — CHANGED · access + stepup `export`
 `routes/auth.js:24` today accepts any Bearer. Sends mail 10 "a copy of your data was prepared" on every export

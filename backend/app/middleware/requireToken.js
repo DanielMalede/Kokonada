@@ -62,7 +62,10 @@ function requireToken(...typs) {
         if (err && err.name === 'CastError') return deny(res, 401, 'UNAUTHENTICATED');
         throw err;
       }
-      if (!user && typ === 'erase') return deny(res, 404, 'ACCOUNT_GONE');
+      if (!user && typ === 'erase') {
+        await require('../models/Device').deleteMany({ userId }).catch(() => {}); // BE-921: a row the deletion could not take
+        return deny(res, 404, 'ACCOUNT_GONE');
+      }
       if (!user || user.deletedAt || revoked) return deny(res, 401, 'UNAUTHENTICATED');
       if (EPOCH_BOUND.has(typ) && !epochHolds(claims, user)) return deny(res, 401, 'SESSION_REVOKED');
       // BE-845: a plain sign-out (H-53) moves no epoch; an offer token dies with the phone it names (`did`).

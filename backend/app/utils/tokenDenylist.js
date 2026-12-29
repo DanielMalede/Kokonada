@@ -51,7 +51,7 @@ async function spendOnce(id, ttlSeconds) {
     try {
       return (await redis.set(`${PREFIX}${id}`, '1', 'EX', ttl, 'NX')) === 'OK';
     } catch (cause) {
-      throw Object.assign(new Error('the one-time mark could not be made', { cause }), { code: 'SPEND_UNAVAILABLE' });
+      throw Object.assign(new Error('the one-time mark could not be made', { cause }), { code: 'SPEND_UNAVAILABLE', statusCode: 503 });
     }
   }
   const now = Date.now();

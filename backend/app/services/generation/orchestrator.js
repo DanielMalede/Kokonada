@@ -18,10 +18,10 @@ const PLAYLIST_SIZE = () => parseInt(process.env.PLAYLIST_SIZE || '50', 10);
 // cache): once those sit in the serve window nothing is left, the L4 last resort replays FAMILIAR tracks
 // only, and the third build came back empty. When selection is under MIN_FILL with no familiar track in it,
 // ask the caller for fresh candidates ONCE, telling it the serve window so it can skip what that holds, and
-// select again. The window itself is never lifted: whatever comes back is selected under it like any
-// candidate, so a served discovery track is never resurrected. Fail-open at every step: the first
-// selection stands whenever the refresh or the second selection fails.
-async function _refreshIfStarved({ first, refreshDiscovery, args, k, now }) {
+// select again. The window is not lifted on this pass: whatever comes back is selected under it like any
+// candidate. What happens when the refresh brings nothing new either is _replayIfStarved's (BE-930), below.
+// Fail-open at every step: the first selection stands whenever the refresh or the second selection fails.
+async function _refreshIfStarved({ first, refreshDiscovery, args, k, now, candidates = [] }) {
   // No port (an older caller): nothing to judge. (The handler passes one on every branch; on the heart-rate
   // branch its port is the per-user cache, which answers the same tracks, so the refresh adds none and stops.)
   if (typeof refreshDiscovery !== 'function') return first;
@@ -40,11 +40,30 @@ async function _refreshIfStarved({ first, refreshDiscovery, args, k, now }) {
     }
     const stats = { fetched: Array.isArray(fresh) ? fresh.length : 0, added: added.length };
     if (!added.length) return { ...first, telemetry: { ...first.telemetry, discoveryRefresh: stats } };
+    candidates.push(...added);
     const second = await selectPlaylist({ ...args, discoveryTracks: [...(args.discoveryTracks || []), ...added] });
     const chosen = second.tracks.length > first.tracks.length ? second : first;
     return { ...chosen, telemetry: { ...chosen.telemetry, discoveryRefresh: stats } };
   } catch {
     return first; // a stalled or failed refresh is the first selection, never a failed generation
+  }
+}
+
+// BE-930 (rehearsal R-7, the ruling: an old song beats an error screen). The library is empty for everyone, so once every candidate sits in the
+// serve window the L4 last resort has nothing and the person read an error. When the selection is still under MIN_FILL after the refresh, and the
+// pipeline says candidates are held back by the windows alone, select once more with `replayServed`: the unserved first, then the served, longest
+// ago first, the set just played only to fill an answer of fewer than ten, the excluded styles and the per-artist cap held. No request is made: these are
+// candidates already in hand. It only fills: a shorter answer than the one in hand, or any failure, leaves that one.
+async function _replayIfStarved({ result, args, candidates, k }) {
+  if (!(result.telemetry?.held > 0) || result.tracks.length >= MIN_FILL(k)) return result;
+  try {
+    const again = await selectPlaylist({ ...args, discoveryTracks: candidates, replayServed: true });
+    if (again.tracks.length <= result.tracks.length) return result;
+    const refresh = result.telemetry?.discoveryRefresh;
+    return refresh ? { ...again, telemetry: { ...again.telemetry, discoveryRefresh: refresh } } : again;
+  } catch (e) {
+    console.warn(`[selection] replay of served candidates failed: ${e.message}`);
+    return result;
   }
 }
 
@@ -80,7 +99,9 @@ async function generateV2({
     ...(Number.isFinite(ledgerWaitUntil) ? { ledgerWaitUntil } : {}),
   };
   const first = await selectPlaylist(selectArgs);
-  const { tracks: chosen, telemetry, gradients, reserve: held } = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now });
+  const candidates = [...discoveryTracks];
+  const refreshed = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now, candidates });
+  const { tracks: chosen, telemetry, gradients, reserve: held } = await _replayIfStarved({ result: refreshed, args: selectArgs, candidates, k });
 
   // planTrajectory lays the arc along measured energy; without features the songs know only their mood
   const tracks = slope && telemetry?.featured === 0 ? orderLine(chosen, slope) : chosen;

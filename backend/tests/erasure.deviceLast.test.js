@@ -24,6 +24,7 @@ jest.mock('google-auth-library', () => ({ OAuth2Client: jest.fn().mockImplementa
 
 const User = require('../app/models/User');
 const Device = require('../app/models/Device');
+const DeletionReceipt = require('../app/models/DeletionReceipt');
 const devices = require('../app/services/auth/devices');
 const { createAuthRouter } = require('../app/routes/auth');
 
@@ -40,7 +41,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   mockRedis.store.clear();
-  await Promise.all([User.deleteMany({}), Device.deleteMany({})]);
+  await Promise.all([User.deleteMany({}), Device.deleteMany({}), DeletionReceipt.deleteMany({})]);
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -94,6 +95,41 @@ it('BE-916: a Device delete that fails once, after the account is gone, is done 
   expect((await deletion(a.eraseToken)).status).toBe(202);
   expect(await User.countDocuments({ _id: a.user._id })).toBe(0);
   expect(await Device.countDocuments({ userId: a.user._id })).toBe(0);
+});
+
+// BE-921 (SEC-BP-33, RA-336). The phone reads "done" as "everything is deleted", so the receipt says it only once the row is gone.
+describe('the account is gone and its Device row cannot be deleted', () => {
+  const rows = (a) => Device.countDocuments({ userId: a.user._id });
+  const lost = () => jest.fn().mockRejectedValueOnce(new Error('the database went away')).mockRejectedValueOnce(new Error('the database went away'));
+  const status = (receipt) => request(app).get('/api/auth/account/deletion-status').set({ Authorization: `Bearer ${receipt}` }).then((r) => r.body.state);
+
+  it('202, the token is revoked, the receipt is pending; the server finishes on its own and then it is done', async () => {
+    const a = await account();
+    const real = Device.deleteMany.bind(Device);
+    const failing = lost();
+    jest.spyOn(Device, 'deleteMany').mockImplementation((...q) => failing(...q) ?? real(...q));
+
+    const res = await deletion(a.eraseToken);
+    expect(res.status).toBe(202);
+    expect(await User.countDocuments({ _id: a.user._id })).toBe(0);
+    expect(mockRedis.store.size).toBeGreaterThan(0); // the erase token's mark
+    expect(require('../app/config/sentry').captureException).toHaveBeenCalledTimes(1);
+    expect([await rows(a), await status(res.body.receipt)]).toEqual([1, 'pending']);
+
+    for (let i = 0; i < 100 && (await status(res.body.receipt)) !== 'done'; i += 1) await new Promise((r) => { setTimeout(r, 100); });
+    expect([await rows(a), await status(res.body.receipt)]).toEqual([0, 'done']);
+  });
+
+  it('the phone\'s retry, told ACCOUNT_GONE, clears the row; when that fails too it is still told', async () => {
+    const a = await account();
+    await User.deleteOne({ _id: a.user._id }); // as a server that stopped between the two deletes leaves it
+    jest.spyOn(Device, 'deleteMany').mockRejectedValueOnce(new Error('the database went away'));
+
+    let res = await deletion(a.eraseToken);
+    expect([res.status, res.body, await rows(a)]).toEqual([404, { code: 'ACCOUNT_GONE' }, 1]);
+    res = await deletion(a.eraseToken);
+    expect([res.status, res.body, await rows(a)]).toEqual([404, { code: 'ACCOUNT_GONE' }, 0]);
+  });
 });
 
 it('the order: every other collection, then the account, then the Device', async () => {

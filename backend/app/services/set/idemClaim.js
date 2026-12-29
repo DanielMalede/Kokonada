@@ -6,11 +6,13 @@
 // other delivery of the same key waits, bounded, for that record and answers from it; when the claim goes without
 // a record it claims again and acts itself, exactly as a retry after a refusal would.
 
+const crypto = require('crypto');
 const live = require('./liveStore');
 const P = require('./params');
 
-const CLAIM = Object.freeze({ inflight: true });
-const isClaim = (v) => v != null && typeof v === 'object' && v.inflight === true && Object.keys(v).length === 1;
+// `by`: who holds it (BE-926), random, so that a delivery that cannot know whether its claim was made takes back only its own.
+const newClaim = () => ({ inflight: true, by: crypto.randomUUID() });
+const isClaim = (v) => v != null && typeof v === 'object' && v.inflight === true && Object.keys(v).every((k) => k === 'inflight' || k === 'by');
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 class IdemWaitTimeout extends Error {
@@ -30,7 +32,17 @@ class IdemWaitTimeout extends Error {
 async function once(key, ttlSec, compute, { keep = () => true, record = (o) => o } = {}) {
   const deadline = Date.now() + P.IDEM_WAIT_MS;
   for (;;) {
-    if (await live.setNX(key, CLAIM, P.IDEM_CLAIM_TTL_S)) {
+    const claim = newClaim();
+    let claimed;
+    try {
+      claimed = await live.setNX(key, claim, P.IDEM_CLAIM_TTL_S);
+    } catch (err) {
+      // The claim may have been made and only its answer lost. Not waited for: it goes out on the same connection after the claim,
+      // and before anything the next delivery sends.
+      live.delIf(key, claim).catch(() => {});
+      throw err;
+    }
+    if (claimed) {
       let out;
       try {
         out = await compute();
@@ -43,8 +55,9 @@ async function once(key, ttlSec, compute, { keep = () => true, record = (o) => o
         else await live.del(key);
       } catch (err) {
         // RA-24: the act happened but its record could not be stored. The claim goes (best-effort), so a repeat is
-        // not answered SERVER_ERROR for the claim's whole TTL, and the caller hears of the failure.
-        await live.del(key).catch(() => {});
+        // not answered SERVER_ERROR for the claim's whole TTL, and the caller hears of the failure. Only the claim: a record
+        // that was stored after all (its answer was lost) stays, and the repeat is answered from it (BE-926).
+        await live.delIf(key, claim).catch(() => {});
         throw err;
       }
       return { first: true, out };

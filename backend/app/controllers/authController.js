@@ -240,10 +240,9 @@ exports.deleteAccount = async (req, res, next) => {
 
     // Every user-owned collection and the user's Redis state first (shared with scripts/gdpr-delete.js), then the User: a failed delete
     // leaves an account that can ask again. The Device after the User (BE-916): its row keeps the phone's erase token good, so the same
-    // token finishes what stopped, and is told ACCOUNT_GONE once the account is gone. Tried twice, for nothing asks for it again.
+    // token finishes what stopped, and is told ACCOUNT_GONE once the account is gone. From there on nothing answers an error (BE-921).
     await eraseUserChildData(userId, { emailHash: emailHashOf(req.user.email), keepDevice: true });
     await User.deleteOne({ _id: userId });
-    await Device.deleteMany({ userId }).catch(() => Device.deleteMany({ userId }));
 
     // Every socket of the account, on every instance, is told why and closed (S-17 account_deleted), best effort:
     // the account is already gone. Then this instance's sockets are closed whatever that did — the handshake only
@@ -258,7 +257,8 @@ exports.deleteAccount = async (req, res, next) => {
       const ttl = req.auth.exp ? req.auth.exp - Math.floor(Date.now() / 1000) : 7 * 24 * 3600;
       await revoke(req.auth.jti, Math.max(ttl, 1));
     }
-    await DeletionReceipt.updateOne({ receiptHash: sha256(receipt) }, { $set: { state: 'done' } });
+    // Its Device rows, then the receipt's "done", in that order.
+    await require('../services/privacy/deletionFinish').finishDeletion(userId, sha256(receipt));
     res.status(202).json({ receipt, message: 'Account and all associated data permanently deleted' });
   } catch (err) { next(err); }
 };

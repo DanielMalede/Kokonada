@@ -25,7 +25,7 @@ const { sanitizeSpotifyTrackUris } = require('../utils/spotifyUri');
 const { resolveMusicProvider, resolvePlaybackProvider, resolveDataProviders } = require('../utils/providerSelect');
 const { signConnectToken, signOauthState, verifyOauthState } = require('../utils/jwt');
 const timingSafe = require('../utils/timingSafeEqual');
-const { revoke, isRevoked } = require('../utils/tokenDenylist');
+const { spendOnce, isRevoked } = require('../utils/tokenDenylist');
 // Art.9 consent gate for the device-token-authed watch/hr path (audit H-9 follow-up).
 const { getConsentStatus, HEALTH_CONSENT_PURPOSE } = require('../services/privacy/consent');
 // H3a: the inline gates below (routes with no req.user for requireConsent) decide with the ONE
@@ -99,12 +99,12 @@ async function userFromOauthState(state, provider) {
   return { user, payload };
 }
 
-// Burn the state's jti so a captured callback URL can't be replayed. (audit F1)
-async function burnState(payload) {
-  if (payload?.jti) {
-    const ttl = payload.exp ? payload.exp - Math.floor(Date.now() / 1000) : 600;
-    await revoke(payload.jti, Math.max(ttl, 1));
-  }
+// The state's one use, so a captured callback URL can't be replayed (audit F1): true for the first callback only, and a throw when
+// Redis cannot mark it (BE-923). Taken once the provider has answered, before anything is erased or stored: a failed exchange
+// leaves the state good, and nothing is linked on a use nobody could mark.
+async function spendState(payload) {
+  const ttl = payload.exp ? payload.exp - Math.floor(Date.now() / 1000) : 600;
+  return spendOnce(payload.jti, ttl);
 }
 
 // POST /api/integrations/connect-token
@@ -161,13 +161,13 @@ exports.spotifyCallback = async (req, res) => {
       return failTo(res, target, 'spotify_not_listed');
     }
 
+    if (!(await spendState(payload))) return failTo(res, target, 'spotify_state'); // single-use
     // BE-053 / BE-064 — purge before link: a revocation marker or an owed erasure is finished BEFORE
     // the new token is stored. A purge that throws lands in the catch below: no token, spotify_failed.
-    // Decided on a FRESH read of the markers, made here — after the code exchange and getProfile,
-    // right before the token is stored — so a mark the daily run sets during the exchange is settled
-    // too (the architect and SEC365-3 at 4df7b53). The settle writes the store directly, so the doc is
-    // then read again: a stale copy would not write back the fields the unlink cleared (assigning
-    // musicProvider its old value is not a modification).
+    // Decided on a FRESH read of the markers, made here — after the code exchange and getProfile, right before the token
+    // is stored — so a mark the daily run sets during the exchange is settled too (the architect and SEC365-3 at 4df7b53).
+    // The settle writes the store directly, so the doc is then read again: a stale copy would not write back the fields
+    // the unlink cleared (assigning musicProvider its old value is not a modification).
     const markers = await User.findById(user._id, SETTLE_MARKERS);
     if (markers?.spotifyRevocationSuspectedAt || markers?.spotifyErasurePendingAt) {
       await settleSpotifyBeforeLink(user._id);
@@ -191,7 +191,7 @@ exports.spotifyCallback = async (req, res) => {
     user.spotifyLinkedAt = new Date(); // BE-865: H-67's clientAt is compared with it
     console.info(`[spotify] connected — granted scopes: ${tokens.scope || '(none reported)'}`);
     await user.save();
-    await burnState(payload); // single-use
+    // The state's one use was taken above, before the settle and the save.
 
     // Non-blocking: analyze full library and upsert MusicProfile in the background
     setImmediate(async () => {
@@ -477,10 +477,10 @@ exports.youtubeCallback = async (req, res) => {
     const tokens  = await youtube.exchangeCode(code, payload.cv);
     await youtube.getChannel(tokens.accessToken); // verify token works before persisting
 
+    if (!(await spendState(payload))) return failTo(res, target, 'youtube_state'); // single-use
     user.musicProvider = 'youtube';
     user.setToken('youtubeMusicToken', tokens);
     await user.save();
-    await burnState(payload); // single-use
 
     // Non-blocking: analyze full library and upsert MusicProfile in the background
     setImmediate(async () => {
@@ -581,13 +581,13 @@ exports.garminCallback = async (req, res) => {
     const tokens = await garmin.exchangeCode(code, payload.cv);
     const { garminUserId } = await garmin.getUserId(tokens.accessToken); // verify token works
 
+    if (!(await spendState(payload))) return failTo(res, target, 'garmin_state'); // single-use
     // Store the OAuth2 token set (access + refresh + expiry). garminUserId is also
     // kept in plaintext so the server-to-server webhook can route pushes.
     user.wearableProvider = 'garmin';
     user.garminUserId = garminUserId;
     user.setToken('wearableToken', { ...tokens, garminUserId });
     await user.save();
-    await burnState(payload); // single-use
 
     // Art.9 consent gate (audit H-9 follow-up): the backfill makes Garmin push 30 days of resting heart
     // rate (dailies only: DEC-211, R-10) to our webhook, so it must NOT be requested for a user without a

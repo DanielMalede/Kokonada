@@ -2,11 +2,10 @@
 // from song to song by its own clock whether anybody listens or not, plays a radio song after the last one (or stands still
 // with Autoplay off), and drops its link. The app can be deaf (frozen): nothing is told to it then. A test passes when the
 // set and Spotify agree about the song, and when Spotify was not asked for songs it went on to by itself.
-import { RELINK_WAITS_MS, spotifyPlayer, START_HEARD_MS, type RemoteLike, type RemoteState } from '../spotifyPlayer';
+import { RELINK_AGAIN_MS, RELINK_MS, spotifyPlayer, START_HEARD_MS, type RemoteLike, type RemoteState } from '../spotifyPlayer';
 import { CONTEXT_HEARD_MS } from '../spotifyPlayerMachine';
 
 const LONG = 180_000;
-const [, RELINK_MS, RELINK_AGAIN_MS] = RELINK_WAITS_MS;
 const track = (n: string) => `spotify:track:${n}`;
 const SET = ['a', 'b', 'c', 'd'].map(track);
 const RADIO = track('radio');

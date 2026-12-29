@@ -12,7 +12,8 @@
 //
 // The fix is bounded: when selection comes back under MIN_FILL with no familiar track in it, the generation
 // fetches discovery ONCE more, telling the source which tracks the window already holds, and selects again.
-// A served track is never resurrected: the window still applies to whatever the second fetch returns.
+// The window still applies to whatever the second fetch returns. BE-930 (rehearsal R-7) changed what happens when that brings nothing either: an
+// old song beats an error screen, so the songs served longest ago are played again, never the set just played while anything older exists.
 
 process.env.NODE_ENV = 'test';
 process.env.LLM_API_KEY = 'test-llm-key';
@@ -49,6 +50,14 @@ jest.mock('../app/services/ledger/serveLedger', () => {
       new Set(rows.filter((r) => r.userId === userId && r.at >= now - 8 * HOUR).map((r) => r.key))),
     moodExcluded: jest.fn().mockResolvedValue(new Set()),
     getExposure: jest.fn().mockResolvedValue(new Map()),
+    // BE-930: the same rows, read for the replay: when each song was last served, and when the newest build (10 songs or more at one time) was
+    lastServed: jest.fn(async (userId) => {
+      const at = new Map();
+      const perTime = new Map();
+      for (const r of rows.filter((x) => x.userId === userId)) { at.set(r.key, Math.max(at.get(r.key) ?? r.at, r.at)); perTime.set(r.at, (perTime.get(r.at) ?? 0) + 1); }
+      const builds = [...perTime].filter(([, n]) => n >= 10).map(([t]) => t);
+      return { at, lastSetFrom: builds.length ? Math.max(...builds) : null };
+    }),
   };
 });
 
@@ -150,16 +159,19 @@ beforeEach(() => {
 });
 
 describe('BE-661: an empty-library listener keeps getting a playlist across builds', () => {
-  it('control (the mechanism): without a refresh port, build 3 is EMPTY — the whole pool sits in the serve window', async () => {
+  it('without a refresh port, build 3 has the whole pool in the serve window: the oldest served are played again (BE-930; it was EMPTY)', async () => {
     const b1 = await build({ withRefresh: false });
     const b2 = await build({ withRefresh: false });
     const b3 = await build({ withRefresh: false });
 
     expect(b1.ids).toHaveLength(50);
     expect(b2.ids).toHaveLength(10);
-    expect(b3.ids).toHaveLength(0);
     expect(llmCalls).toBe(1); // the params came from the 24 h cache on builds 2 and 3: the same queries every time
-    expect(b3.playlist.telemetry).toEqual(expect.objectContaining({ poolSize: 60, afterFilters: 0 }));
+    expect(b3.playlist.telemetry).toEqual(expect.objectContaining({ poolSize: 60, afterFilters: 0, relaxLevel: 5, held: 60 }));
+    // build 1's songs (the older set), none of build 2's (the set just played)
+    expect(b3.ids).toHaveLength(50);
+    expect(b3.ids.every((id) => b1.ids.includes(id))).toBe(true);
+    expect(b3.ids.some((id) => b2.ids.includes(id))).toBe(false);
   });
 
   it('the engine hands back the health-free query it fetched with, so the refresh asks with the very same one', async () => {
@@ -197,9 +209,9 @@ describe('BE-661: an empty-library listener keeps getting a playlist across buil
     expect(fetches).toEqual(['first', 'first', 'first', 'refresh']);
   });
 
-  it('never resurrects: a source that keeps answering served tracks gives the same empty answer, after ONE refresh', async () => {
-    await build();
-    await build();
+  it('a source that keeps answering served tracks: after ONE refresh the longest-ago served are played again (BE-930), not the set just played', async () => {
+    const b1 = await build();
+    const b2 = await build();
     let refreshes = 0;
     const stuckPort = jest.fn(async (_p, query, refresh) => {
       if (refresh) refreshes += 1;
@@ -208,12 +220,14 @@ describe('BE-661: an empty-library listener keeps getting a playlist across buil
 
     const b3 = await build({ port: stuckPort });
 
-    expect(b3.ids).toHaveLength(0);
+    expect(b3.ids).toHaveLength(50);
+    expect(b3.ids.every((id) => b1.ids.includes(id))).toBe(true);
+    expect(b3.ids.some((id) => b2.ids.includes(id))).toBe(false);
     expect(refreshes).toBe(1);
   });
 
-  it('a refresh that throws is swallowed: the first selection stands and generation does not fail', async () => {
-    await build();
+  it('a refresh that throws is swallowed: generation does not fail, and the older songs are played again (BE-930)', async () => {
+    const b1 = await build();
     await build();
     const failing = jest.fn(async (_p, query, refresh) => {
       if (refresh) throw new Error('spotify down');
@@ -222,7 +236,8 @@ describe('BE-661: an empty-library listener keeps getting a playlist across buil
 
     const b3 = await build({ port: failing });
 
-    expect(b3.ids).toHaveLength(0);
+    expect(b3.ids).toHaveLength(50);
+    expect(b3.ids.every((id) => b1.ids.includes(id))).toBe(true);
     expect(failing).toHaveBeenCalledTimes(2);
   });
 

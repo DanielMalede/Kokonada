@@ -51,8 +51,19 @@ const server = net.createServer((sock) => {
   });
 });
 
+// BE-929 (RA-338): every command that leaves the client, whatever the code calls it by: ioredis sends all of them, those of a multi()
+// too, through sendCommand. A command that waits by design would be cut after LIMIT, so it has no place here.
+const WAITS = /^(b[lrz]\w*pop\w*|blmove|blmpop|brpoplpush|xread\w*|wait|waitaof|p?subscribe|ssubscribe|monitor|keys|flushall|flushdb|sort|debug)$/;
+function watchCommands(client) {
+  const names = [];
+  const real = client.sendCommand.bind(client);
+  client.sendCommand = (command, ...rest) => { names.push(command.name.toLowerCase()); return real(command, ...rest); };
+  return names;
+}
+
 let mem;
 let redis;
+let sent;
 const savedUrl = process.env.REDIS_URL;
 beforeAll(async () => {
   for (const m of ['log', 'warn', 'error', 'info']) jest.spyOn(console, m).mockImplementation(() => {});
@@ -62,6 +73,7 @@ beforeAll(async () => {
   mem = await MongoMemoryServer.create();
   await mongoose.connect(mem.getUri(), { dbName: 'kokonada_redis_silent' });
   silent = true;
+  sent = watchCommands(redis);
 });
 afterAll(async () => {
   if (redis) redis.disconnect();
@@ -105,7 +117,7 @@ it('the client is connected, and a command that gets no answer fails after REDIS
 it('delete my account: 202 inside the phone\'s wait, and the account is gone', async () => {
   const a = await account();
   const { out, ms } = await timed(() => request(app).delete('/api/auth/account').set(auth(a.eraseToken)).send({ clientAt: new Date().toISOString() }));
-  expect([out.status, ms < 40000]).toEqual([202, true]);
+  expect([out.status, ms >= LIMIT, ms < 40000]).toEqual([202, true, true]); // it did ask Redis
   expect(await User.countDocuments({ _id: a.user._id })).toBe(0);
   expect(await Device.countDocuments({ userId: a.user._id })).toBe(0);
 });
@@ -113,9 +125,9 @@ it('delete my account: 202 inside the phone\'s wait, and the account is gone', a
 it('withdraw: it ends inside the phone\'s wait, and the withdrawal stands', async () => {
   const a = await account();
   const grant = await ConsentRecord.create({ userId: a.user._id, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date() });
-  const { ms } = await timed(() => request(app).post('/api/consent/withdraw').set(auth(a.eraseToken))
+  const { out, ms } = await timed(() => request(app).post('/api/consent/withdraw').set(auth(a.eraseToken))
     .send({ purpose: HEALTH_CONSENT_PURPOSE, grantId: String(grant._id), clientAt: new Date().toISOString() }));
-  expect(ms).toBeLessThan(45000);
+  expect([out.status, out.body.erasure, ms >= LIMIT, ms < 45000]).toEqual([200, 'pending', true, true]);
   expect((await ConsentRecord.latestFor(a.user._id, HEALTH_CONSENT_PURPOSE)).status).toBe('withdrawn');
 });
 
@@ -148,4 +160,40 @@ describe('a token whose revocation nobody can read', () => {
     const bare = signTyped('access', { userId: String(a.user._id), ep: 0 }, 600);
     expect((await request(app).get('/api/auth/me').set(auth(bare))).status).toBe(503);
   });
+});
+
+// BE-922 (SEC-BP-34): the code was right; "a code is needed" would send the person round and round while Redis is silent.
+it('a step-up approval that nobody can check answers 503, not "a code is needed", and nothing is deleted', async () => {
+  const mailer = jest.spyOn(require('../app/services/mail'), 'isDeliverable').mockReturnValue(true);
+  try {
+    const a = await account();
+    await Device.updateOne({ userId: a.user._id }, { $set: { knownAt: new Date(Date.now() + 86400000) } });
+    const approval = signTyped('stepup', { userId: String(a.user._id), ep: 0, did: a.did, act: 'delete' }, 300);
+    const res = await request(app).delete('/api/auth/account').set({ ...auth(a.access), 'X-Step-Up-Token': approval }).send({});
+    expect([res.status, res.body.code]).toEqual([503, 'UNAVAILABLE']);
+    expect(await User.countDocuments({ _id: a.user._id })).toBe(1);
+  } finally { mailer.mockRestore(); }
+});
+
+it('BE-929: no command that waits by design left the shared client in any of the above', async () => {
+  expect(sent).toEqual(expect.arrayContaining(['get', 'set', 'scan', 'incrby', 'publish'])); // not vacuous: a multi()'s own command too
+  expect(sent.filter((n) => WAITS.test(n))).toEqual([]);
+  await redis.multi().blpop('x', 1).exec().catch(() => {}); // and one that did would be seen, under another name and inside a multi
+  expect(sent.filter((n) => WAITS.test(n))).toEqual(['blpop']);
+});
+
+// RA-334's fix (the server recovers when Redis does) is BE-927; this pins that the start ends.
+it('BE-928: a start on a Redis that is silent from the first command ends, and does not hang', async () => {
+  let config;
+  let client;
+  jest.isolateModules(() => {
+    const proto = require('ioredis').prototype;
+    const real = proto.connect;
+    jest.spyOn(proto, 'connect').mockImplementation(function connect(...args) { client = client || this; return real.apply(this, args); });
+    config = require('../app/config/redis');
+  });
+  try {
+    const { ms } = await timed(() => config.connectRedis());
+    expect([ms >= LIMIT - 100, ms < 15000]).toEqual([true, true]);
+  } finally { client?.disconnect(); }
 });

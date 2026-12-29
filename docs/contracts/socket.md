@@ -216,7 +216,8 @@ claims no change. A later `set_tail` may still change them (the server's reserve
 The ack drives the words; S-20 is the truth for the songs, and may arrive before or after the ack.
 A press in the other direction, before the first one landed, **replaces** it: the server drops the first press and its row.
 A press that got no answer may have been applied, so the same `dir` pressed again on the same track carries the same
-`reqId` and gets the first ack with `duplicate: true` (MB-706); another direction or track is a new `reqId`.
+`reqId` and gets the first ack with `duplicate: true` (MB-706), also when the server lost its own store's answer after the press
+acted: it moves the line once and has one row (BE-925); another direction or track is a new `reqId`.
 A steer while an offer is **shown** withdraws that offer (`offer_withdrawn`, `reason:'steer'`): it stays counted,
 its direction is not blocked. A steer while a candidate is **unshown** drops it silently.
 

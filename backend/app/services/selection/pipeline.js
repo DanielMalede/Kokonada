@@ -30,6 +30,7 @@ const personalization = require('../../agents/runtime/learning/personalization')
 const personalWeightsRepo = require('../../repositories/personalWeightsRepo');
 const { disabled } = require('../../utils/envFlag');
 const { lambdaOrDefault } = require('./variety');
+const { CAP, artistKeyOf } = require('../discovery/varietyPlan');
 
 // S11: one flag for the whole trajectory feature, shared with the regulator that publishes the
 // arc. Read per call so no restart is needed, matching the WAVE4_SCORING_V2_DISABLED seam.
@@ -51,6 +52,33 @@ const trajectoryDisabled = () => disabled(process.env[TRAJECTORY_DISABLED]);
 
 const MIN_FILL = (k) => Math.min(k, 10);
 
+// BE-930 (rehearsal R-7): an old song beats an error screen, and a set of one or two songs is worse than hearing a recent one. From the candidates only
+// the serve windows hold back: the ones older than the set just played first, served LONGEST ago first; when that gives fewer than `floor` songs with
+// the fresh ones, the set just played (or still playing) fills up to it, longest ago first too, so its unstarted songs come before the started ones and
+// the song now playing comes last of all. The step's per-artist cap holds (P-36): an older artist's extras go to the tail, and the fill takes none past
+// the cap, even if that leaves fewer than the floor. A candidate with no serve row (held by an older key form) counts as the oldest.
+async function _replayOldest({ userId, held, aliases, picked, cap, count, floor, now }) {
+  if (!(count > 0)) return [];
+  const { at, lastSetFrom } = await ledger.lastServed(userId, now);
+  const when = (tr) => Math.max(at.get(tr.canonicalKey) ?? 0, at.get(aliases.get(tr.canonicalKey)) ?? 0);
+  const oldestFirst = [...held].sort((a, b) => when(a) - when(b));
+  const older = oldestFirst.filter((tr) => lastSetFrom === null || when(tr) < lastSetFrom);
+  const lastSet = oldestFirst.filter((tr) => lastSetFrom !== null && when(tr) >= lastSetFrom);
+  const per = new Map();
+  // a Spotify candidate names its artists as a list; a normalised one as a string
+  const taken = (tr) => { const a = artistKeyOf(tr) ?? (tr.artist ? String(tr.artist).toLowerCase() : null); if (a === null) return 0; const n = per.get(a) ?? 0; per.set(a, n + 1); return n; };
+  picked.forEach(taken);
+  const kept = [];
+  const over = [];
+  for (const tr of older) (taken(tr) < cap ? kept : over).push(tr);
+  const out = [...kept, ...over];
+  for (const tr of lastSet) {
+    if (picked.length + out.length >= floor) break;
+    if (taken(tr) < cap) out.push(tr);
+  }
+  return out.slice(0, count);
+}
+
 async function selectPlaylist({
   userId,
   musicProfile = {},
@@ -66,6 +94,7 @@ async function selectPlaylist({
   variety = null, // "כמה גיוון": null is the default 0.7
   reserve = 0, // BE-417: how many of the best songs not chosen to hand back beside them (0: none, and no `reserve` in the answer)
   ledgerWaitUntil = null, // RA-329/330: the epoch ms after which a ledger read stops waiting for the account's running writes (null: the ledger's own ceiling)
+  replayServed = false, // BE-930: fill a starved answer from the candidates served longest ago (an empty library only; see _replayOldest)
 } = {}) {
   const stageMs = {};
   const t0 = Date.now();
@@ -181,9 +210,9 @@ async function selectPlaylist({
   // L4 LAST RESORT — never serve an EMPTY playlist to a listener who HAS a library. When
   // every legal relaxation still yields nothing (their whole pool sits inside the serve
   // window — a heavily-served account), replay their OWN familiar tracks, ignoring the
-  // window: a repeat beats a "couldn't build a playlist" error. Scoped to FAMILIAR only —
-  // a just-served or forged DISCOVERY candidate is never resurrected (the blacklist stays
-  // impenetrable to smuggling), and a user with no library still (correctly) gets empty.
+  // window: a repeat beats a "couldn't build a playlist" error. L4 is scoped to FAMILIAR tracks:
+  // it never brings a served DISCOVERY candidate back. A listener with NO library has L5 below (BE-930),
+  // and only when the caller asks for it (after its one refresh brought nothing new).
   if (filtered.length === 0 && (musicProfile.library || []).length > 0) {
     const familiar = workingPool.filter(tr => !tr.isDiscovery);
     if (familiar.length) {
@@ -198,6 +227,16 @@ async function selectPlaylist({
       });
       relaxLevel = 4;
     }
+  }
+  // L5 (BE-930): how many candidates only the serve windows are holding back, told to the caller so it can ask for them to be replayed. Every other
+  // gate (provider, the excluded styles) is held; the genre excludes are not, as in L4.
+  let held = [];
+  if ((musicProfile.library || []).length === 0 && filtered.length < MIN_FILL(k)) {
+    const taken = new Set(filtered);
+    held = applyHardFilters(workingPool, {
+      hardExcluded: new Set(), moodExcluded: new Set(), provider: filterProvider, excludeGenres: [], excludeStyles, energyCeiling: null,
+      targetConfidence: targets.confidence ?? 0,
+    }).filter((tr) => !taken.has(tr));
   }
   mark('filters', t);
 
@@ -313,9 +352,15 @@ async function selectPlaylist({
   });
   mark('trajectory', t);
 
+  // The replayed songs follow the ones nobody has heard, oldest first: the arc is laid over the fresh part only.
+  const replay = replayServed && held.length
+    ? await _replayOldest({ userId, held, aliases, picked: ordered.map((p) => p.track), cap: CAP[variety] ?? Infinity, count: k - ordered.length, floor: MIN_FILL(k), now })
+    : [];
+  if (replay.length) relaxLevel = 5;
+
   stageMs.total = Date.now() - t0;
   return {
-    tracks: ordered.map(p => p.track),
+    tracks: [...ordered.map(p => p.track), ...replay],
     ...(reserve > 0 ? { reserve: _unpicked(scored, picks, reserve) } : {}),
     // W4-013 (B7) · the serve-time half of the write lane. NULL unless the overlay is switched
     // on — the same posture as the novelty telemetry, so a deployment that has not opted in sees
@@ -325,6 +370,8 @@ async function selectPlaylist({
       poolSize: pool.length,
       afterFilters: filtered.length,
       relaxLevel,
+      ...(held.length ? { held: held.length } : {}),
+      ...(replay.length ? { replayed: replay.length } : {}),
       degraded,
       featured,
       banded: banded.length,

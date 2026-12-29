@@ -86,6 +86,17 @@ async function del(key) {
   memory.delete(key);
 }
 
+// Delete KEYS[1] only while it holds ARGV[1], in one Redis call. Returns 1 when it did.
+const DEL_IF_SCRIPT = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
+
+/** Delete only what still holds exactly `value`, as set or setNX wrote it. True when it did. */
+async function delIf(key, value) {
+  const s = JSON.stringify(value);
+  const r = client();
+  if (r) return Number(await r.eval(DEL_IF_SCRIPT, 1, key, s)) === 1;
+  return memAlive(key)?.v === s && memory.delete(key);
+}
+
 // Compare-and-set in one Redis call: write ARGV[3] (EX ARGV[4]) only while the key still holds what was read —
 // ARGV[1] '0' when it was absent, else '1' and ARGV[2] the value read. Returns 1 when it wrote, 0 when it did not.
 const CAS_SCRIPT = [
@@ -155,6 +166,6 @@ function resetMemory() {
 }
 
 module.exports = {
-  get, set, setNX, del, update, keys, CAS_SCRIPT, SWEEP_MS,
+  get, set, setNX, del, delIf, update, keys, CAS_SCRIPT, DEL_IF_SCRIPT, SWEEP_MS,
   _resetMemory: resetMemory, _memorySize: () => memory.size, _sweepTimer: () => sweepTimer,
 };

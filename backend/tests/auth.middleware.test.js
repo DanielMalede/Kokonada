@@ -21,6 +21,7 @@ const mockIsRevoked = jest.fn(async () => false);
 jest.mock('../app/utils/tokenDenylist', () => ({
   isRevoked: (...args) => mockIsRevoked(...args),
   revoke: jest.fn(async () => true),
+  spendOnce: jest.fn(async () => true), // one use of a fresh token; the real one is in singleUse.spend.test.js
 }));
 
 const authMiddleware = require('../app/middleware/auth');

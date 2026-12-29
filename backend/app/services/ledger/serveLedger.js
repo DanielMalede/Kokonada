@@ -183,6 +183,24 @@ function moodExcluded(userId, moodKey, now = Date.now(), { waitMaxMs = null } = 
   }), waitMaxMs);
 }
 
+// BE-930: when each song was last served, and when the newest BUILD was. A build writes its whole set in one call (one serve time), a playing set
+// then adds rows for the songs as they start; so the newest time shared by `buildRows` rows or more marks the set just played or still playing: every
+// song last served at or after it belongs to that set. With no such build (small writes only), the newest row's own time stands for it.
+async function lastServed(userId, now = Date.now(), { buildRows = 10 } = {}) {
+  const rows = await ServeEvent.find({ userId, servedAt: { $gte: new Date(now - EXPOSURE_DAYS() * 24 * HOUR) } }).lean();
+  const at = new Map();
+  const perTime = new Map();
+  let newest = null;
+  for (const row of rows) {
+    const t = new Date(row.servedAt).getTime();
+    at.set(row.canonicalKey, Math.max(at.get(row.canonicalKey) ?? t, t));
+    perTime.set(t, (perTime.get(t) ?? 0) + 1);
+    newest = newest === null ? t : Math.max(newest, t);
+  }
+  const builds = [...perTime].filter(([, n]) => n >= buildRows).map(([t]) => t);
+  return { at, lastSetFrom: builds.length ? Math.max(...builds) : newest };
+}
+
 // Durable per-track serve history for the exposure-decay scorer.
 async function getExposure(userId, canonicalKeys = [], now = Date.now()) {
   const out = new Map();
@@ -203,4 +221,4 @@ async function getExposure(userId, canonicalKeys = [], now = Date.now()) {
 const _setWriteWaitMs = pendingWrites._setWaitMs;
 const _forgetWrites = pendingWrites._forget;
 
-module.exports = { recordServes, hardExcluded, moodExcluded, getExposure, _setWriteWaitMs, _forgetWrites };
+module.exports = { recordServes, hardExcluded, moodExcluded, getExposure, lastServed, _setWriteWaitMs, _forgetWrites };

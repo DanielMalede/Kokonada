@@ -20,6 +20,7 @@ async function open() {
 }
 
 describe('another account signs in', () => {
+  afterEach(() => { jest.useRealTimers(); });
   beforeAll(async () => { await open(); }, 60_000);
 
   it('a sheet that was replaced before a remote end does not fall over the next person\'s screen', async () => {
@@ -35,6 +36,8 @@ describe('another account signs in', () => {
 
   it('a sheet closed in the same moment as the switch is simply gone; under the same account it falls', async () => {
     const h = await open();
+    // The fall takes real time: on a slow machine it was over before it was looked at. Here the clock stands still.
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
     await act(() => h.store.setState({ sheet: { kind: 'support' } }));
     await act(() => h.store.setState({ sheet: null }));
     expect(h.falling()).toHaveLength(1);
