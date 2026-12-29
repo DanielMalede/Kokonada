@@ -381,7 +381,8 @@ lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last
   opens it again. A song asked for in vain keeps it 10 s more, so that a late start of it can still be paused.
   A link opened with no set on is closed too (MB-896): after shuffle and repeat were given back at the app's opening, and when a set is
   left before it played (`release()`). A failed set still on the screen keeps it. A link that opens after `connect()` was rejected for
-  its 20 s limit is closed at once by the Kotlin module (MB-897).
+  its 20 s limit is closed at once by the Kotlin module (MB-897), and so is the older of two links that open together (MB-1002). An
+  account left while the link opens closes it once it is open, unless the next account's set has it (MB-1001).
 - `canPlayOnDemand` is Spotify's word on Premium; with the link closed it is not known (MB-894).
   `switchToLocalDevice` moves the playback here. App Remote names neither the playing device nor the account: "another device" is
   concluded in `src/app/soundPlace.ts`, and "another account" (MB-598) is never told.
@@ -416,3 +417,24 @@ openInbox(): Promise<boolean>;       // false: nothing opened
 - The manifest's `<queries>` holds that one intent (Android 11 and up answers "no mail app" without it). No permission, no
   `QUERY_ALL_PACKAGES`, no `mailto` scheme.
 - Used by the e-mail code step (`EMAIL_ACCOUNTS_ENABLED`): the link is drawn only when `inboxAvailable()` is true.
+
+## N-15 · `Frost` — the glass's copy of the window · MB-886
+
+Kotlin: `com.kokonadahealth.glass.FrostModule` (`KokonadaFrost`). JS: `src/native/frostCopy.ts`.
+```ts
+// A box in dp on the React root and the frost's grid (one cell is 4 dp). Each cell an ARGB int, row by row; null on any failure.
+copyWindow(x: number, y: number, width: number, height: number, cols: number, rows: number): Promise<number[] | null>;
+```
+- `PixelCopy.request(Window, Rect, Bitmap, …)` (API 26, our minSdk) of this app's own activity window, scaled into a bitmap of
+  `cols × rows` on the GPU. The window and its size are read on the main thread; the request is made, and answered, on the module's
+  own thread (on API 26 to 33 it waits for the readback in the calling thread). No permission, no manifest entry, no dependency.
+- The box is measureInWindow's, which already counts from the window's corner: it is scaled to px and never moved again.
+- The cells live only in memory: no file, no base64, nothing kept. The bitmap is recycled once read or on failure; nothing is logged
+  (`NativeSourcesTest`, `FrostModuleSourceTest`).
+- The box is checked first (`FrostGrid`): finite, inside the window (a turned phone answers null), at most 2^18 cells.
+- A call may stay unanswered: a reload or a closed module drops the thread's queue. JS never waits on it for more than
+  `FROST_COPY_WAIT_MS` (500 ms, the measurement included).
+- On null or a refusal, or without the module, JS pictures the screen as before (`makeImageFromView`). A late answer is not a
+  refusal: after the wait the layer keeps its solid fill and the answer is dropped. JS does not ask at all under reduced motion,
+  while a layer is falling or has just left, while the app is locked or covered, or just after the lock or the account changed
+  (`frostCopyPolicy.ts`). Additive: an older build without the module keeps the old way.

@@ -24,6 +24,9 @@ export class FakePlayer implements PlayerPort {
   connects: boolean[] = [];
   /** The person leaves Spotify's sign-in screen without signing in: the pressed connect stays needs_sign_in. */
   signInCompletes = true;
+  /** MB-891: why the last start's own link was refused; null after a start that had its link, and as a new start begins. */
+  private refusal: Exclude<PlayerLink, 'connected'> | null = null;
+  startRefusal(): Exclude<PlayerLink, 'connected'> | null { return this.refusal; }
   /** A connect waits for this (Spotify waking takes time on a phone). */
   connectGate: Promise<void> | null = null;
   async connect(o: { interactive: boolean }): Promise<PlayerLink> {
@@ -46,6 +49,7 @@ export class FakePlayer implements PlayerPort {
   async play(uris: string[], opts: { contextUri?: string | null } = {}) {
     this.contexts.push(opts.contextUri);
     const mine = ++this.seq;
+    this.refusal = this.link === 'connected' ? null : this.link;
     if (this.refuse || this.silent || this.link !== 'connected') return false;
     if (this.heardDelayMs) await new Promise((r) => setTimeout(r, this.heardDelayMs));
     if (mine !== this.seq) return false;

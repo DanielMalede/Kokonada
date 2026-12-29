@@ -48,8 +48,8 @@ export const byTestId = (root: Node, id: string) => root.findAll((n) => isPressa
 
 export const flat = (n: Node) => StyleSheet.flatten(typeof n.props.style === 'function' ? n.props.style({ pressed: false }) : n.props.style) ?? {};
 
-// The right-to-left mark PGText puts in front of a Hebrew line that starts Latin (UI-1174) draws nothing: the words are read without it.
-const RLM_LEAD = /^\u200F/;
+// The right-to-left marks PGText puts in front of a Hebrew paragraph that starts Latin (UI-1174) draw nothing: the words are read without them.
+const RLM_LEAD = /\u200F/g;
 const textOf = (n: Node): string => n.findAllByType(Text).length
   ? ([] as unknown[]).concat(n.props.children).map((c) => (typeof c === 'string' || typeof c === 'number' ? String(c) : '')).join('').replace(RLM_LEAD, '')
   : '';

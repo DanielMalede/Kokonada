@@ -298,6 +298,8 @@ type CoreState = {
   orphanSet: string | null;
   /** A1: OPEN SPOTIFY was pressed and Spotify is waking; another press does nothing until it answered. */
   spotifyWaking: boolean;
+  /** MB-891: the set whose music did not start because the phone's Spotify needs a sign-in. */
+  spotifySignIn: string | null;
   /** A withdrawn grant the server has not confirmed yet: readings stopped on the phone already (DEC-214). */
   withdrawPending: string | null;
   /** L603: the sends of that withdrawal that did not get through, and when the first of them was. */
@@ -1942,7 +1944,12 @@ export function createAppStore(svc: AppServices): AppStore {
       extOver();
       void svc.player.play(get().tracks.map((t) => t.uri), { contextUri: playlistOf?.setId === setId && changedSet !== setId ? playlistOf.uri : null }).then((ok) => {
         const now = get().set;
-        if (!ok) { dispatch({ type: 'play_failed', setId }); return; }
+        if (!ok) {
+          // MB-891: read before the failure is told, so its screen has the right button from the first time it is drawn. Nothing is asked of Spotify.
+          if (now.setId === setId && svc.player.startRefusal?.() === 'needs_sign_in') setS({ spotifySignIn: setId });
+          dispatch({ type: 'play_failed', setId });
+          return;
+        }
         // RA-1: the person left this set before the music started: nothing plays for a set the phone left.
         // RA-29: only when no newer set owns the player (its own play started it); a late answer never stops it.
         if (now.setId !== setId) {
@@ -2218,6 +2225,7 @@ export function createAppStore(svc: AppServices): AppStore {
       ...NO_WITHDRAW_NOTES,
       orphanSet: null,
       spotifyWaking: false,
+      spotifySignIn: null,
       learned: { state: 'idle', facets: [], resetAt: null },
       device: initialDevice(),
       pulse: { state: 'idle', data: null },

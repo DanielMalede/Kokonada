@@ -32,6 +32,6 @@ describe('TwoTonePill in Hebrew with a Latin word first', () => {
   it('the strong run opens with the right-to-left mark; the quiet run, Hebrew first, is untouched', async () => {
     const r = await render(<PGProvider theme="night" direction="rtl"><TwoTonePill testID="p" quiet="40 דק׳" strong="· Kokonada בוחרת" onPress={() => undefined} /></PGProvider>);
     const hosts = r.root.findAllByType(Text).map((n: any) => ([] as unknown[]).concat(n.props.children));
-    expect(hosts).toEqual([['40 דק׳'], ['\u200F', '· Kokonada בוחרת']]);
+    expect(hosts).toEqual([['40 דק׳'], ['\u200F· Kokonada בוחרת']]);
   });
 });

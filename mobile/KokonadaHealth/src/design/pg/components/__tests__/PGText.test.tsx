@@ -90,7 +90,11 @@ describe('PGText: a Hebrew line that starts with a Latin word', () => {
   const kids = (root: ReturnType<typeof mount>['root']) => ([] as unknown[]).concat(host(root).props.children);
   it('right to left: the line gets the mark in front, its words untouched', () => {
     const { root } = mount(<PGText step="label">· Kokonada בוחרת</PGText>, { direction: 'rtl' });
-    expect(kids(root)).toEqual([RLM, '· Kokonada בוחרת']);
+    expect(kids(root)).toEqual([`${RLM}· Kokonada בוחרת`]);
+  });
+  it('RA-A28: a line its caller sets left to right (a song and its artist) gets no mark', () => {
+    const { root } = mount(<PGText step="label" style={{ writingDirection: 'ltr' }}>Slow Water — עידן</PGText>, { direction: 'rtl' });
+    expect(host(root).props.children).toBe('Slow Water — עידן');
   });
   it('a line that starts in Hebrew, a Latin-only line, and a left-to-right app are left as they are', () => {
     expect(host(mount(<PGText step="label">בוקר טוב.</PGText>, { direction: 'rtl' }).root).props.children).toBe('בוקר טוב.');

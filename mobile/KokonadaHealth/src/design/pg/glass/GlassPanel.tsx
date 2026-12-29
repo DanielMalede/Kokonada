@@ -20,6 +20,14 @@ export type GlassSink = {
   origin(): { x: number; y: number };
   /** The view holding everything an overlay lies over (the ink canvas and the screen), and none of the overlays. Without it an overlay keeps its solid fill. */
   backdrop?(): HostNode | null;
+  /**
+   * Something on the surface was laid out. React Native tells a view only of a layout of its own, never that what stands around it moved it,
+   * so whoever hears of a layout says so here, and on the next frame every tile and every list measures again where it stands (UI-1175).
+   * `committed`: said in a layout effect, where Fabric has laid the commit out already: they measure at once, and the plates move with it.
+   */
+  moved?(committed?: boolean): void;
+  /** Called when they are to measure. */
+  onMoved?(listener: () => void): () => void;
 };
 export const GlassSinkContext = createContext<GlassSink | null>(null);
 
@@ -40,12 +48,15 @@ export const EnterMotionContext = createContext<GlassEnterLink | null>(null);
  * The props a plain ScrollView spreads so the glass in it follows the scroll by measuring again on every event. A list of
  * tiles should be a GlassScrollView instead, which measures nothing while it moves.
  */
-export function useGlassScroll(): { onScroll: () => void; scrollEventThrottle: number } {
+export function useGlassScroll(): { onScroll: () => void; onContentSizeChange: () => void; scrollEventThrottle: number } {
   const notify = useContext(GlassScrollNotifyContext);
-  return { onScroll: notify ?? (() => undefined), scrollEventThrottle: SCROLL_THROTTLE_MS };
+  const sink = useContext(GlassSinkContext);
+  // A part of the list that grew by itself moved the tiles after it.
+  return { onScroll: notify ?? noop, onContentSizeChange: () => sink?.moved?.(), scrollEventThrottle: SCROLL_THROTTLE_MS };
 }
 const SCROLL_THROTTLE_MS = 16;
 const noop = () => undefined;
+const sameBox = (a: Box | null, b: Box): boolean => a !== null && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** Where a node rests on the surface. Measured against the surface's own view when it has one: that leaves out a transform, so a page or a sheet that is still moving in gives the place it will rest at. */
 export function placeOnSurface(node: HostNode, sink: GlassSink, size: { width: number; height: number }, place: (box: Box) => void): void {
@@ -105,7 +116,7 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
     const last = size.current;
     if (!sink || !last || !node) return;
     if (frosted) {
-      if (sink.backdrop?.()) placeOnSurface(node, sink, last, setRest);
+      if (sink.backdrop?.()) placeOnSurface(node, sink, last, (box) => setRest((was) => (sameBox(was, box) ? was : box)));
       return;
     }
     if (!onInk) return;
@@ -127,11 +138,15 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
   // A tile in a GlassScrollView moves with it and measures again only when the list itself does; in any other list, on every signal.
   const signal = list ?? bus;
   useEffect(() => (onInk && signal ? signal.subscribe(measure) : undefined), [onInk, signal, measure]);
+  // Whatever moves it. A tile in a list is told by its list, which finds its own place first; a frosted panel lies over the lists.
+  const inList = list !== null && !frosted;
+  useEffect(() => ((onInk || frosted) && !inList ? sink?.onMoved?.(measure) : undefined), [onInk, frosted, inList, sink, measure]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
     size.current = { width, height };
     measure();
+    sink?.moved?.(); // what it pushed has no layout of its own to hear of
   };
 
   const overlay = spec.kind === 'solid';

@@ -1,4 +1,4 @@
-// What SpotifyRemoteModule.kt does with a link nobody waits for any more (MB-897). Its source is read: the module has no JVM test of
+// What SpotifyRemoteModule.kt does with a link nobody waits for any more (MB-897, MB-1002). Its source is read: the module has no JVM test of
 // its own, and Spotify's library does not run in one.
 import * as fs from 'fs';
 import * as path from 'path';
@@ -39,4 +39,16 @@ it('the app has no link any more before Spotify is told to close it, wherever th
   expect(off.indexOf('appRemote = null')).toBeLessThan(off.indexOf('SpotifyAppRemote.disconnect('));
   const lost = body('.setErrorCallback');
   expect(lost.indexOf('appRemote = null')).toBeLessThan(lost.indexOf('SpotifyAppRemote.disconnect('));
+});
+
+it('a second link that opens takes the place of the first, which is closed and not told as a lost one', () => {
+  const opened = body('override fun onConnected');
+  const at = (text: string) => { const i = opened.indexOf(text); expect(i).toBeGreaterThan(-1); return i; };
+  // It may have died without a word, so a throw from its closing must not reach the new link (D-51).
+  // The older one is no longer the app's link when Spotify is told to close it, so neither of its callbacks tells an end.
+  expect(at('val older = appRemote')).toBeLessThan(at('appRemote = remote'));
+  expect(at('appRemote = remote')).toBeLessThan(at('if (older != null && older !== remote) runCatching { SpotifyAppRemote.disconnect(older) }'));
+  expect(at('SpotifyAppRemote.disconnect(older)')).toBeLessThan(at('subscribeToPlayerState'));
+  expect(body('override fun onFailure')).toContain('if (appRemote !== mine) return');
+  expect(body('.setErrorCallback')).toContain('if (appRemote === remote) {');
 });

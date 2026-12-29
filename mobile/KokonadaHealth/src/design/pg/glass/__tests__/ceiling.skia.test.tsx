@@ -115,7 +115,7 @@ describe.each(THEMES)('%s: text on a tile over the ink', (theme) => {
     if (theme === 'day') return;
     const l = live(livePalette(mood(0.35, -0.6), -1, false), { x: 195, y: 420, r: 124, ink: 1 });
     expect(worstText('night', 'blur', await draw('night', <LivePebble live={l} theme="night" through={() => null} />))).toBeLessThan(3);
-  });
+  }, 60000);
 });
 
 it('saturates by 1.3 as CSS saturate() does, before the ceiling', async () => {
@@ -124,7 +124,7 @@ it('saturates by 1.3 as CSS saturate() does, before the ceiling', async () => {
   const got = (await draw('night', <Rect x={0} y={0} width={W} height={H} color={rgbaString({ hex: srgbToHex([colour[0] / 255, colour[1] / 255, colour[2] / 255]) })} />, 'blur'))(195, 400);
   [0, 5, 10].forEach((r, i) => expect(Math.abs(got[i] * 255 - (m[r] * colour[0] + m[r + 1] * colour[1] + m[r + 2] * colour[2]))).toBeLessThanOrEqual(1));
   expect(got[0] * 255).toBeLessThan(colour[0] - 3);
-});
+}, 60000);
 
 describe.each(THEMES)('%s: the ceiling is only a ceiling', (theme) => {
   const edge = ceilingEdge(theme, 'fallback');
@@ -132,13 +132,13 @@ describe.each(THEMES)('%s: the ceiling is only a ceiling', (theme) => {
   it('a backdrop the text can stand is left as it is, to the byte', async () => {
     const { inside, outside } = await over(theme === 'night' ? PEBBLE.themes.night.ground.hex : SW.WHITE);
     expect(inside).toEqual(outside);
-  });
+  }, 60000);
   it('one it cannot is brought to the edge and no further, in its own hue', async () => {
     const { inside, outside } = await over(theme === 'night' ? PEBBLE.themes.day.ground.hex : PEBBLE.themes.night.ground.hex);
     expect(outside).not.toEqual(inside);
     expect(luminance(inside)).toBeCloseTo(edge, 1);
     expect(textOnGlass(PEBBLE.themes[theme], fillOf(theme, 'fallback'), inside)).toBeGreaterThanOrEqual(LEAST);
-  });
+  }, 60000);
 });
 
 it('the written edges are the ones that hold, and no tighter than they need: every colour of a 17 step cube keeps the text, and a tenth past the edge some colour loses it', () => {

@@ -20,6 +20,7 @@ import { Toast } from '../../design/pg/components/Toast';
 import { PrimaryScope } from '../../design/pg/components/Buttons';
 import type { GlyphName } from '../../design/pg/components/PGGlyph';
 import { LayerExitHost } from '../../design/pg/components/layers';
+import { FrostCopyHoldProvider, frostHoldOf } from '../../design/pg/glass/frostCopyPolicy';
 import { usePG } from '../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../design/pg/color/colour';
 import { toastHoldMs, toastMs } from '../../design/pg/motion/motion';
@@ -231,11 +232,11 @@ function useSurfaceMood(screen: Screen) {
 export function PebbleRoot() {
   const tr = useT();
   const a = useActions();
-  const { screen, sheet, ready, lang, startDown, downKind, locked, canContinue, liveField, line, spotifyOk, update, covered } = useApp(useShallow((s) => ({
+  const { screen, sheet, ready, lang, startDown, downKind, locked, canContinue, liveField, line, spotifyOk, update, covered, signedIn } = useApp(useShallow((s) => ({
     screen: s.screen, sheet: s.sheet, ready: s.ready, lang: s.lang, startDown: s.startDown, downKind: s.downKind, locked: s.locked,
     canContinue: !!s.session || s.device.spotify === 'connected', liveField: s.device.prefs.liveField,
     line: lineOf(s), spotifyOk: s.device.spotify === 'connected', update: updateShown(s),
-    covered: s.covered,
+    covered: s.covered, signedIn: !!s.session,
   })));
   // The server did not answer the start (V.down :889): its screen stands over every screen, without the tab bar or the avatar,
   // except behind the Kokonada lock, where nothing of the app is drawn.
@@ -251,10 +252,13 @@ export function PebbleRoot() {
   const { width, height } = useWindowDimensions();
   const frame = useMemo(() => ({ width, height }), [width, height]);
   // No connection: one bar over every screen but the splash, with the screen's own words (prototype :693).
+  // SP-27, MB-1004: the glass never pictures the screen from the window's copy behind the lock, nor just after the lock or the
+  // account changed (frostCopyPolicy.ts).
   const offline = line === 'offline' && !(down && downKind === 'captive') ? offlineLineOf(down ? 'applock' : screen, spotifyOk) : null;
 
   return (
     <View testID="v3-root" style={{ flex: 1, direction: lang === 'he' ? 'rtl' : 'ltr' }}>
+    <FrostCopyHoldProvider {...frostHoldOf({ locked, applock: screen === 'applock', covered, signedIn })}>
     <SurfaceScreenContext.Provider value={surface}>
     <BannerContext.Provider value={offline !== null}>
     <ScreenSurface
@@ -293,6 +297,7 @@ export function PebbleRoot() {
     </ScreenSurface>
     </BannerContext.Provider>
     </SurfaceScreenContext.Provider>
+    </FrostCopyHoldProvider>
     </View>
   );
 }

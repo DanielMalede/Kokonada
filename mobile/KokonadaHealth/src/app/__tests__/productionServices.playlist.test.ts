@@ -1,6 +1,6 @@
 // MB-661: with the switch on, the production player asks App Remote for the set's playlist by a place in it, and shuffle and
 // repeat are off by the time it plays, then as they were after it (MB-755). Spotify here holds its own shuffle and repeat and refuses a change now and then.
-const mockPhone = { shuffle: true, repeat: 2, stubborn: false, asked: [] as string[], linked: true, canLink: true, atClose: null as null | [boolean, number] };
+const mockPhone = { shuffle: true, repeat: 2, stubborn: false, asked: [] as string[], linked: true, canLink: true, closes: 0, gate: null as null | Promise<void>, atClose: null as null | [boolean, number] };
 const mockListeners = new Set<(s: { trackUri: string | null; isPaused: boolean }) => void>();
 const mockPlays = (uri: string) => setTimeout(() => mockListeners.forEach((cb) => cb({ trackUri: uri, isPaused: false })), 0);
 jest.mock('../../auth/session', () => ({
@@ -13,8 +13,8 @@ jest.mock('../../../modules/spotify-remote/src', () => ({
     configure: () => undefined,
     isSpotifyInstalled: async () => true,
     isConnected: async () => mockPhone.linked,
-    connect: async () => { if (!mockPhone.canLink) throw new Error('no answer'); mockPhone.linked = true; },
-    disconnect: async () => { mockPhone.linked = false; mockPhone.atClose = [mockPhone.shuffle, mockPhone.repeat]; },
+    connect: async () => { if (mockPhone.gate) await mockPhone.gate; if (!mockPhone.canLink) throw new Error('no answer'); mockPhone.linked = true; },
+    disconnect: async () => { mockPhone.closes += 1; mockPhone.linked = false; mockPhone.atClose = [mockPhone.shuffle, mockPhone.repeat]; },
     playUri: async (u: string) => { mockPhone.asked.push(u); mockPlays(u); },
     skipToIndex: async (context: string, i: number) => { mockPhone.asked.push(`${context}#${i}`); mockPlays(['spotify:track:a', 'spotify:track:b'][i]); },
     setShuffle: async (on: boolean) => { if (mockPhone.stubborn) throw new Error('refused'); mockPhone.shuffle = on; },
@@ -33,7 +33,7 @@ import { productionServices } from '../productionServices';
 
 const LIST = 'spotify:playlist:mine';
 const open: Array<{ close: () => void; player: { dispose?: () => void } }> = [];
-beforeEach(() => { labSetAsPlaylist(true); jest.spyOn(console, 'log').mockImplementation(() => undefined); Object.assign(mockPhone, { shuffle: true, repeat: 2, stubborn: false, asked: [], linked: true, canLink: true, atClose: null }); });
+beforeEach(() => { labSetAsPlaylist(true); jest.spyOn(console, 'log').mockImplementation(() => undefined); Object.assign(mockPhone, { shuffle: true, repeat: 2, stubborn: false, asked: [], linked: true, canLink: true, closes: 0, gate: null, atClose: null }); });
 afterEach(() => { labSetAsPlaylist(null); open.splice(0).forEach((s) => { s.player.dispose?.(); s.close(); }); jest.restoreAllMocks(); });
 const services = () => { const s = productionServices()!; open.push(s as never); return s; };
 
@@ -87,4 +87,26 @@ it('MB-896: opened after a set whose link was lost: shuffle and repeat are given
   back('active');
   await turn();
   expect([mockPhone.shuffle, mockPhone.repeat, mockPhone.linked, mockPhone.atClose]).toEqual([true, 2, false, [true, 2]]);
+});
+
+it.each([false, true])('MB-1001: the account is left while the link opens to give shuffle and repeat back; the next one\'s set has begun: %s', async (begun) => {
+  const turn = async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+  let back: (st: string) => void = () => undefined;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, cb: (st: string) => void) => { back = cb; return { remove: () => undefined }; }) as never);
+  const { player } = services();
+  await player.play(['spotify:track:a', 'spotify:track:b'], { contextUri: LIST });
+  await turn();
+  mockPhone.linked = false; mockPhone.canLink = false;
+  await player.stop().catch(() => undefined);
+  await turn();
+  let go: () => void = () => undefined;
+  mockPhone.canLink = true; mockPhone.closes = 0;
+  mockPhone.gate = new Promise<void>((r) => { go = r; });
+  back('active');
+  await turn();
+  player.dispose?.();
+  const next = begun ? services().player.play(['spotify:track:b'], { contextUri: null }) : null;
+  go();
+  await turn();
+  expect([await next, mockPhone.linked, mockPhone.closes]).toEqual(begun ? [true, true, 0] : [null, false, 1]);
 });

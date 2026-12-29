@@ -28,6 +28,15 @@ if (missingSpotifyConfig.length === 0) {
 let offDisconnect: (() => void) | null = null;
 let offPlayerState: (() => void) | null = null;
 
+/** The two SDK failures that mean "no on-device grant yet" (see connect below). */
+function isAuthMissing(err: any): boolean {
+  const code = String(err?.code ?? '');
+  const msg = String(err?.message ?? '');
+  return code === 'NOT_LOGGED_IN' || code === 'USER_NOT_AUTHORIZED' || /NOT_LOGGED_IN|authorization is required|not logged in/i.test(`${code} ${msg}`);
+}
+
+const signInNeeded = () => Object.assign(new Error('Spotify sign-in is required'), { code: NEEDS_SIGN_IN });
+
 export const spotifyRemoteAdapter: SpotifyRemoteLike = {
   connect: async (_token: string, options?: RemoteConnectOptions) => {
     // AUTHORIZE-ONCE (D-1): a silent connect first — the native handshake authenticates
@@ -45,18 +54,22 @@ export const spotifyRemoteAdapter: SpotifyRemoteLike = {
     } catch (err: any) {
       const code = String(err?.code ?? '');
       const msg = String(err?.message ?? '');
-      const needsAuth =
-        code === 'NOT_LOGGED_IN' ||
-        code === 'USER_NOT_AUTHORIZED' ||
-        /NOT_LOGGED_IN|authorization is required|not logged in/i.test(`${code} ${msg}`);
+      const needsAuth = isAuthMissing(err);
       // (C-P3-1, RA-53) A non-interactive connect never opens the login Activity: it reports that only
       // the sign-in action can connect. Absent options keep v1's behaviour (authorize here).
       if (needsAuth && options?.interactive === false) {
-        throw Object.assign(new Error('Spotify sign-in is required'), { code: NEEDS_SIGN_IN });
+        throw signInNeeded();
       }
       if (needsAuth) {
-        await SpotifyRemote.authorize();
-        await SpotifyRemote.connect();
+        try {
+          await SpotifyRemote.authorize();
+          await SpotifyRemote.connect();
+        } catch (after: any) {
+          // MB-891: a pressed sign-in that was left unfinished, or that left Spotify signed out, is still "sign in needed" to the caller.
+          const unfinished = after?.code === 'AUTH_CANCELLED' || after?.code === 'AUTH_ERROR' || isAuthMissing(after);
+          if (options?.interactive && unfinished) throw signInNeeded();
+          throw after;
+        }
       } else {
         throw err;
       }

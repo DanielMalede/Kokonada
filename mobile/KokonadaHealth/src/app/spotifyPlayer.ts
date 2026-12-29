@@ -97,8 +97,9 @@ const attempt = (f: () => Promise<void>): Promise<void> => {
   try { return Promise.resolve(f()); } catch (e) { return Promise.reject(e); }
 };
 
-/** The player that began the last set over a link: one left behind by a rebuilt store does not close it under the next one's set. */
-const holders = new WeakMap<RemoteLike, object>();
+/** The player that began the last set over a link, until it closed the link: one left behind by a rebuilt store does not close it under
+ *  the next one's set. */
+const holders = new WeakMap<RemoteLike, object | null>();
 
 export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {}): PlayerPort {
   let state = initialState();
@@ -116,6 +117,8 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   let linking: Promise<PlayerLink> | null = null;
   /** The attempt that is out may show the sign-in. */
   let mayAsk = false;
+  /** This player opened the link and has not closed it. */
+  let opened = false;
   /** Why the link of the last start was refused (MB-891). */
   let refusal: ReturnType<NonNullable<PlayerPort['startRefusal']>> = null;
   // MB-857: Spotify's first word after a time without the link says what it holds, not what happened: a Spotify that was closed and
@@ -141,7 +144,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   };
   const link = (interactive = false): Promise<PlayerLink> => {
     if (!linking) mayAsk = interactive;
-    if (!linking) linking = open(interactive).finally(() => { linking = null; });
+    if (!linking) linking = open(interactive).then((r) => { if (r === 'connected') opened = true; return r; }).finally(() => { linking = null; });
     return linking;
   };
 
@@ -242,7 +245,8 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   /** The last pause that nobody waits for. */
   let paused: Promise<unknown> = Promise.resolve();
   const giveBack = () => within(attempt(async () => { await remote.setOver?.(); }).catch(() => undefined), 2 * ANSWER_MS, () => undefined);
-  const over = () => !live(state) && !state.start && !Object.values(state.ops).some((o) => o.kind === 'stop' || o.kind === 'end') && holders.get(remote) === me;
+  const another = () => { const h = holders.get(remote); return !!h && h !== me; };
+  const over = () => !live(state) && !state.start && !Object.values(state.ops).some((o) => o.kind === 'stop' || o.kind === 'end') && !another();
   /** Each closing takes a number: an older one that still waits leaves the link to the newest (MB-895). */
   let closes = 0;
   const closeLink = async (): Promise<void> => {
@@ -257,14 +261,15 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     if (linking) return closeLink();
     if (!over()) { toClose = true; return; }
     if (!remote.unlink) return;
+    holders.set(remote, null); opened = false;
     opts.trace?.('link closed');
     closing = within(attempt(() => remote.unlink!()).catch(() => undefined), ANSWER_MS, () => undefined).finally(() => { closing = null; });
   };
 
-  /** MB-896: the link was opened for no set, or for one that was left before it played. A set that is on keeps it until its end. */
+  /** MB-896: the link was opened for no set, or for one that was left before it played. A set that is on keeps it until its end;
+   *  a player that was left closes it too, unless the next one has it by now (MB-1001). */
   const release = () => {
-    if (state.disposed) return;
-    holders.set(remote, me);
+    if (!state.disposed) holders.set(remote, me);
     toClose = true;
     follow();
   };
@@ -511,7 +516,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   });
 
   return {
-    play: (list, { contextUri: context } = {}) => { theirs = false; tails += 1; return call<boolean>((ref) => ({
+    play: (list, { contextUri: context } = {}) => { theirs = false; refusal = null; tails += 1; return call<boolean>((ref) => ({
       type: 'play', uris: list, ref,
       context: context && remote.playAt && opts.asPlaylist?.() && sameOrder(list, context) ? context : null,
     })).then((ok) => ok === true); },
@@ -573,6 +578,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       if (state.disposed) return;
       // RA-7: SpotifyRemote is one module for the whole app; an adapter left behind by a rebuilt store must not act.
       dispatch({ type: 'dispose' });
+      if (linking || opened) release();
       timers.forEach((t) => clearTimeout(t));
       timers.clear();
       unsubscribe();

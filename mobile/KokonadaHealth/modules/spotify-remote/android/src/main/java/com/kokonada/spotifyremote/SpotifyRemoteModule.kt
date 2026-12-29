@@ -175,8 +175,12 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
           return
         }
         mainHandler.removeCallbacks(watchdog)
+        val older = appRemote
         appRemote = remote
         mine = remote
+        // MB-1002: two connects can be out at once. The older link is closed, or every report would come twice; it is no longer
+        // `appRemote` by then, so its end is not told as a lost one.
+        if (older != null && older !== remote) runCatching { SpotifyAppRemote.disconnect(older) }
         // D-1: the event callback is the ONLY signal for a native auto-advance (track end →
         // next). Without it RN's queue/now-playing desynced from the actual player (the
         // "phantom track"). Fires on every PlayerState change: track change, pause/resume.

@@ -30,7 +30,16 @@ export type Frost = {
   pixels: Uint8Array;
 };
 
-export type FrostOptions = { pixelRatio: number; ground: Colour; scrim: Colour | null };
+export type FrostOptions = {
+  pixelRatio: number; ground: Colour; scrim: Colour | null;
+  /** The size the source covers, in dp, when the source is already the frost's grid (a window copy, MB-886); else the source's own size. */
+  size?: { width: number; height: number };
+};
+
+/** The frost's grid for a surface of this size, in dp: one cell is 4 dp. */
+export function frostGrid(width: number, height: number): { cols: number; rows: number } {
+  return { cols: Math.max(1, Math.round(width / FROST_CELL_DP)), rows: Math.max(1, Math.round(height / FROST_CELL_DP)) };
+}
 
 /**
  * Runs on the JS thread from start to end: the surfaces are made, drawn, read and released there, in that thread's own Skia
@@ -47,11 +56,10 @@ export function makeFrost(skia: FrostSkia, source: SkImage, options: FrostOption
 
 type Own = <T extends { dispose(): void }>(native: T) => T;
 
-function drawFrost(skia: FrostSkia, source: SkImage, { pixelRatio, ground, scrim }: FrostOptions, own: Own): Frost | null {
-  const width = source.width() / pixelRatio;
-  const height = source.height() / pixelRatio;
-  const cols = Math.max(1, Math.round(width / FROST_CELL_DP));
-  const rows = Math.max(1, Math.round(height / FROST_CELL_DP));
+function drawFrost(skia: FrostSkia, source: SkImage, { pixelRatio, ground, scrim, size }: FrostOptions, own: Own): Frost | null {
+  const width = size?.width ?? source.width() / pixelRatio;
+  const height = size?.height ?? source.height() / pixelRatio;
+  const { cols, rows } = frostGrid(width, height);
   const surface = skia.Surface.MakeOffscreen(cols, rows);
   if (!surface) return null;
   own(surface);

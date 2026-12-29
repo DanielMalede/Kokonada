@@ -282,3 +282,56 @@ describe('release: a link that was opened for no set (MB-896)', () => {
     expect([await next, w.linked]).toEqual([true, true]);
   });
 });
+
+describe('an account that is left with no set on (MB-1001)', () => {
+  /** The connect button was pressed, and the sign-in or the link takes its time. */
+  const connecting = async () => {
+    const w = new World(); w.connectTakes = 15_000;
+    const p = spotifyPlayer(w);
+    void p.connect!({ interactive: true });
+    await pass(1_000);
+    p.dispose!();
+    return w;
+  };
+  const closes = (w: World) => w.did.filter((d) => d === 'close').length;
+
+  it('while the link is opening: it is closed once it is open', async () => {
+    const w = await connecting();
+    await pass(20_000);
+    expect([w.linked, closes(w)]).toEqual([false, 1]);
+  });
+
+  it('while it is opening, and the next account\'s set has begun: the link is that set\'s', async () => {
+    const w = await connecting();
+    const next = spotifyPlayer(w).play(SET);
+    await pass(30_000);
+    expect([await next, w.linked, w.paused, closes(w)]).toEqual([true, true, false, 0]);
+  });
+
+  it('after it was opened: it is closed', async () => {
+    const w = new World();
+    const p = spotifyPlayer(w);
+    await p.connect!({ interactive: true });
+    p.dispose!();
+    await pass(1_000);
+    expect([w.linked, closes(w)]).toEqual([false, 1]);
+  });
+
+  it('a player that never opened a link closes none', async () => {
+    const w = new World(); w.linked = true;
+    spotifyPlayer(w).dispose!();
+    await pass(1_000);
+    expect([w.linked, w.did]).toEqual([true, []]);
+  });
+
+  it('let go of only after that (shuffle was given back meanwhile): closed, also when an earlier account had a set', async () => {
+    const { w, p } = await playing();
+    await p.stop(); p.dispose!(); await pass(1_000);
+    const second = spotifyPlayer(w);
+    w.linked = true; w.did.length = 0; // opened to give shuffle back
+    second.dispose!();
+    second.release!();
+    await pass(1_000);
+    expect([w.linked, closes(w)]).toEqual([false, 1]);
+  });
+});

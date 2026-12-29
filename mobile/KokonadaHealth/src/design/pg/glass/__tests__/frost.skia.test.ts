@@ -106,3 +106,33 @@ describe('frostScrim keeps text readable over whatever the sheet covers', () => 
     expect(extremeUnder(f, { y: 0, height: 60 }, 'night')[0]).toBeGreaterThan(0.8);
   });
 });
+
+// MB-886: Android's window copy arrives already as the frost's grid (PixelCopy scales it on the GPU), as RGBA bytes. Given the
+// size it covers, the frost made from it is the frost made from the full picture: same grid, same blur, same scrim.
+describe('makeFrost from a window copy at the grid', () => {
+  const night = PEBBLE.themes.night;
+  const boxes: Box[] = [{ x: 0, y: 100, w: W, h: 100, color: 'white' }, { x: 20, y: 20, w: 40, h: 40, color: SW.CLEAR_BLUE }];
+  function copyAtGrid(): SkImage {
+    const full = screen('black', boxes);
+    const cols = W / FROST_CELL_DP;
+    const rows = H / FROST_CELL_DP;
+    const s = Skia.Surface.MakeOffscreen(cols, rows)!;
+    s.getCanvas().drawImageRect(full, Skia.XYWHRect(0, 0, W * PR, H * PR), Skia.XYWHRect(0, 0, cols, rows), Skia.Paint());
+    const bytes = s.makeImageSnapshot().readPixels() as Uint8Array;
+    const image = Skia.Image.MakeImage({ width: cols, height: rows, colorType: 4, alphaType: 3 }, Skia.Data.fromBytes(bytes), cols * 4)!;
+    expect(image).toBeTruthy();
+    return image;
+  }
+  it('has the same grid and, cell by cell, the same light', () => {
+    const want = makeFrost(skia, screen('black', boxes), { pixelRatio: PR, ground: night.ground, scrim: night.scrim })!;
+    const got = makeFrost(skia, copyAtGrid(), { pixelRatio: PR, ground: night.ground, scrim: night.scrim, size: { width: W, height: H } })!;
+    expect(got).toMatchObject({ width: W, height: H, cols: want.cols, rows: want.rows });
+    let worst = 0;
+    for (let k = 0; k < want.pixels.length; k += 1) worst = Math.max(worst, Math.abs(want.pixels[k] - got.pixels[k]));
+    expect(worst).toBeLessThanOrEqual(6);
+  });
+  it('without its size, the copy would be read as a picture a cell wide per dp: the size is what makes it right', () => {
+    const wrong = makeFrost(skia, copyAtGrid(), { pixelRatio: PR, ground: night.ground, scrim: null })!;
+    expect(wrong.width).not.toBe(W);
+  });
+});

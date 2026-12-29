@@ -68,3 +68,10 @@ it('reading it opens no link and asks Spotify nothing', async () => {
   await new Promise((r) => setTimeout(r, 0));
   expect(w.asked).toEqual([]);
 });
+
+it('a play with no songs says nothing of an older refusal (RA-B38)', async () => {
+  const w = new World(); w.refuses = 'NEEDS_SIGN_IN';
+  const p = spotifyPlayer(w);
+  await p.play(SET);
+  expect([await p.play([]), p.startRefusal!()]).toEqual([false, null]);
+});

@@ -1,7 +1,7 @@
 // A list whose glass tiles stay glued to it. A tile in it is measured once, in the list's own content, and the ink canvas
 // follows the list's offset on the UI thread (GlassScrollLink): no JavaScript and no new measurement runs while it moves.
 // It also fades its content out at its edges, as the prototype's masks do (prototype:99-103), with Android's own fading edge.
-import React, { useCallback, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView, type ScrollViewProps, type View } from 'react-native';
 import Animated, { runOnJS, useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { GlassSinkContext, GlassScrollHostContext, placeOnSurface, type GlassScrollHost, type HostNode } from './GlassPanel';
@@ -18,7 +18,7 @@ const SCROLLED_PAST = 4;
 /** The blur ends halfway into a fade, where the tile over it is half gone. */
 const FADE_HALF = 0.5;
 
-export const GlassScrollView = React.forwardRef<ScrollView, GlassScrollViewProps>(function GlassScrollView({ fadeTop = 0, fadeBottom = 0, onScroll, onLayout, children, ...props }, forwarded) {
+export const GlassScrollView = React.forwardRef<ScrollView, GlassScrollViewProps>(function GlassScrollView({ fadeTop = 0, fadeBottom = 0, onScroll, onLayout, onContentSizeChange, children, ...props }, forwarded) {
   const sink = React.useContext(GlassSinkContext);
   const id = useId();
   const offset = useSharedValue(0);
@@ -42,14 +42,26 @@ export const GlassScrollView = React.forwardRef<ScrollView, GlassScrollViewProps
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   }), [id, offset, fadeBottom, listeners]);
 
-  const layout = (e: LayoutChangeEvent) => {
-    onLayout?.(e);
+  const size = useRef<{ width: number; height: number } | null>(null);
+  const place = useCallback(() => {
     const view = node.current as unknown as HostNode | null;
-    if (!sink || !view) return;
-    placeOnSurface(view, sink, e.nativeEvent.layout, (rect) => {
+    if (!sink || !view || !size.current) return;
+    placeOnSurface(view, sink, size.current, (rect) => {
       box.current = rect;
       listeners.forEach((l) => l());
     });
+  }, [sink, listeners]);
+  useEffect(() => sink?.onMoved?.(place), [sink, place]);
+  const layout = (e: LayoutChangeEvent) => {
+    onLayout?.(e);
+    size.current = e.nativeEvent.layout;
+    place();
+    sink?.moved?.();
+  };
+  // A part of the list grew or shrank by itself: the tiles after it moved.
+  const grew = (width: number, height: number) => {
+    onContentSizeChange?.(width, height);
+    sink?.moved?.();
   };
 
   const tell = useCallback((nativeEvent: NativeScrollEvent) => onScroll?.({ nativeEvent } as NativeSyntheticEvent<NativeScrollEvent>), [onScroll]);
@@ -73,6 +85,7 @@ export const GlassScrollView = React.forwardRef<ScrollView, GlassScrollViewProps
         ref={setNode as never}
         innerViewRef={content as never}
         onLayout={layout}
+        onContentSizeChange={grew}
         onScroll={handler}
         scrollEventThrottle={1}
         {...(fades ? { fadingEdgeLength: { start: scrolled ? fadeTop : 0, end: fadeBottom } } : null)}

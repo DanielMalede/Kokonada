@@ -133,23 +133,46 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
   const frameRef = useRef(frame);
   frameRef.current = frame;
   const scheduled = useRef<unknown>(null);
-  const flushGlass = useCallback(() => {
-    scheduled.current = null;
+  // Something was laid out (UI-1175): the tiles and the lists measure again in that same frame, before the canvas is told.
+  const movers = useRef(new Set<() => void>()).current;
+  const laidOut = useRef(false);
+  const measuring = useRef(false);
+  const tellCanvas = useCallback(() => {
+    if (laidOut.current) {
+      laidOut.current = false;
+      measuring.current = true; // what they say now is read just below: it asks for no frame of its own
+      try { movers.forEach((l) => l()); } finally { measuring.current = false; }
+    }
     const next = registry.rects();
     setGlass((prev) => (sameRects(prev, next) ? prev : next));
-  }, [registry]);
+  }, [registry, movers]);
+  const flushGlass = useCallback(() => { scheduled.current = null; tellCanvas(); }, [tellCanvas]);
   const queueGlass = useCallback(() => {
-    if (scheduled.current === null) scheduled.current = frameRef.current.request(flushGlass);
+    if (scheduled.current === null && !measuring.current) scheduled.current = frameRef.current.request(flushGlass);
   }, [flushGlass]);
+  // One commit draws several entrances again: the first has the tiles measure at once, for all of them; the others leave it to the next frame.
+  const justTold = useRef(false);
+  const tellNow = useCallback(() => {
+    if (justTold.current) { queueGlass(); return; }
+    justTold.current = true;
+    void Promise.resolve().then(() => { justTold.current = false; });
+    tellCanvas();
+  }, [queueGlass, tellCanvas]);
   useEffect(() => () => {
     if (scheduled.current !== null) frameRef.current.cancel(scheduled.current);
   }, []);
   const sink = useMemo<GlassSink>(() => ({
     set(id, rect) { const taken = registry.set(id, rect); queueGlass(); return taken; },
-    remove(id) { registry.remove(id); queueGlass(); },
+    remove(id) { registry.remove(id); laidOut.current = true; queueGlass(); }, // what stood after it may have moved up
     origin: () => origin.current,
     backdrop: () => behind.current,
-  }), [registry, queueGlass]);
+    moved(committed = false) {
+      if (movers.size === 0 || measuring.current) return;
+      laidOut.current = true;
+      if (committed) tellNow(); else queueGlass();
+    },
+    onMoved(listener) { movers.add(listener); return () => { movers.delete(listener); }; },
+  }), [registry, queueGlass, tellNow, movers]);
 
   // Where the text at the top and the bottom stands, asked only where it can reach past the ink's usual bands (UI-714).
   const follows = quietFollows(size.height, env.fontScale);

@@ -10,7 +10,7 @@ import org.junit.Test
  * The Gradle unit-test working directory is the app module.
  */
 class NativeSourcesTest {
-  private val roots = listOf("background", "outbox", "installation", "share", "net", "power", "signals", "mail").map { "src/main/java/com/kokonadahealth/$it" }
+  private val roots = listOf("background", "outbox", "installation", "share", "net", "power", "signals", "mail", "glass").map { "src/main/java/com/kokonadahealth/$it" }
   private val banned = listOf("android.util.Log", "Log.d(", "Log.i(", "Log.w(", "Log.e(", "Log.v(", "println(", "Timber.", "printStackTrace")
 
   private fun sources(): List<File> =
@@ -18,6 +18,11 @@ class NativeSourcesTest {
 
   @Test fun theSourcesAreFound() {
     assertTrue("no Kotlin source found from ${File(".").absolutePath}", sources().size >= 10)
+  }
+
+  // SP-28: a folder that is renamed or emptied would leave its new sources unscanned; each listed one has to hold a source.
+  @Test fun everyListedFolderHoldsASource() {
+    for (r in roots) assertTrue("$r holds no Kotlin source", File(r).walkTopDown().any { it.isFile && it.extension == "kt" })
   }
 
   @Test fun nothingInThemLogs() {

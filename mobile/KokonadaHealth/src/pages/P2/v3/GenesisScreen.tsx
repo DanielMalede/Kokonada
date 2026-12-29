@@ -101,8 +101,9 @@ export function GenesisScreen() {
   // UI-1137: Spotify known to be missing: the button says "GET SPOTIFY FREE" and goes to the listing, there is nothing to wake.
   const spotifyMissing = useApp((s) => s.device.spotifyInstalled === false);
   const openLabel = useSpotifyLabel('open');
-  const { phase, failure, buildCode, firstRun, lastSetMomentId, orphanSet, waking, slow, waits, why, providerDown } = useApp(useShallow((s) => ({
+  const { phase, failure, buildCode, firstRun, lastSetMomentId, orphanSet, waking, slow, waits, why, providerDown, needsSignIn } = useApp(useShallow((s) => ({
     slow: s.genSlow, waits: s.genReady, why: genFailOf(s)?.why ?? null,
+    needsSignIn: s.set.phase === 'failed' && s.set.failure === 'no_provider' && !!s.set.setId && s.spotifySignIn === s.set.setId,
     phase: s.set.phase, failure: s.set.failure, buildCode: s.set.buildCode, firstRun: s.firstRun,
     lastSetMomentId: s.lastSetMomentId, orphanSet: s.orphanSet, waking: s.spotifyWaking, providerDown: s.device.providerDown,
   })));
@@ -120,12 +121,15 @@ export function GenesisScreen() {
         <Txt v="label" tone={2} style={styles.sub}>{tr(sub)}</Txt>
         {/* The line dropped (L980): no "try again"; the set is built when it is back, and waits. */}
         {/* Music out for everyone: "try again" waits out the server's wait (the store clears providerDown when it passes). */}
-        {why === 'off' ? null : <PrimaryButton label={tr('common.tryAgain')} disabled={failure === 'provider_down' && providerDown} onPress={() => { void once.run(() => a.retryBuild()); }} />}
+        {/* MB-891: the phone's Spotify needs a sign-in: "try again" connects without showing anything, so the press that can open it is the primary. */}
+        {needsSignIn ? <PrimaryButton label={openLabel} onPress={() => { void a.spotifyWake(); }} />
+          : why === 'off' ? null : <PrimaryButton label={tr('common.tryAgain')} disabled={failure === 'provider_down' && providerDown} onPress={() => { void once.run(() => a.retryBuild()); }} />}
         {/* A1: a live line while Spotify wakes (the store ignores a second press meanwhile); no spinner. */}
         {failure === 'no_provider' && waking ? <Txt v="label" tone={2} live style={styles.centre}>{tr('gen.wake.pending')}</Txt> : null}
         <Pairs>
           {failure === 'already_playing' && orphanSet ? <GlassButton size="cta" label={tr('play.endOther')} onPress={() => { void once.run(() => a.endOrphan()); }} /> : null}
-          {failure === 'no_provider' ? <GlassButton size="cta" label={openLabel} onPress={() => { void (spotifyMissing ? a.spotifyOpenApp() : a.spotifyWake()); }} /> : null}
+          {needsSignIn ? <GlassButton size="cta" label={tr('common.tryAgain')} onPress={() => { void once.run(() => a.retryBuild()); }} />
+            : failure === 'no_provider' ? <GlassButton size="cta" label={openLabel} onPress={() => { void (spotifyMissing ? a.spotifyOpenApp() : a.spotifyWake()); }} /> : null}
           {lastSetMomentId && why === 'other' ? <GlassButton size="cta" label={tr('gen.playLast')} onPress={() => { void once.run(() => a.playLastSet()); }} /> : null}
           <GlassButton size="cta" label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />
           <GlassButton size="cta" label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />

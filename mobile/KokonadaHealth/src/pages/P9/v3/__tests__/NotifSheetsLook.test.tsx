@@ -14,7 +14,7 @@ const SHEET_TEXT = { size: 14, line: 14 * 1.55 } as const; // prototype L1045, L
 const SMALL = { size: 12 } as const; // the "you can change this" line: .t3 12
 const he = (k: Parameters<typeof t>[0]) => t(k, 'he');
 // A Hebrew line that starts Latin carries an invisible right-to-left mark in front (UI-1174): the words are compared without it.
-const textNode = (root: Node, content: string) => root.findAllByType(Text).find((n) => ([] as unknown[]).concat(n.props.children).join('').replace(/^\u200F/, '') === content)!;
+const textNode = (root: Node, content: string) => root.findAllByType(Text).find((n) => ([] as unknown[]).concat(n.props.children).join('').replace(/\u200F/g, '') === content)!;
 const style = (n: Node) => StyleSheet.flatten(n.props.style) as { fontSize?: number; lineHeight?: number };
 const sheetText = (n: Node) => { const s = style(n); expect(s.fontSize).toBe(SHEET_TEXT.size); expect(s.lineHeight).toBeCloseTo(SHEET_TEXT.line, 1); };
 const ids = (root: Node) => pressables(root).map((p) => p.props.testID).filter((x) => typeof x === 'string');

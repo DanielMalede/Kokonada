@@ -2,12 +2,12 @@
 // is the contract's 200 ms cross-fade and nothing moves. It runs on Reanimated, not on the native driver, because the glass
 // behind a tile is drawn by the ink's Skia canvas, which can only follow a shared value: EnterMotionContext carries
 // that value to the tiles (GlassPanel) until the entrance is over.
-import React, { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
-import { EnterMotionContext, GlassScrollNotifyContext } from '../glass/GlassPanel';
+import { EnterMotionContext, GlassScrollNotifyContext, GlassSinkContext } from '../glass/GlassPanel';
 import type { GlassEnterLink } from '../glass/glassModel';
-import { usePG } from '../theme/PGProvider';
+import { usePG, type PGEnv } from '../theme/PGProvider';
 import { LINEAR, type Curve } from './motion';
 
 type EntranceProps = {
@@ -22,9 +22,30 @@ type EntranceProps = {
   together?: string;
 };
 
+/** The colour is told up to ten times a second while it changes (useMoodPalette): past this it has come to rest, or nearly. */
+const COLOUR_REST_MS = 300;
+/** Whether nothing but the mood colour is new: it moves nothing on the screen. */
+const onlyColour = (was: PGEnv, now: PGEnv): boolean => was !== now && (Object.keys(now) as (keyof PGEnv)[]).every((k) => k === 'palette' || k === 'mk' || was[k] === now[k]);
+
 /** What every entrance is made of: a View that fades and may rise once, when it mounts, and the glass behind its tiles with it. */
 export function Entrance({ children, style, testID, covered = false, pointerEvents, durationMs, delayMs = 0, easing, riseDp = 0, joins = false, together }: EntranceProps) {
   const remeasure = useContext(GlassScrollNotifyContext);
+  const sink = useContext(GlassSinkContext);
+  const env = usePG();
+  const drawn = useRef<{ env: PGEnv; children: React.ReactNode } | null>(null);
+  const rest = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Every screen stands in an entrance: whenever one is drawn again, a part of it may have come, gone or changed its size. A step of the
+  // colour is not that; but a step that also brought new children may hide a change in them, so the tiles measure once when it rests.
+  useLayoutEffect(() => {
+    const was = drawn.current;
+    drawn.current = { env, children };
+    const colour = was !== null && onlyColour(was.env, env);
+    if (colour && was.children === children) return;
+    if (rest.current !== null) clearTimeout(rest.current);
+    rest.current = colour ? setTimeout(() => { rest.current = null; sink?.moved?.(); }, COLOUR_REST_MS) : null;
+    if (!colour) sink?.moved?.(true);
+  });
+  useEffect(() => () => { if (rest.current !== null) clearTimeout(rest.current); }, []);
   const around = useContext(EnterMotionContext);
   const still = useRef(durationMs === 0 || (joins && around !== null)).current;
   const own = useId();
