@@ -47,7 +47,7 @@ class Remote implements RemoteLike {
   async resume() { this.asked.push('resume'); this.need(); this.paused = false; this.tell(); }
   async getPlayerState() { this.need(); return { trackUri: this.current, isPaused: this.paused }; }
   onPlayerStateChanged(cb: (s: RemoteState) => void) { this.cbs.add(cb); return () => { this.cbs.delete(cb); }; }
-  onClosed(cb: () => void) { this.closed.add(cb); return () => { this.closed.delete(cb); }; }
+  onDropped(cb: () => void) { this.closed.add(cb); return () => { this.closed.delete(cb); }; }
   close() { this.up = false; this.paused = true; this.current = null; this.closed.forEach((cb) => cb()); }
 }
 

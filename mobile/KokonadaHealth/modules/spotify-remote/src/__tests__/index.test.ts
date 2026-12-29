@@ -58,12 +58,6 @@ test('onPlayerStateChanged forwards the current track imageUri to the callback',
   expect(seen[0].imageUri).toBe('spotify:image:zz');
 });
 
-test('onSpotifyClosed subscribes to the event of a Spotify service that went away', () => {
-  const off = SpotifyRemote.onSpotifyClosed(() => {});
-  expect(mockAddListener).toHaveBeenCalledWith('spotifyClosed', expect.any(Function));
-  expect(typeof off).toBe('function');
-});
-
 test('canPlayOnDemand answers only a yes or a no that Spotify gave', async () => {
   await expect(SpotifyRemote.canPlayOnDemand()).resolves.toBe(false);
   const native = jest.requireMock('../NativeSpotifyRemote').default;

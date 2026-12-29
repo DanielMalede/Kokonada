@@ -163,9 +163,13 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
       .showAuthView(false)
       .build()
     SpotifyAppRemote.connect(ctx, params, object : Connector.ConnectionListener {
+      /** The link this attempt opened. */
+      private var mine: SpotifyAppRemote? = null
+
       override fun onConnected(remote: SpotifyAppRemote) {
         if (BuildConfig.DEBUG) Log.d(NAME, "onConnected")
         appRemote = remote
+        mine = remote
         // D-1: the event callback is the ONLY signal for a native auto-advance (track end →
         // next). Without it RN's queue/now-playing desynced from the actual player (the
         // "phantom track"). Fires on every PlayerState change: track change, pause/resume.
@@ -189,8 +193,12 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
             emit("playerStateChanged", map)
           }
           .setErrorCallback {
-            appRemote = null
-            emit("remoteDisconnected")
+            // A link without reports is of no use, so it is closed and told as ended.
+            if (appRemote === remote) {
+              appRemote = null
+              SpotifyAppRemote.disconnect(remote)
+              emit("remoteDisconnected")
+            }
           }
         if (settled.compareAndSet(false, true)) {
           mainHandler.removeCallbacks(watchdog)
@@ -199,11 +207,13 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
       }
       override fun onFailure(error: Throwable) {
         if (BuildConfig.DEBUG) Log.w(NAME, "onFailure attempt=$attempt ${error.javaClass.simpleName}")
-        // By its public name, a connection that was up has ended. It does not say why, so the player also asks whether this
-        // phone is silent before it says that Spotify was closed. A lost subscription is told apart (remoteDisconnected).
-        if (error is SpotifyConnectionTerminatedException) {
+        // MB-857: a link that was up has ended; nothing here says why. The player decides whether to open it again. The retry below is
+        // only for a link that was not up yet: here it could start a Spotify the person has just closed.
+        if (error is SpotifyConnectionTerminatedException && mine != null) {
+          if (appRemote !== mine) return // closed by us, or a newer link is up: nothing was lost
           appRemote = null
-          emit("spotifyClosed")
+          emit("remoteDisconnected")
+          return
         }
         val code = when (error) {
           is CouldNotFindSpotifyApp -> "SPOTIFY_NOT_INSTALLED"

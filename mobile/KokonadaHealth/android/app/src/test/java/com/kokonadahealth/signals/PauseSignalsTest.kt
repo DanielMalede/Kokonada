@@ -88,4 +88,17 @@ class PauseSignalsTest {
     s.begin(normal, 1)
     assertNull(s.cause(10_000, 11_500))
   }
+
+  /** MB-857: a link to Spotify ended; is its music still on? `before` and `now` are the players at the end and 2 s later. */
+  @Test fun afterALinkEnded_theLastReadingDecides_andNotKnownIsNoSilence() {
+    val s = watching(players = 1)
+    assertEquals(true, s.soundAfter(before = 1, now = 1))
+    assertEquals(true, s.soundAfter(before = 0, now = 1)) // the gap between two songs
+    assertEquals(false, s.soundAfter(before = 1, now = 0)) // the last sound of a process that is gone
+    assertNull(s.soundAfter(before = 2, now = 1)) // one of two went: nobody says whose
+    val never = watching(players = 0)
+    assertNull(never.soundAfter(before = 0, now = 0)) // this phone may not list Spotify's player
+    never.onPlayers(1, 5_000)
+    assertEquals(false, never.soundAfter(before = 0, now = 0))
+  }
 }

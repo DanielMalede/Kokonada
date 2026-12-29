@@ -70,12 +70,12 @@ const v3Remote: RemoteLike = {
   isConnected: () => SpotifyRemote.isConnected(),
   isInstalled: () => SpotifyRemote.isSpotifyInstalled(),
   getPlayerState: () => SpotifyRemote.getPlayerState(), // RA-27: the one read when no report of a start came
-  onClosed: (cb) => SpotifyRemote.onSpotifyClosed?.(cb) ?? (() => undefined), // a module without the event tells nothing
   canPlayOnDemand: async () => SpotifyRemote.canPlayOnDemand(),
   switchToLocalDevice: async () => SpotifyRemote.switchToLocalDevice(),
   phone: {
     watch: (on) => Signals.watch(on),
     sounding: () => Signals.sounding(),
+    soundAfter: () => Signals.soundAfter(),
     onSound: (cb) => Signals.onSound(cb),
     pauseCause: (agoMs) => Signals.pauseCause(agoMs),
   },

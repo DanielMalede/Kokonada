@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.RequiresApi
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -19,6 +20,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.kokonadahealth.BuildConfig
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -26,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * "KokonadaSignals" (src/native/signals.ts, docs/contracts/native.md N-12): what the phone knows about the music's
  * silence. Listens only between watch(true) and watch(false), which the player calls while a set is on. No permission: the
  * audio mode, the headphones-out broadcast and Android's anonymous list of active players (a count here, never whose).
- * Kept in memory, never logged, never sent.
+ * Kept in memory, never sent; a debug build logs the count of players for 3 s after a link to Spotify ended, and nothing else.
  */
 class SignalsModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx) {
   private val audio = ctx.getSystemService(AudioManager::class.java)
@@ -60,6 +62,16 @@ class SignalsModule(private val ctx: ReactApplicationContext) : ReactContextBase
   fun isSounding(promise: Promise) {
     val am = audio ?: return promise.reject("unsupported", "no audio service")
     promise.resolve(runCatching { media(am.activePlaybackConfigurations) > 0 }.getOrNull())
+  }
+
+  /** Whether music still sounds SETTLE_MS from now (PauseSignals.soundAfter). Timed here: JS timers stand still with the screen off. */
+  @ReactMethod
+  fun soundAfter(promise: Promise) {
+    val am = audio ?: return promise.reject("unsupported", "no audio service")
+    val count = { runCatching { media(am.activePlaybackConfigurations) }.getOrNull() }
+    val before = count() ?: return promise.resolve(null)
+    if (BuildConfig.DEBUG) for (ms in 0L..3_000L step 100) main.postDelayed({ Log.d(NAME, "after the link ended ms=$ms players=${count()}") }, ms)
+    main.postDelayed({ promise.resolve(count()?.let { signals.soundAfter(before, it) }) }, PauseSignals.SETTLE_MS)
   }
 
   /** The cause of a pause reported `agoMs` ago, or null. */

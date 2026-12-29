@@ -67,6 +67,8 @@ function runOrder(seed: number, length: number): void {
       // MB-498: a stop's second pause never falls on a set that was started since.
       if ((e.type === 'linked' || e.type === 'seen') && e.ref !== undefined && f.kind === 'pause' && (live(s) || s.start)) fail('the second pause of a stop over a new set');
       if (stopped && f.kind === 'playAt') fail('a playAt after a stop');
+      // MB-857: a paused first word after a lost link may come from a Spotify that was closed: it starts no song.
+      if (e.type === 'report' && e.first && e.st.isPaused && (f.kind === 'playUri' || f.kind === 'playAt' || f.kind === 'why' || (f.kind === 'link' && f.startId !== undefined))) fail(`a ${f.kind} for a paused first word`);
       switch (f.kind) {
         case 'link':
           pending.push({ k: 'event', e: { type: 'linked', startId: f.startId, ref: f.ref, ok: r() < 0.9 } });
@@ -196,7 +198,9 @@ function runOrder(seed: number, length: number): void {
   };
   const report = () => {
     clock += Math.floor(r() * 40_000);
-    apply({ type: 'report', at: clock, st: { trackUri: world.current, isPaused: world.paused, positionMs: r() < 0.2 ? lengthOf(world.current) : 0, durationMs: lengthOf(world.current) } });
+    const first = clock % 5 === 0;
+    if (first && clock % 2 === 0) { world.paused = true; if (clock % 3 === 0) world.current = pick([...OUTSIDE, ...OURS]); } // it was closed, and opened again with some song
+    apply({ type: 'report', at: clock, first, st: { trackUri: world.current, isPaused: world.paused, positionMs: r() < 0.2 ? lengthOf(world.current) : 0, durationMs: lengthOf(world.current) } });
   };
 
   for (let n = 0; n < length; n++) {

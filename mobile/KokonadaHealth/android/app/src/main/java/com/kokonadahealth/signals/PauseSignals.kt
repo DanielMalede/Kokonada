@@ -15,12 +15,14 @@ class PauseSignals {
   private val calls = ArrayDeque<Long>()
   private val noisy = ArrayDeque<Long>()
   private var players = 0
+  private var heard = false
   private val rises = ArrayDeque<Long>()
 
   /** A new watch: what is already going on (a call, another app's sound) began before it and is no cause. */
   @Synchronized fun begin(mode: Int, active: Int) {
     inCall = isCall(mode)
     players = active
+    heard = active > 0
     calls.clear()
     noisy.clear()
     rises.clear()
@@ -39,10 +41,21 @@ class PauseSignals {
     val was = players
     players = active
     if (active > was) keep(rises, at)
+    if (active > 0) heard = true
     return (was > 0) != (active > 0)
   }
 
   @Synchronized fun sounding(): Boolean = players > 0
+
+  /**
+   * MB-857: a link to Spotify ended with `before` players active and SETTLE_MS later there are `now`: does music still sound? The
+   * later reading decides. Null, not known: one of several players went, or none was heard in this set (it may not be listed).
+   */
+  @Synchronized fun soundAfter(before: Int, now: Int): Boolean? = when {
+    now > 0 -> if (now < before) null else true
+    heard -> false
+    else -> null
+  }
 
   @Synchronized fun cause(pausedAt: Long, now: Long): PauseCause? {
     val until = minOf(now, pausedAt + AFTER_MS)
@@ -63,6 +76,8 @@ class PauseSignals {
   }
 
   companion object {
+    /** A player that is gone may be counted a moment longer, and between two songs there is none. */
+    const val SETTLE_MS = 2_000L
     /** The pause is reported after its cause, by this much at most. */
     const val BEFORE_MS = 3_000L
     /** Shorter for a player: the music's own next song starts one too. */

@@ -33,10 +33,11 @@ class World implements RemoteLike {
   async resume() { this.now(this.uri, false); }
   getPlayerState(): Promise<RemoteState> { return this.hung ? new Promise(() => undefined) : Promise.resolve(this.snap()); }
   onPlayerStateChanged(cb: (s: RemoteState) => void) { this.states.add(cb); return () => { this.states.delete(cb); }; }
-  onClosed(cb: () => void) { this.closed.add(cb); return () => { this.closed.delete(cb); }; }
+  onDropped(cb: () => void) { this.closed.add(cb); return () => { this.closed.delete(cb); }; }
   phone = {
     watch: () => undefined,
     sounding: async () => (this.sound === undefined ? !this.paused : this.sound),
+    soundAfter: async () => (this.sound === undefined ? !this.paused : this.sound),
     onSound: () => () => undefined,
     pauseCause: async () => null,
   };

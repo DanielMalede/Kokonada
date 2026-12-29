@@ -2,10 +2,12 @@
 // from song to song by its own clock whether anybody listens or not, plays a radio song after the last one (or stands still
 // with Autoplay off), and drops its link. The app can be deaf (frozen): nothing is told to it then. A test passes when the
 // set and Spotify agree about the song, and when Spotify was not asked for songs it went on to by itself.
-import { RELINK_AGAIN_MS, RELINK_MS, spotifyPlayer, START_HEARD_MS, type RemoteLike, type RemoteState } from '../spotifyPlayer';
+import { spotifyPlayer, START_HEARD_MS, type RemoteLike, type RemoteState } from '../spotifyPlayer';
 import { CONTEXT_HEARD_MS } from '../spotifyPlayerMachine';
 
 const LONG = 180_000;
+/** The phone listens this long after a link ended before it says whether music sounds. */
+const SETTLE_MS = 2_000;
 const track = (n: string) => `spotify:track:${n}`;
 const SET = ['a', 'b', 'c', 'd'].map(track);
 const RADIO = track('radio');
@@ -23,7 +25,18 @@ class World implements RemoteLike {
   autoplay = true;
   /** Spotify reports this URI for that one. */
   relinked: Record<string, string> = {};
-  phone?: RemoteLike['phone'];
+  phone: RemoteLike['phone'] = {
+    watch: (on) => { this.heard = null; this.watching = on; this.hear(); }, pauseCause: async () => null,
+    onSound: (cb) => { this.ears.add(cb); return () => { this.ears.delete(cb); }; },
+    sounding: async () => (this.mute ? null : !this.paused),
+    soundAfter: () => new Promise((r) => setTimeout(() => r(this.mute ? null : !this.paused), SETTLE_MS)),
+  };
+  /** The phone cannot tell its sound. */
+  mute = false;
+  private watching = false;
+  private heard: boolean | null = null;
+  private ears = new Set<(on: boolean) => void>();
+  private hear() { if (this.watching && !this.mute && this.heard !== !this.paused) { this.heard = !this.paused; this.ears.forEach((e) => e(!this.paused)); } }
   refusesPlaylist = false;
   ignoresPlaylist = false;
   linked = false;
@@ -49,6 +62,7 @@ class World implements RemoteLike {
     if (this.end) clearTimeout(this.end);
     this.uri = uri; this.pos = pos; this.since = Date.now(); this.paused = paused;
     this.end = paused ? null : setTimeout(() => this.over(), LONG - pos);
+    this.hear();
     this.tell();
   }
   /** The song ran out: Spotify's own next step, asked by nobody. */
@@ -66,17 +80,19 @@ class World implements RemoteLike {
 
   async isConnected() { return this.linked; }
   async connect() { this.connects += 1; if (!this.alive) throw new Error('no answer'); this.linked = true; }
-  async playUri(uri: string) { this.asked.push(uri); this.copy = null; this.set(uri, 0, false); }
+  private need() { if (!this.linked) throw new Error('not connected'); }
+  async playUri(uri: string) { this.asked.push(uri); this.need(); this.copy = null; this.set(uri, 0, false); }
   async playAt(context: string, index: number) {
     this.asked.push(`${context}#${index}`);
+    this.need();
     if (this.refusesPlaylist) throw new Error('refused');
     if (this.ignoresPlaylist) return;
     this.shuffle = false; this.repeat = 0;
     this.copy = (this.stale ?? this.written).slice();
     this.goTo(index);
   }
-  async pause() { this.hold(); }
-  async resume() { this.set(this.uri, this.at(), false); }
+  async pause() { this.need(); this.hold(); }
+  async resume() { this.need(); this.set(this.uri, this.at(), false); }
   async getPlayerState() { if (!this.linked) throw new Error('not connected'); return this.snap(); }
   onPlayerStateChanged(cb: (s: RemoteState) => void) { this.states.add(cb); return () => { this.states.delete(cb); }; }
   onDropped(cb: () => void) { this.drops.add(cb); return () => { this.drops.delete(cb); }; }
@@ -170,14 +186,17 @@ describe('a set played as its playlist (MB-661)', () => {
     expect(moves()).toEqual([[1, true, 'natural']]);
   });
 
-  it('the link drops with the app awake: it is opened again by itself, and tried again when that fails', async () => {
-    const { w, moves } = await start();
+  it('the link drops with the app awake: it is opened again by itself; when two tries fail, opening the app looks again', async () => {
+    const { w, p, moves } = await start();
+    w.drop();
+    await pass(SETTLE_MS);
+    expect(w.linked).toBe(true);
     w.alive = false;
     w.drop();
-    await pass(RELINK_MS);
-    expect(w.linked).toBe(false);
+    await pass(60_000);
+    expect([w.linked, w.connects]).toEqual([false, 4]);
     w.alive = true;
-    await pass(RELINK_AGAIN_MS);
+    await p.look!();
     expect(w.linked).toBe(true);
     await pass(LONG);
     expect(moves()[0]).toEqual([1, true, 'natural']);
@@ -189,7 +208,7 @@ describe('a set played as its playlist (MB-661)', () => {
     w.drop();
     await p.stop();
     const before = w.connects;
-    await pass(RELINK_MS + RELINK_AGAIN_MS);
+    await pass(10 * SETTLE_MS);
     expect(w.connects).toBe(before);
   });
 
@@ -265,7 +284,7 @@ describe('a set played as its playlist (MB-661)', () => {
     w.drop();
     p.dispose!();
     const before = w.connects;
-    await pass(RELINK_MS + RELINK_AGAIN_MS);
+    await pass(10 * SETTLE_MS);
     expect([w.listeners(), w.connects]).toEqual([0, before]);
   });
 });
@@ -503,7 +522,7 @@ describe('new songs that come while the person\'s own song plays (MB-760, MB-785
 describe('the music stopped in the last second of a song (RA-B23, MB-759)', () => {
   const stopped = async (cause: 'call' | 'ear' | 'app' | null) => {
     const w = new World();
-    w.phone = { watch: () => undefined, sounding: async () => null, onSound: () => () => undefined, pauseCause: async () => cause };
+    w.phone = { watch: () => undefined, sounding: async () => null, soundAfter: async () => null, onSound: () => () => undefined, pauseCause: async () => cause };
     const r = await start({ w, context: null });
     await pass(LONG - 500);
     w.hold();
@@ -522,7 +541,7 @@ describe('the music stopped in the last second of a song (RA-B23, MB-759)', () =
   it('a phone that cannot answer does not hold the set', async () => {
     const w = new World();
     w.autoplay = false;
-    w.phone = { watch: () => undefined, sounding: async () => null, onSound: () => () => undefined, pauseCause: async () => { throw new Error('no module'); } };
+    w.phone = { watch: () => undefined, sounding: async () => null, soundAfter: async () => null, onSound: () => () => undefined, pauseCause: async () => { throw new Error('no module'); } };
     await start({ w, context: null });
     await pass(LONG);
     expect(w.uri).toBe(SET[1]);
@@ -834,11 +853,24 @@ describe('after any change of its songs a set has no playlist: Spotify\'s copy m
     expect(heard).toEqual(next);
   });
 
+  it.each([[true, 0], [false, 3]])('D-28: the link is lost and the app\'s tries are used up: a change of songs opens it only when the phone sounds (cannot tell: %s)', async (mute, connects) => {
+    const world = new World();
+    world.mute = mute;
+    const { w, p } = await start({ w: world });
+    const before = w.connects;
+    w.alive = false;
+    w.drop();
+    await pass(LONG + 1_000);
+    w.alive = true;
+    expect(await p.replaceTail!(1, NEW)).not.toBeNull();
+    expect(w.connects - before).toBe(connects);
+  });
+
   it('the link drops while the playlist\'s song plays on after a change: it is opened again, so the old next song is not left on', async () => {
     const { w, p } = await start();
     await p.replaceTail!(1, NEW);
     w.drop();
-    await pass(RELINK_MS);
+    await pass(SETTLE_MS);
     expect(w.linked).toBe(true);
     await pass(LONG);
     expect(w.uri).toBe(NEW[0]);

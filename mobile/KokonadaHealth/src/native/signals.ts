@@ -11,6 +11,7 @@ export type ExitCause = 'system' | 'user' | 'crash';
 type Native = {
   watch(on: boolean): void;
   isSounding(): Promise<unknown>;
+  soundAfter(): Promise<unknown>;
   pauseCause(agoMs: number): Promise<unknown>;
   lastExit(): Promise<unknown>;
 };
@@ -32,6 +33,12 @@ export function watch(on: boolean): void {
 /** Whether a media player is active on this phone now, whoever's it is; null: not known. */
 export async function sounding(): Promise<boolean | null> {
   const v = await ask((m) => m.isSounding());
+  return typeof v === 'boolean' ? v : null;
+}
+
+/** `sounding` 2 s from now, timed by the phone; null: not known, also when one of several players went or none was heard in this set. */
+export async function soundAfter(): Promise<boolean | null> {
+  const v = await ask((m) => m.soundAfter());
   return typeof v === 'boolean' ? v : null;
 }
 

@@ -344,20 +344,29 @@ Kotlin: `com.kokonadahealth.signals.SignalsModule` (`KokonadaSignals`), decision
 ```ts
 watch(on: boolean): void;                                        // the player calls it: true while a set is on, false after it
 sounding(): Promise<boolean | null>;                             // is any media player active on this phone; null: not known
+soundAfter(): Promise<boolean | null>;                           // the same 2 s later, timed by the phone: the later reading decides; null also when one of several players went, or none was heard in this set
 onSound(cb: (on: boolean) => void): () => void;                  // event `phoneSoundChanged`: at the start of a watch, then each change
 pauseCause(agoMs: number): Promise<'call' | 'ear' | 'app' | null>;  // what stopped the music that long ago; null: not known
 lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last run ended with a set playing; answered once in a run
 ```
 - No permission and no exported component. It listens only between `watch(true)` and `watch(false)`; what it heard is in memory,
-  is never logged and is never sent to the server.
+  is never logged and is never sent to the server. A debug build logs one number, how many players are active, for 3 s after a link to
+  Spotify ended.
 - `call` is the audio mode, `ear` the "becoming noisy" broadcast, `app` a rise in the number of active media players around the
   pause: up to 3 s before it (1 s for `app`) and 2 s after it, however late the question comes. The phone sends the pause's real age by the
   elapsed clock, since its timer stands still in the background (MB-745). Android gives that list without names, so whose player it is stays unknown, and no name is shown. Order: call, ear, app.
 - `lastExit` reads `ApplicationExitInfo` (API 30 and later). While a set is on the module leaves one byte with Android
   (`setProcessStateSummary`), and only an exit that carries it is told. The song queue lives in JS, so after such an exit the
   set does not go on by itself: no words may say that it did.
-- App Remote (`modules/spotify-remote`): `spotifyClosed` is the SDK's `SpotifyConnectionTerminatedException`: the
-  connection ended, not why; the note appears only when this phone is silent too. `canPlayOnDemand` is Spotify's word on Premium.
+- A link to Spotify that ended (MB-857, MB-596): `remoteDisconnected` (`modules/spotify-remote`) says that it ended, not why. The
+  player asks `soundAfter` and opens the link again only when music still sounds: one try, and when it failed the same question
+  again before a second and last one for that loss (`LOSS_TRIES`), at most six for one song (`LINK_TRIES`). A press (continue, "end
+  set" while the phone sounds) or opening the app may open it once more; a change of songs only while the phone sounds. Silent
+  while a song of ours plays: Spotify was closed, the note appears and nothing of ours opens it; a phone silent for more than 2 s
+  before the link ended gets no note. Silent in a pause or before a start is heard: nothing; `phoneSoundChanged` asks again. Not
+  known: no try and no note. The phone does not say whose sound it is, so a Spotify closed while another app sounds may be opened.
+  Its first report after a loss, when paused, starts no song: our song stands paused, another one is left alone (D-24).
+- `canPlayOnDemand` is Spotify's word on Premium.
   `switchToLocalDevice` moves the playback here. App Remote names neither the playing device nor the account: "another device" is
   concluded in `src/app/soundPlace.ts`, and "another account" (MB-598) is never told.
 - `getPlayOrder` (MB-755) reads Spotify's shuffle and repeat (`PlayerState.playbackOptions`). `src/app/playOrder.ts` keeps them when a

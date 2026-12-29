@@ -3,7 +3,6 @@ import Native from './NativeSpotifyRemote';
 
 const REMOTE_DISCONNECTED = 'remoteDisconnected';
 const PLAYER_STATE_CHANGED = 'playerStateChanged';
-const SPOTIFY_CLOSED = 'spotifyClosed';
 
 // positionMs/durationMs are present on current native builds and drive track-mode
 // auto-advance (D-7/D-8); optional so a legacy build (which emits only trackUri+isPaused)
@@ -50,13 +49,9 @@ export const SpotifyRemote = {
   // Client-side album art for the CURRENT track (App Remote imagesApi → local file path),
   // exactly like the web read cover art off the Playback SDK — no Web API / no 403.
   getTrackImage: (imageUri: string): Promise<string> => Native.getTrackImage(imageUri),
+  // The link to Spotify ended, whatever the reason (MB-857).
   onRemoteDisconnected: (cb: () => void): (() => void) => {
     const sub = getEmitter().addListener(REMOTE_DISCONNECTED, cb);
-    return () => sub.remove();
-  },
-  // A connection that was up has ended, as Spotify's library tells it; it does not say why.
-  onSpotifyClosed: (cb: () => void): (() => void) => {
-    const sub = getEmitter().addListener(SPOTIFY_CLOSED, cb);
     return () => sub.remove();
   },
   // Every native PlayerState change: track auto-advance, pause/resume, in-Spotify jumps.
