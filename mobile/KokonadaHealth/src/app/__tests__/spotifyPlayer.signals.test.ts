@@ -579,6 +579,18 @@ describe('after a loss Spotify\'s first word starts no song (MB-857 round 3)', (
     expect([w.connects, heard]).toEqual([0, []]);
   });
 
+  it.each([true, false])('the count of players after a loss is written only where the trace is on, and nobody listens for it without one (trace: %s)', async (on) => {
+    const w = new World();
+    const lines: string[] = [];
+    const told = new Set<(ms: number, n: number) => void>();
+    Object.assign(w.phone, { onPlayers: (cb: (ms: number, n: number) => void) => { told.add(cb); return () => { told.delete(cb); }; } });
+    const p = spotifyPlayer(w, on ? { trace: (l) => lines.push(l) } : {});
+    told.forEach((cb) => cb(100, 1));
+    expect([told.size, lines]).toEqual(on ? [1, ['after the link ended ms=100 players=1']] : [0, []]);
+    p.dispose!();
+    expect(told.size).toBe(0);
+  });
+
   it('MB-871: song by song, a stream that ended is opened again and the set goes on', async () => {
     const { w } = await playing();
     for (const uri of SET.slice(1)) {

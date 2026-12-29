@@ -51,7 +51,7 @@ jest.mock('../../../modules/spotify-remote/src', () => ({
 }));
 
 import { productionServices } from '../productionServices';
-import { NativeModules, Platform } from 'react-native';
+import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 
 describe('productionServices', () => {
   beforeEach(() => { mockCreate.mockClear(); mockSocket.connect.mockClear(); mockGrant.mockReset(); });
@@ -262,6 +262,20 @@ describe('productionServices', () => {
     const os = Platform.OS;
     (Platform as { OS: string }).OS = 'android'; // a facade looks for its module on Android only
     try { expect(await sent()).toBe('inst-1'); } finally { delete modules.KokonadaInstallation; (Platform as { OS: string }).OS = os; }
+  });
+
+  it('MB-857: the count of players a debug build tells after a lost link reaches the development log', () => {
+    mockToken = 'tok';
+    const modules = NativeModules as Record<string, unknown>;
+    modules.KokonadaSignals = {};
+    const os = Platform.OS;
+    (Platform as { OS: string }).OS = 'android';
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      productionServices();
+      DeviceEventEmitter.emit('phonePlayers', { ms: 100, players: 1 });
+      expect(log.mock.calls).toContainEqual(['[koko-set] after the link ended ms=100 players=1']);
+    } finally { log.mockRestore(); delete modules.KokonadaSignals; (Platform as { OS: string }).OS = os; }
   });
 
   it('no grant passed in: the services carry no grant, so consent is never given without its provenance', () => {

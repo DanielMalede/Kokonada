@@ -12,13 +12,13 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import androidx.annotation.RequiresApi
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.kokonadahealth.BuildConfig
 import java.util.concurrent.Executor
@@ -28,7 +28,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * "KokonadaSignals" (src/native/signals.ts, docs/contracts/native.md N-12): what the phone knows about the music's
  * silence. Listens only between watch(true) and watch(false), which the player calls while a set is on. No permission: the
  * audio mode, the headphones-out broadcast and Android's anonymous list of active players (a count here, never whose).
- * Kept in memory, never sent; a debug build logs the count of players for 3 s after a link to Spotify ended, and nothing else.
+ * Kept in memory, never logged here and never sent to a server. A debug build alone also hands JS the bare count of players for
+ * 3 s after a link to Spotify ended.
  */
 class SignalsModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx) {
   private val audio = ctx.getSystemService(AudioManager::class.java)
@@ -70,7 +71,7 @@ class SignalsModule(private val ctx: ReactApplicationContext) : ReactContextBase
     val am = audio ?: return promise.reject("unsupported", "no audio service")
     val count = { runCatching { media(am.activePlaybackConfigurations) }.getOrNull() }
     val before = count() ?: return promise.resolve(null)
-    if (BuildConfig.DEBUG) for (ms in 0L..3_000L step 100) main.postDelayed({ Log.d(NAME, "after the link ended ms=$ms players=${count()}") }, ms)
+    if (BuildConfig.DEBUG) for (ms in 0..3_000 step 100) main.postDelayed({ count()?.let { n -> send("phonePlayers") { putInt("ms", ms); putInt("players", n) } } }, ms.toLong())
     main.postDelayed({ promise.resolve(count()?.let { signals.soundAfter(before, it) }) }, PauseSignals.SETTLE_MS)
   }
 
@@ -155,12 +156,11 @@ class SignalsModule(private val ctx: ReactApplicationContext) : ReactContextBase
     )
   }
 
-  private fun tell(on: Boolean) {
+  private fun tell(on: Boolean) = send("phoneSoundChanged") { putBoolean("on", on) }
+
+  private fun send(event: String, fill: WritableMap.() -> Unit) {
     if (!ctx.hasActiveReactInstance()) return
-    runCatching {
-      ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-        .emit("phoneSoundChanged", Arguments.createMap().apply { putBoolean("on", on) })
-    }
+    runCatching { ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(event, Arguments.createMap().apply(fill)) }
   }
 
   companion object {

@@ -1,7 +1,7 @@
 // N-12: what the phone itself knows about the music's silence: a call, headphones out, another app that started to play,
 // whether any sound comes from this phone at all, and why the last run of the app ended with a set playing. The Kotlin
 // module ("KokonadaSignals") needs no permission, listens only between watch(true) and watch(false), and keeps what it hears
-// in memory. Nothing of it is logged or sent. Without the module (jest, iOS, a build without it), or for an answer that is
+// in memory. Nothing of it is sent to a server, and only the bare count of `onPlayers` is ever logged, in development. Without the module (jest, iOS, a build without it), or for an answer that is
 // not one of the known ones, everything here is null: not known, so the screen says nothing.
 import { call, listen, nativeModule } from './nativeModule';
 
@@ -45,6 +45,13 @@ export async function soundAfter(): Promise<boolean | null> {
 /** Tells the phone's sound at the start of the watch, then each change. Returns the unsubscribe. */
 export function onSound(cb: (on: boolean) => void): () => void {
   const sub = listen<{ on: unknown }>(NAME, 'phoneSoundChanged', (p) => { if (typeof p?.on === 'boolean') cb(p.on); });
+  return () => sub.remove();
+}
+
+/** How many media players were active `ms` after a link to Spotify ended, never whose. A debug build of the app tells it, for 3 s. */
+export function onPlayers(cb: (ms: number, players: number) => void): () => void {
+  const whole = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+  const sub = listen<{ ms: unknown; players: unknown }>(NAME, 'phonePlayers', (p) => { if (whole(p?.ms) && whole(p?.players)) cb(p.ms, p.players); });
   return () => sub.remove();
 }
 

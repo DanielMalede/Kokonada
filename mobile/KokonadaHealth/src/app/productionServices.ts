@@ -77,6 +77,7 @@ const v3Remote: RemoteLike = {
     sounding: () => Signals.sounding(),
     soundAfter: () => Signals.soundAfter(),
     onSound: (cb) => Signals.onSound(cb),
+    onPlayers: (cb) => Signals.onPlayers(cb),
     pauseCause: (agoMs) => Signals.pauseCause(agoMs),
   },
 };

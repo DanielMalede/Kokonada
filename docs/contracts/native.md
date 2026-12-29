@@ -346,12 +346,14 @@ watch(on: boolean): void;                                        // the player c
 sounding(): Promise<boolean | null>;                             // is any media player active on this phone; null: not known
 soundAfter(): Promise<boolean | null>;                           // the same 2 s later, timed by the phone: the later reading decides; null also when one of several players went, or none was heard in this set
 onSound(cb: (on: boolean) => void): () => void;                  // event `phoneSoundChanged`: at the start of a watch, then each change
+onPlayers(cb: (ms: number, players: number) => void): () => void; // debug builds only: event `phonePlayers`, every 100 ms for 3 s after each soundAfter()
 pauseCause(agoMs: number): Promise<'call' | 'ear' | 'app' | null>;  // what stopped the music that long ago; null: not known
 lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last run ended with a set playing; answered once in a run
 ```
 - No permission and no exported component. It listens only between `watch(true)` and `watch(false)`; what it heard is in memory,
-  is never logged and is never sent to the server. A debug build logs one number, how many players are active, for 3 s after a link to
-  Spotify ended.
+  is never sent to the server, and the Kotlin side logs nothing. A debug build alone also hands JS one number, how many players are
+  active and never whose, for 3 s after a link to Spotify ended; JS listens for it and prints it only where the development trace is on
+  (`__DEV__`). A release build never sends it.
 - `call` is the audio mode, `ear` the "becoming noisy" broadcast, `app` a rise in the number of active media players around the
   pause: up to 3 s before it (1 s for `app`) and 2 s after it, however late the question comes. The phone sends the pause's real age by the
   elapsed clock, since its timer stands still in the background (MB-745). Android gives that list without names, so whose player it is stays unknown, and no name is shown. Order: call, ear, app.
@@ -360,8 +362,11 @@ lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last
   set does not go on by itself: no words may say that it did.
 - A link to Spotify that ended (MB-857, MB-596): `remoteDisconnected` (`modules/spotify-remote`) says that it ended, not why. The
   player asks `soundAfter` and opens the link again only when music still sounds: one try, and when it failed the same question
-  again before a second and last one for that loss (`LOSS_TRIES`), at most six for one song (`LINK_TRIES`). A press (continue, "end
-  set" while the phone sounds) or opening the app may open it once more; a change of songs only while the phone sounds. Silent
+  again before a second and last one for that loss (`LOSS_TRIES`), at most six for one song (`LINK_TRIES`). A try is one `connect()`
+  call, and the Kotlin module may ask Spotify up to four times for it (`MAX_CONNECT_RETRIES`, 0.7, 1.4 and 2.1 s after a
+  `CONNECTION_FAILED`): two tries are up to eight connection attempts. Beyond these, continue, opening the app, and `stop` may open
+  the link once more, `stop` and a change of songs only while the phone sounds. `stop` runs on "end set" and also with no press of the
+  person, as when the server ends or no longer knows the set. Silent
   while a song of ours plays: Spotify was closed, the note appears and nothing of ours opens it; a phone silent for more than 2 s
   before the link ended gets no note. Silent in a pause or before a start is heard: nothing; `phoneSoundChanged` asks again. Not
   known: no try and no note. The phone does not say whose sound it is, so a Spotify closed while another app sounds may be opened.

@@ -48,6 +48,8 @@ export interface PhoneSound {
   /** The same some 2 s from now, timed by the phone itself: right after a link ended one reading proves nothing. */
   soundAfter(): Promise<boolean | null>;
   onSound(cb: (on: boolean) => void): () => void;
+  /** Development only: how many players were active that long after a link ended. Listened to only for the trace. */
+  onPlayers?(cb: (ms: number, players: number) => void): () => void;
   pauseCause(agoMs: number): Promise<PauseCause | null>;
 }
 
@@ -319,6 +321,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     read: () => (remote.getPlayerState ? attemptRead() : Promise.resolve(null)),
     tell: (on) => dispatch({ type: 'elsewhere', on }),
   });
+  const unPlayers = opts.trace ? remote.phone?.onPlayers?.((ms, n) => opts.trace?.(`after the link ended ms=${ms} players=${n}`)) : undefined;
   /** The phone's sound as it last told it, and since when; null: nothing told in this set. */
   let hears: boolean | null = null;
   let since = 0;
@@ -508,6 +511,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       unsubscribe();
       unDropped?.();
       unSound?.();
+      unPlayers?.();
       demands.clear();
       subs.clear();
       sounds.clear();

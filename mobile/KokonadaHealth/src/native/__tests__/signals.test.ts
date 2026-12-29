@@ -44,6 +44,18 @@ it('a phone that answers is believed; the time of the pause goes with the questi
   expect(m.watching).toBe(false);
 });
 
+it('the count of players a debug build tells after a link ended: two whole numbers pass, anything else does not', () => {
+  NM.KokonadaSignals = new FakeSignals();
+  const seen: number[][] = [];
+  const off = Signals.onPlayers((ms, n) => seen.push([ms, n]));
+  const tell = (p: unknown) => DeviceEventEmitter.emit('phonePlayers', p);
+  tell({ ms: 0, players: 2 }); tell({ ms: 100, players: 0 });
+  tell({ ms: 200, players: 'com.other' }); tell({ ms: 'x', players: 1 }); tell({ ms: 300, players: -1 }); tell({ ms: 300 }); tell(null);
+  off();
+  tell({ ms: 400, players: 1 });
+  expect(seen).toEqual([[0, 2], [100, 0]]);
+});
+
 it('an answer that is not one of the known ones, or a failure, is "not known"', async () => {
   const m = NM.KokonadaSignals = new FakeSignals();
   m.cause = 'neighbour'; m.exit = 7; m.playing = 'yes';
