@@ -1,11 +1,12 @@
 // Text in a Pebble & Glass step: face, size and line height from the scale, the theme's text colour, scaling always on.
-import React, { useContext, useLayoutEffect, useRef } from 'react';
+import React, { Children, useContext, useLayoutEffect, useRef } from 'react';
 import { StyleSheet, Text, type LayoutChangeEvent, type StyleProp, type TextProps, type TextStyle } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { LayerHeadingContext } from '../surface/layerFocus';
 import { useQuietTitle } from '../surface/quietText';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
+import { RLM, needsRtlLead } from '../type/paragraphDirection';
 import { STEPS, fontStyleFor, lineHeightFor, nearestWeight, sizeSp, tabularNumbers, textProps, weightAsked, type Step } from '../type/typeScale';
 
 export type PGTextProps = Omit<TextProps, 'allowFontScaling' | 'maxFontSizeMultiplier'> & {
@@ -53,6 +54,9 @@ export function PGText({ step, tone = 1, weight, numeric = true, caps = false, c
   // A screen's title says where it ends, where the ink's quiet band follows it (UI-714); a layer's does not.
   const titled = useQuietTitle(heading && !layer);
   const onLayout = titled ? (e: LayoutChangeEvent) => { rest.onLayout?.(e); titled(node.current); } : rest.onLayout;
+  // Android takes a line's direction from its first strong character, never from `writingDirection` (UI-1174): a Hebrew line that
+  // starts with a Latin word gets a right-to-left mark in front, so it reads from the right as the app does.
+  const lead = direction === 'rtl' && needsRtlLead(children);
   const face = fontStyleFor(step, own.asked !== undefined ? nearestWeight(step, own.asked) : caps ? weight ?? PEBBLE.typography.extra.weight600 : weight);
   return (
     <Text
@@ -69,7 +73,7 @@ export function PGText({ step, tone = 1, weight, numeric = true, caps = false, c
         own.style,
       ]}
     >
-      {children}
+      {lead ? [RLM, ...Children.toArray(children)] : children}
     </Text>
   );
 }

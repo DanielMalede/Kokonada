@@ -20,7 +20,8 @@ class SignalsModuleSourceTest {
   }
 
   @Test fun nothingButTheseIsEverSent() {
-    assertEquals(listOf("ms", "on", "players"), Regex("""\bput[A-Z]\w*\("(\w+)"""").findAll(src).map { it.groupValues[1] }.sorted().toList())
+    val puts = Regex("""\bput[A-Z]\w*\([^)]*\)""").findAll(src).map { it.value }.sorted().toList()
+    assertEquals(listOf("putBoolean(\"on\", on)", "putInt(\"ms\", ms)", "putInt(\"players\", n)"), puts)
     assertEquals(1, Regex("""\.emit\(""").findAll(src).count())
     assertEquals(emptyList<String>(), listOf("clientUid", "clientPid", "getClient", "packageName", "contentType", ".toString()").filter { src.contains(it) })
   }

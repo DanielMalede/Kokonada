@@ -1,6 +1,6 @@
 // MB-661: with the switch on, the production player asks App Remote for the set's playlist by a place in it, and shuffle and
 // repeat are off by the time it plays, then as they were after it (MB-755). Spotify here holds its own shuffle and repeat and refuses a change now and then.
-const mockPhone = { shuffle: true, repeat: 2, stubborn: false, asked: [] as string[] };
+const mockPhone = { shuffle: true, repeat: 2, stubborn: false, asked: [] as string[], linked: true, atClose: null as null | [boolean, number] };
 const mockListeners = new Set<(s: { trackUri: string | null; isPaused: boolean }) => void>();
 const mockPlays = (uri: string) => setTimeout(() => mockListeners.forEach((cb) => cb({ trackUri: uri, isPaused: false })), 0);
 jest.mock('../../auth/session', () => ({
@@ -12,8 +12,9 @@ jest.mock('../../../modules/spotify-remote/src', () => ({
   SpotifyRemote: {
     configure: () => undefined,
     isSpotifyInstalled: async () => true,
-    isConnected: async () => true,
-    connect: async () => undefined,
+    isConnected: async () => mockPhone.linked,
+    connect: async () => { mockPhone.linked = true; },
+    disconnect: async () => { mockPhone.linked = false; mockPhone.atClose = [mockPhone.shuffle, mockPhone.repeat]; },
     playUri: async (u: string) => { mockPhone.asked.push(u); mockPlays(u); },
     skipToIndex: async (context: string, i: number) => { mockPhone.asked.push(`${context}#${i}`); mockPlays(['spotify:track:a', 'spotify:track:b'][i]); },
     setShuffle: async (on: boolean) => { if (mockPhone.stubborn) throw new Error('refused'); mockPhone.shuffle = on; },
@@ -31,7 +32,7 @@ import { productionServices } from '../productionServices';
 
 const LIST = 'spotify:playlist:mine';
 const open: Array<{ close: () => void; player: { dispose?: () => void } }> = [];
-beforeEach(() => { labSetAsPlaylist(true); jest.spyOn(console, 'log').mockImplementation(() => undefined); Object.assign(mockPhone, { shuffle: true, repeat: 2, stubborn: false, asked: [] }); });
+beforeEach(() => { labSetAsPlaylist(true); jest.spyOn(console, 'log').mockImplementation(() => undefined); Object.assign(mockPhone, { shuffle: true, repeat: 2, stubborn: false, asked: [], linked: true, atClose: null }); });
 afterEach(() => { labSetAsPlaylist(null); open.splice(0).forEach((s) => { s.player.dispose?.(); s.close(); }); jest.restoreAllMocks(); });
 const services = () => { const s = productionServices()!; open.push(s as never); return s; };
 
@@ -52,6 +53,8 @@ it.each([[true, 'as its playlist'], [false, 'song by song']])('MB-755: %s, a set
     await end();
     await turn();
     expect([mockPhone.shuffle, mockPhone.repeat]).toEqual([true, 2]);
+    expect([mockPhone.linked, mockPhone.atClose]).toEqual([false, [true, 2]]); // MB-889: closed, and only then
+    mockPhone.atClose = null;
   }
 });
 

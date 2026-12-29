@@ -82,3 +82,19 @@ describe('D the night text shadow', () => {
     expect(style.textShadowRadius).toBeUndefined();
   });
 });
+
+// UI-1174: what the jest renderer can see is the mark in front of the text; that Android then lays the line out right to left,
+// with nothing drawn for the mark, only the phone shows.
+describe('PGText: a Hebrew line that starts with a Latin word', () => {
+  const RLM = '\u200F';
+  const kids = (root: ReturnType<typeof mount>['root']) => ([] as unknown[]).concat(host(root).props.children);
+  it('right to left: the line gets the mark in front, its words untouched', () => {
+    const { root } = mount(<PGText step="label">· Kokonada בוחרת</PGText>, { direction: 'rtl' });
+    expect(kids(root)).toEqual([RLM, '· Kokonada בוחרת']);
+  });
+  it('a line that starts in Hebrew, a Latin-only line, and a left-to-right app are left as they are', () => {
+    expect(host(mount(<PGText step="label">בוקר טוב.</PGText>, { direction: 'rtl' }).root).props.children).toBe('בוקר טוב.');
+    expect(host(mount(<PGText step="label">Slow Water</PGText>, { direction: 'rtl' }).root).props.children).toBe('Slow Water');
+    expect(host(mount(<PGText step="label">Spotify מחוברת</PGText>, { direction: 'ltr' }).root).props.children).toBe('Spotify מחוברת');
+  });
+});

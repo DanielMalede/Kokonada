@@ -66,6 +66,8 @@ function runOrder(seed: number, length: number): void {
       if (stopped && (f.kind === 'playUri' || f.kind === 'resume' || (f.kind === 'link' && f.startId !== undefined))) fail(`a ${f.kind} after a stop`);
       // MB-498: a stop's second pause never falls on a set that was started since.
       if ((e.type === 'linked' || e.type === 'seen') && e.ref !== undefined && f.kind === 'pause' && (live(s) || s.start)) fail('the second pause of a stop over a new set');
+      // MB-890: after the link was opened for a stop or an end, only what was seen to play is paused.
+      if (f.kind === 'pause' && f.ref !== undefined && (e.type === 'linked' || (e.type === 'seen' && (!e.st?.trackUri || e.st.isPaused)))) fail('a pause of nothing that was seen to play');
       if (stopped && f.kind === 'playAt') fail('a playAt after a stop');
       // MB-857: a paused first word after a lost link may come from a Spotify that was closed: it starts no song.
       if (e.type === 'report' && e.first && e.st.isPaused && (f.kind === 'playUri' || f.kind === 'playAt' || f.kind === 'why' || (f.kind === 'link' && f.startId !== undefined))) fail(`a ${f.kind} for a paused first word`);

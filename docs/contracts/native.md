@@ -365,12 +365,18 @@ lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last
   again before a second and last one for that loss (`LOSS_TRIES`), at most six for one song (`LINK_TRIES`). A try is one `connect()`
   call, and the Kotlin module may ask Spotify up to four times for it (`MAX_CONNECT_RETRIES`, 0.7, 1.4 and 2.1 s after a
   `CONNECTION_FAILED`): two tries are up to eight connection attempts. Beyond these, continue, opening the app, and `stop` may open
-  the link once more, `stop` and a change of songs only while the phone sounds. `stop` runs on "end set" and also with no press of the
-  person, as when the server ends or no longer knows the set. Silent
+  the link once more, a change of songs only while the phone sounds. `stop` on a set that stood paused or was told closed opens it only
+  while the phone sounds; on a set still counted as playing, whatever the phone hears. Both only pause, and after opening it only what
+  is then seen to play and may be the set's (MB-890): a song of the person's that began while ours was not over is left alone; once
+  ours was due to end it cannot be told from Autoplay, and is paused. `stop` runs on "end set" and also with no press of the person,
+  as when the server ends or no longer knows the set. Silent
   while a song of ours plays: Spotify was closed, the note appears and nothing of ours opens it; a phone silent for more than 2 s
   before the link ended gets no note. Silent in a pause or before a start is heard: nothing; `phoneSoundChanged` asks again. Not
   known: no try and no note. The phone does not say whose sound it is, so a Spotify closed while another app sounds may be opened.
   Its first report after a loss, when paused, starts no song: our song stands paused, another one is left alone (D-24).
+- The link is kept for a set only (MB-889): when the set is over and no other one starts, the player calls `disconnect()`, after its
+  pause was answered or failed and after shuffle and repeat were put back. That is no lost link, so nothing is told; the next start
+  opens it again. A song asked for in vain keeps it 10 s more, so that a late start of it can still be paused.
 - `canPlayOnDemand` is Spotify's word on Premium.
   `switchToLocalDevice` moves the playback here. App Remote names neither the playing device nor the account: "another device" is
   concluded in `src/app/soundPlace.ts`, and "another account" (MB-598) is never told.

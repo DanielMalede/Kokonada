@@ -61,7 +61,8 @@ const v3Remote: RemoteLike = {
     await SpotifyRemote.skipToIndex(contextUri, index);
     void order.off();
   },
-  setOver: () => { void order.back(); },
+  setOver: () => order.back(),
+  unlink: () => SpotifyRemote.disconnect(),
   onDropped: (cb) => SpotifyRemote.onRemoteDisconnected?.(cb) ?? (() => undefined),
   pause: () => SpotifyRemote.pause(),
   resume: () => SpotifyRemote.resume(),

@@ -45,7 +45,9 @@ class Remote implements RemoteLike {
     this.tell();
   }
   async resume() { this.asked.push('resume'); this.need(); this.paused = false; this.tell(); }
-  async getPlayerState() { this.need(); return { trackUri: this.current, isPaused: this.paused }; }
+  /** Spotify does not say what it plays. */
+  mute = false;
+  async getPlayerState() { this.need(); if (this.mute) throw new Error('no answer'); return { trackUri: this.current, isPaused: this.paused }; }
   onPlayerStateChanged(cb: (s: RemoteState) => void) { this.cbs.add(cb); return () => { this.cbs.delete(cb); }; }
   onDropped(cb: () => void) { this.closed.add(cb); return () => { this.closed.delete(cb); }; }
   close() { this.up = false; this.paused = true; this.current = null; this.closed.forEach((cb) => cb()); }
@@ -100,10 +102,60 @@ describe('ending a set', () => {
 
   it('the link dropped before the last song ended, and Spotify went on unseen: the stop opens the link and pauses it', async () => {
     const { remote, player } = await playing();
+    remote.position = 178_000; remote.tell();
     remote.up = false;
     remote.current = 'spotify:track:radio';
     await expect(player.stop()).resolves.toBeUndefined();
     expect([remote.current, remote.paused, remote.asked]).toEqual(['spotify:track:radio', true, ['pause', 'connect', 'pause']]);
+  });
+
+  describe('the link was lost, and what plays is looked at before the second pause (MB-890)', () => {
+    /** As the real module: a connect resolves before the first report comes. */
+    const lost = async () => { const x = await playing(); x.remote.up = false; x.remote.tell = () => undefined; return x; };
+
+    it('a song that is not of the set, in the middle of ours, was started by the person: it plays on', async () => {
+      const { remote, player } = await lost();
+      remote.current = 'spotify:track:mine';
+      await expect(player.stop()).resolves.toBeUndefined();
+      expect([remote.current, remote.paused, remote.asked]).toEqual(['spotify:track:mine', false, ['pause', 'connect']]);
+    });
+
+    it('a song of the set is paused, the one that was on or another', async () => {
+      for (const uri of URIS) {
+        const { remote, player } = await lost();
+        remote.current = uri;
+        await player.stop();
+        expect([remote.paused, remote.asked]).toEqual([true, ['pause', 'connect', 'pause']]);
+      }
+    });
+
+    it('Spotify stands still already: nothing more is asked of it', async () => {
+      const { remote, player } = await lost();
+      remote.paused = true;
+      await expect(player.stop()).resolves.toBeUndefined();
+      expect(remote.asked).toEqual(['pause', 'connect']);
+    });
+
+    it('Spotify does not say what plays: nothing is paused blindly, and the stop says it was not done', async () => {
+      const { remote, player } = await lost();
+      remote.mute = true;
+      await expect(player.stop()).rejects.toThrow();
+      expect([remote.paused, remote.asked]).toEqual([false, ['pause', 'connect']]);
+    });
+
+    it('our song ends while the link is opening: what Spotify went on to by itself is paused', async () => {
+      jest.useFakeTimers();
+      try {
+        const { remote, player } = await playing();
+        remote.position = 175_000; remote.tell();
+        remote.up = false; remote.tell = () => undefined;
+        remote.gate = new Promise((r) => { setTimeout(() => { remote.current = 'spotify:track:radio'; r(); }, 6_000); });
+        const stopped = player.stop();
+        await jest.advanceTimersByTimeAsync(7_000);
+        await stopped;
+        expect([remote.paused, remote.asked]).toEqual([true, ['pause', 'connect', 'pause']]);
+      } finally { jest.useRealTimers(); }
+    });
   });
 
   it('a stop that was not done, then a new set whose link does not open: the next stop still pauses the old song', async () => {

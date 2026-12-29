@@ -20,7 +20,9 @@ export interface RemoteLike {
   /** MB-661: plays a playlist from this place in it, with shuffle and repeat off. Absent: a set is played song by song. */
   playAt?(contextUri: string, index: number): Promise<void>;
   /** MB-755: no set of ours is on any more: what was turned off in Spotify for it can come back. */
-  setOver?(): void;
+  setOver?(): void | Promise<void>;
+  /** MB-889: closes the link. Not told as a lost one. */
+  unlink?(): Promise<void>;
   /** The link to Spotify ended. It says neither whether Spotify still runs nor whether the music goes on. */
   onDropped?(cb: () => void): () => void;
   pause(): Promise<void>;
@@ -61,6 +63,9 @@ const ANSWER_MS = 5_000;
 /** MB-498: how long a stop waits for the link to open again before its second pause (App Remote's own limit is 20 s). */
 const STOP_LINK_MS = 8_000;
 
+/** MB-889: how long the link is kept for a song that was asked for in vain, which would be paused if it started late (RA-41). */
+export const LATE_START_MS = 10_000;
+
 /** MB-857: the tries of ours for one link that ended, and for one song when it ends again and again. */
 export const LOSS_TRIES = 2;
 export const LINK_TRIES = 6;
@@ -92,6 +97,9 @@ const attempt = (f: () => Promise<void>): Promise<void> => {
   try { return Promise.resolve(f()); } catch (e) { return Promise.reject(e); }
 };
 
+/** The player that began the last set over a link: one left behind by a rebuilt store does not close it under the next one's set. */
+const holders = new WeakMap<RemoteLike, object>();
+
 export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {}): PlayerPort {
   let state = initialState();
   const subs = new Set<(s: PlayerState, cause: BoundaryCauseOrNull) => void>();
@@ -111,13 +119,18 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   let first = false;
   let breaks = 0;
   const unheard = () => { first = true; breaks += 1; };
+  /** MB-889: the link was closed by us and not opened since. */
+  let shut = false;
+  let closing: Promise<unknown> | null = null;
   const open = async (interactive: boolean): Promise<PlayerLink> => {
     if (!remote.connect) return 'connected';
     try {
-      if (remote.isConnected && (await remote.isConnected().catch(() => false))) return 'connected';
+      if (closing) await closing;
+      if (remote.isConnected && (await remote.isConnected().catch(() => false))) { shut = false; return 'connected'; }
       if (state.disposed) return 'failed'; // another player may own the link by now
       unheard();
       await remote.connect({ interactive });
+      shut = false;
       return 'connected';
     } catch (e) {
       if (codeOf(e) === 'NEEDS_SIGN_IN') return 'needs_sign_in';
@@ -133,7 +146,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   // Premium: Spotify's word, read each time the link was opened for a command, and when the store asks.
   const demands = new Set<(v: boolean | null) => void>();
   const askOnDemand = () => {
-    if (!remote.canPlayOnDemand) return;
+    if (!remote.canPlayOnDemand || shut) return; // closed by us: what Spotify said last still stands
     const read = async (): Promise<boolean | null> => { try { return await remote.canPlayOnDemand!(); } catch { return null; } };
     void read().then((v) => { if (!state.disposed) demands.forEach((cb) => cb(v)); });
   };
@@ -213,9 +226,32 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       watching = on;
       if (!on) { place.reset(); hears = null; }
       remote.phone?.watch(on);
-      if (!on) remote.setOver?.();
+      if (!on) given = giveBack();
     }
-    if (on) place.changed();
+    if (on) { place.changed(); holders.set(remote, me); toClose = true; }
+    if (toClose && over()) { toClose = false; void closeLink(); }
+  };
+
+  // MB-889: the link is kept for a set, not for the app. When the set is over, was paused (or could not be) and Spotify has its own
+  // shuffle and repeat back, the link is closed; the next start opens it again. A new set meanwhile keeps it.
+  const me = {};
+  let toClose = false;
+  let given: Promise<unknown> = Promise.resolve();
+  /** The last pause that nobody waits for. */
+  let paused: Promise<unknown> = Promise.resolve();
+  const giveBack = () => within(attempt(async () => { await remote.setOver?.(); }).catch(() => undefined), 2 * ANSWER_MS, () => undefined);
+  const over = () => !live(state) && !state.start && !Object.values(state.ops).some((o) => o.kind === 'stop' || o.kind === 'end') && holders.get(remote) === me;
+  const closeLink = async (): Promise<void> => {
+    await Promise.all([given, within(paused, ANSWER_MS, () => undefined)]);
+    if (state.abandoned) await new Promise<void>((r) => { setTimeout(r, LATE_START_MS); });
+    while (linking) await linking;
+    if (!over()) { toClose = true; return; }
+    await giveBack(); // again: with a lost link it could not be done before the stop opened it
+    if (linking) return closeLink();
+    if (!over()) { toClose = true; return; }
+    if (!remote.unlink) return;
+    shut = true;
+    closing = within(attempt(() => remote.unlink!()).catch(() => undefined), ANSWER_MS, () => undefined).finally(() => { closing = null; });
   };
 
   /** MB-754: Spotify plays the person's own music; the stop that ends the set for it does not pause that. */
@@ -226,6 +262,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       case 'link':
         if (f.ref !== undefined && ['stop', 'end'].includes(state.ops[f.ref]?.kind ?? '')) {
           const ref = f.ref;
+          toClose = true;
           void within(link(), STOP_LINK_MS, () => 'failed' as const).then((r) => dispatch({ type: 'linked', ref, ok: r === 'connected' }));
           break;
         }
@@ -251,7 +288,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
         const ref = f.ref;
         if (f.kind === 'pause' && theirs && ref !== undefined) { theirs = false; dispatch({ type: 'answer', ref, ok: true }); break; }
         const asked = attempt(() => (f.kind === 'pause' ? remote.pause() : remote.resume()));
-        if (ref === undefined) { asked.catch(() => undefined); break; } // nobody waits for it
+        if (ref === undefined) { paused = asked.catch(() => undefined); break; } // nobody waits for it but the link's closing
         within(asked, ANSWER_MS, () => Promise.reject(Object.assign(new Error('no answer from Spotify'), { code: NO_ANSWER }))).then(
           () => dispatch({ type: 'answer', ref, ok: true }),
           (error) => dispatch({ type: 'answer', ref, ok: false, error }),
