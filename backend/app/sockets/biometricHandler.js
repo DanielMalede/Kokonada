@@ -1646,10 +1646,10 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // RA-22: the refresh is one more Spotify request, so a cut of IT goes through the same helper as the first
       // fetch's (it pauses Spotify discovery only if its own request was pending for a full call timeout).
       // RA-105: a run that was superseded asks Spotify nothing, and what it fetched is dropped.
-      // RA-329 (BE-669): the selection waits for the account's ledger writes still running (BE-899), up to 3 s. That wait is capped at half of what
-      // is left of the generation's wall clock, so a slow Redis after a hung model cannot spend the time the selection, the translation and the
-      // emit still need (the 3 s kept for them in a mood-only build equals the ledger's own ceiling).
-      ledgerWaitMs: Math.max(0, Math.floor((startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - Date.now()) / 2)),
+      // RA-329/330 (BE-669): the selection waits for the account's ledger writes still running (BE-899), up to 3 s a read and up to three reads.
+      // All those waits end together at a deadline half way through what is left of the generation's wall clock, so a slow Redis after a hung model
+      // cannot spend the time the selection, the translation and the emit still need.
+      ledgerWaitUntil: Date.now() + Math.max(0, Math.floor((startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - Date.now()) / 2)),
       refreshDiscovery: makeRefreshDiscovery({
         fetchTracks,
         params: aiResult.params, query: aiResult.query, deadlineAt: discoveryDeadlineAt,

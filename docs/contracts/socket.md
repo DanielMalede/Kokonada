@@ -149,7 +149,7 @@ and `aims` is null when a reading had a part in them (such aims are never held).
 order; null or absent when it could not be written. With `SET_AS_PLAYLIST` on, the phone plays the set as this playlist, so
 Spotify goes on while the app sleeps; else, and whenever the playlist does not start, song by song. After the person's own
 press changed the songs, the server writes the new order to the same playlist, best effort: a write that fails is not tried
-again, and S-20 stays the truth. It is never written after an accepted offer, or after a health withdrawal, for the rest of the set.
+again, and S-20 stays the truth: from the first S-20 of a set the phone plays the rest of it song by song. It is never written after an accepted offer, or after a health withdrawal, for the rest of the set.
 
 ## S-03 · `set_playing` (client → server, acked) — NEW · track 3 · DEC-209, DEC-210
 

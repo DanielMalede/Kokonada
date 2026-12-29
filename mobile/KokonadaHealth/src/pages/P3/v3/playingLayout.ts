@@ -1,6 +1,6 @@
 // Playing as one view (prototype V.playing L535-L541, :192 body.nav3, :1427-:1433 LAYL). The prototype does not scroll: the steering, the "why"
 // row and "up next" stand at 192, 142 and 90 above the bottom, over the tab bar, and the cover card takes the room between the top row and
-// the title. This module is that arithmetic, pure, so every phone size and text scale is tested without a device (playingLayout.test.ts).
+// the title. This module is that arithmetic, pure, so every phone size and text scale is tested without a device (playingLayoutNumbers.test.ts).
 //
 //   * The pinned stack (steer, why, up next; "end set" on the up-next line) is the screen's footer: outside the list and its mask, always
 //     on the screen. Its bottoms are `STACK_BOTTOM` (90) plus the three-button lift, then +4 and +2 at normal text (the prototype's 142 and

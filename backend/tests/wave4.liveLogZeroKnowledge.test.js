@@ -50,6 +50,7 @@ const {
   handleBiometricReading,
   _resetDebounceState,
   _hrBand,
+  _settleLiveWrites,
 } = require('../app/sockets/biometricHandler');
 const { bandFromHeartRate, BAND_LOWER_CUT } = require('../app/services/moodDescriptors');
 
@@ -101,10 +102,9 @@ describe('_hrBand — the values-free projection a log line may carry', () => {
 
 // ── The line the defect lived on, driven through the REAL handler ──────────────
 //
-// No mocks: `handleBiometricReading` is exercised end to end (adapter → anomaly filter → trigger),
-// so what is asserted is the string the running server would actually print. The fire-and-forget
-// persistence/posterior side effects swallow their own errors without a DB, which is why this
-// needs no harness — see the `console.error` mute below, which only hides that expected noise.
+// No mock of the code under test: `handleBiometricReading` is exercised end to end (adapter → anomaly filter → trigger),
+// so what is asserted is the string the running server would actually print. The one fake is the store's "is it there"
+// read, because there is no database (RA-331).
 describe('[handleBiometric] immediate — the live recalibration receipt', () => {
   let logSpy;
   let errSpy;
@@ -112,8 +112,12 @@ describe('[handleBiometric] immediate — the live recalibration receipt', () =>
   beforeEach(() => {
     logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    // there is no database here: the store answers "already there", so the write ends at once and nothing is left buffering
+    jest.spyOn(require('../app/models/BiometricLog'), 'exists').mockResolvedValue({ _id: 'stored' });
   });
-  afterEach(() => { logSpy.mockRestore(); errSpy.mockRestore(); });
+  // RA-331: the live lane's writes are fire-and-forget; one still running when the suite ends reported its failure after the environment was gone
+  // ("Cannot log after tests are done"). Each case waits for its own writes, while the console is still muted.
+  afterEach(async () => { await _settleLiveWrites(); jest.restoreAllMocks(); });
 
   // A ramp across both cuts. The values are the DEVICE readings; the filtered level the line used
   // to print lands at 62 / 91.9 / 130.09 — measured, and none of them is a substring of any other

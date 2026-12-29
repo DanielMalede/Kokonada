@@ -21,7 +21,10 @@ function sources(dir: string): string[] {
 }
 
 /** Builds a key and speaks of a withdrawal, but does not say one is owed. */
-const NOT_A_DEBT = ['withdrawInfoKey']; // how the sending went; it outlives the debt (the note "it finished on ...")
+const NOT_A_DEBT = [
+  'withdrawInfoKey', // how the sending went; it outlives the debt (the note "it finished on ...")
+  'OWED_LEFT_KEY', // which outbox item the sign-in screen may promise (MB-854); the debt itself stays under owedKey, which closes the gate
+];
 const DEBTS: Record<string, (uid: string) => string> = { owedKey, owedWithdrawKey };
 
 describe('the keys of an owed withdrawal', () => {

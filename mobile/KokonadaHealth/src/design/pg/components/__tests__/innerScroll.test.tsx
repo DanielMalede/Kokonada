@@ -57,7 +57,7 @@ it('a caller still hears its own layout, and holds the list by its ref', () => {
 it('under a body that fades the buttons stand clear of it: a hairline over them (:207 "+*") in place of the shade, untouched and unread', () => {
   const m = mount(LISTS[1][1]);
   const bar = () => flat(hosts(m, 'bar')[0].props.style);
-  expect(bar()).toMatchObject({ marginTop: 12, paddingTop: 0 });
+  expect([bar().marginTop, bar().paddingTop]).toEqual([12, 0]);
   expect(bar().experimental_backgroundImage).toBeUndefined();
   expect(hosts(m, 'more-below')).toHaveLength(0);
   fill(m, 1000);

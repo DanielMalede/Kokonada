@@ -12,6 +12,6 @@ export const EMAIL_ACCOUNTS_ENABLED = false;
 // owner's phone has shown that Spotify plays the playlist as written.
 export const SET_AS_PLAYLIST = false;
 let labChoice: boolean | null = null;
-/** Development builds only: the lab plays the next sets this way (null: as SET_AS_PLAYLIST says). */
+/** Development builds only: the developer menu (playlistProbe.ts) has the next sets played this way (null: as SET_AS_PLAYLIST says). */
 export const labSetAsPlaylist = (on: boolean | null): void => { labChoice = on; };
 export const setAsPlaylist = (): boolean => (__DEV__ && labChoice !== null ? labChoice : SET_AS_PLAYLIST);

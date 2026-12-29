@@ -206,20 +206,29 @@ test('the model answers and Spotify fails: one discovery call, no second search 
   expect(searchesOf()).toEqual([]); // the mood-only build asked nothing of Spotify either
 });
 
-// RA-329: a slow Redis (the account's ledger writes still running) and a hung model together. The selection waits for those writes up to 3 s, and a
-// mood-only build keeps 3 s for it: without the cap on that wait the two add up to the 30 s wall clock (here a 3.5 s one, so the test is fast).
+// RA-329: a ledger write that never ends and a hung model together. The ledger's own ceiling is raised here above the wall clock, so only
+// the deadline handed down by the build can end the wait in time. The 8 s clock leaves the mood-only search its 2 s minimum (until 5 s).
 test('a hung model and a ledger write that never ends: the set still arrives inside the wall clock (the ledger wait is capped at the time left)', async () => {
   model = 'never';
   process.env.GENERATION_AI_BUDGET_MS = '300';
-  process.env.GENERATION_TIMEOUT_MS = '4000'; // the mood-only build keeps its search until 1 s (wall clock less its 3 s), after the model's 0.3 s cut
+  process.env.GENERATION_TIMEOUT_MS = '8000';
   const writes = require('../app/services/ledger/pendingWrites');
-  const t0 = Date.now();
-  // a settled profile: the 4 s wall clock applies to it (a warming-up one has the 180 s ceiling and would never read the cap)
-  const r = await buildSet({ settled: true, onUser: (userId) => writes.track(userId, new Promise(() => {})) });
-  expect(r.error).toBeUndefined();
-  expect(r.ready.tracks).toHaveLength(50);
-  expect(Date.now() - t0).toBeLessThan(3400);
-});
+  const serveLedger = require('../app/services/ledger/serveLedger');
+  serveLedger._setWriteWaitMs(10_000);
+  try {
+    const t0 = Date.now();
+    // a settled profile: the 8 s wall clock applies to it (a warming-up one has the 180 s ceiling and would never read the cap)
+    const r = await buildSet({ settled: true, onUser: (userId) => writes.track(userId, new Promise(() => {})) });
+    const took = Date.now() - t0;
+    expect(r.error).toBeUndefined();
+    expect(r.ready.tracks).toHaveLength(50);
+    expect(took).toBeGreaterThan(2000); // it did wait for the write: the case is not vacuous
+    expect(took).toBeLessThan(7000);    // and the deadline, half of what was left, ended the wait
+  } finally {
+    serveLedger._setWriteWaitMs(3000);
+    writes._forget();
+  }
+}, 45_000);
 
 // BE-905: the mood-only build runs inside a bound of its own (GENERATION_MOOD_BUDGET_MS, 18 s by default), not the 180 s of a warming-up profile (the
 // phone gives up at 180 s) and not the model's budget (which a short model budget, as in the cases above, would starve). Every profile here is a

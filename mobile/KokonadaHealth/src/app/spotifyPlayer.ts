@@ -343,13 +343,30 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     if (state.start || state.lastStartId !== at) return null;
     if (!st) return (await remote.phone?.sounding().catch(() => null)) === false ? false : null;
     if (st.isPaused || !st.trackUri) return false;
-    const ours = st.trackUri === (state.actual ?? state.uris[state.index]) || (state.context !== null && !state.alone && state.uris.includes(st.trackUri));
+    const ours = st.trackUri === (state.actual ?? state.uris[state.index]) || (!state.alone && (state.uris.includes(st.trackUri) || state.dropped.includes(st.trackUri)));
     if (ours) dispatch({ type: 'report', st }); else theirs = true;
     return ours;
   };
-  // MB-661: song by song, every start opens the link. A playlist needs none, so a link that went would leave the set unseen.
+  /**
+   * New songs that come when this app wakes: Spotify may be in the old next song already. Where it is is read first, so that song
+   * keeps its place and its name and is left to end, and the new songs come after it. Cutting it would be heard; taking the new
+   * songs first would show a name that is not what plays.
+   */
+  let tails = 0;
+  const replaceTail = async (from: number, uris: string[]): Promise<number | null> => {
+    tails += 1;
+    const mine = tails;
+    const c = state.clock;
+    if (!state.alone && !state.start && state.playing && c?.playing && c.positionMs + (Date.now() - c.at) > c.durationMs) {
+      await within(look(), ANSWER_MS, () => false);
+      if (mine !== tails) return null; // a later change was asked for meanwhile
+    }
+    return call<number | null>((ref) => ({ type: 'tail', from, uris, ref }));
+  };
+  // MB-661: song by song, every start opens the link. A song of the playlist needs none, also after the set lost its playlist (the
+  // old next song comes by itself), so a link that went would leave the set unseen.
   let relink: ReturnType<typeof setTimeout> | null = null;
-  const unseen = () => !state.disposed && state.context !== null && live(state) && state.playing && !state.gone;
+  const unseen = () => !state.disposed && !state.alone && live(state) && state.playing && !state.gone;
   const linkAgain = (ms: number) => {
     if (relink || !unseen()) return;
     relink = setTimeout(() => {
@@ -366,7 +383,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       type: 'play', uris: list, ref,
       context: context && remote.playAt && opts.asPlaylist?.() && sameOrder(list, context) ? context : null,
     })).then((ok) => ok === true); },
-    replaceTail: (from, uris) => call<number | null>((ref) => ({ type: 'tail', from, uris, ref })),
+    replaceTail,
     look: async () => { await look(); },
     playsNow,
     pause: () => call<void>((ref) => ({ type: 'pause', ref })),

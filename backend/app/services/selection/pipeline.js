@@ -65,7 +65,7 @@ async function selectPlaylist({
   ignoreExclusions = null,
   variety = null, // "כמה גיוון": null is the default 0.7
   reserve = 0, // BE-417: how many of the best songs not chosen to hand back beside them (0: none, and no `reserve` in the answer)
-  ledgerWaitMs = null, // RA-329: the most the ledger reads may wait for the account's running writes (null: the ledger's own ceiling)
+  ledgerWaitUntil = null, // RA-329/330: the epoch ms after which a ledger read stops waiting for the account's running writes (null: the ledger's own ceiling)
 } = {}) {
   const stageMs = {};
   const t0 = Date.now();
@@ -82,7 +82,8 @@ async function selectPlaylist({
 
   // Stage 2: parallel context loads — exclusion windows, features, exposure.
   t = Date.now();
-  const waitOpt = Number.isFinite(ledgerWaitMs) ? [{ waitMaxMs: ledgerWaitMs }] : []; // an extra argument only when a caller capped it
+  // what is left of the deadline at this read; an extra argument only when a caller set one
+  const waitOpt = Number.isFinite(ledgerWaitUntil) ? [{ waitMaxMs: Math.max(0, ledgerWaitUntil - Date.now()) }] : [];
   let hardExcluded = new Set();
   let moodExcluded = new Set();
   let degraded = false;

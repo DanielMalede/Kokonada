@@ -10,6 +10,7 @@ import { SystemInsetsContext } from '../../../../design/v2/insets/systemInsets';
 import { STRAP_LOST_MS } from '../../../../state/v3/healthCards';
 import { SessionScreen } from '../SessionScreen';
 import { boardLayout } from '../boardLayout';
+import { CTX_ROW_GAP } from '../boardMetrics';
 
 const host = (root: any, id: string) => root.findAll((n: any) => n.props.testID === id && typeof n.type === 'string');
 const flat = (root: any, id: string) => StyleSheet.flatten(host(root, id)[0].props.style);
@@ -49,8 +50,8 @@ describe('the top row on a 384 dp phone', () => {
     expect(host(r.root, "status-pill").length).toBe(1);
     expect(inside(r.root, 'board-top-lead', 'session-context')).toBe(true);
     // :192 stands the three with even spaces: the avatar's stand-in at the lead's end takes no room, and gives back the space before it.
-    expect(flat(r.root, 'board-top-lead')).toMatchObject({ justifyContent: 'space-between', gap: 10 });
-    expect(flat(r.root, 'board-top-even')).toEqual({ width: 0, marginStart: -10 });
+    expect(flat(r.root, 'board-top-lead')).toMatchObject({ justifyContent: 'space-between', gap: CTX_ROW_GAP });
+    expect(flat(r.root, 'board-top-even')).toEqual({ width: 0, marginStart: -CTX_ROW_GAP });
     expectGives(r);
   });
 

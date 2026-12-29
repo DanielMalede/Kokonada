@@ -528,6 +528,8 @@ const initialDevice = (): DeviceView => ({
 const safe = <T,>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallback);
 /** RA-A6: how long the end of a session waits for the player to say it stopped. */
 const STOP_WAIT_MS = 2_000;
+/** MB-486: how long the playing screen, silent already, waits for the server's answer to an end; a later one still counts. */
+export const END_WAIT_MS = 3_000;
 /** The network gave no answer at all (an answer that is not our server's JSON is still an answer). */
 const unanswered = (r: { ok: boolean; status?: number; malformed?: true }): boolean => !r.ok && r.status === undefined && !r.malformed;
 /** The room Android gives the Health Connect sheet: it is not shown a third time. */
@@ -1832,6 +1834,7 @@ export function createAppStore(svc: AppServices): AppStore {
       if (!t || !on || on.setId !== setId || get().set.setId !== setId || t.rev <= on.rev || endingAt) return;
       const before = on.rev;
       on.rev = t.rev;
+      changedSet = setId;
       const tracks = named(t.tracks, on.names);
       const first = await safe(svc.player.replaceTail?.(t.fromIndex, t.tracks.map((x) => x.uri)) ?? Promise.resolve(null), null);
       if (first === null) { if (on.rev === t.rev) on.rev = before; return; } // nothing plays: H-03 tells it again
@@ -1853,8 +1856,12 @@ export function createAppStore(svc: AppServices): AppStore {
     let crossing: number | null = null;
     /** The playlist of the ready set (S-02 `contextUri`). */
     let playlistOf: { setId: string; uri: string } | null = null;
+    /** The set whose songs the server changed since: its playlist may not be what the screen shows, so it does not start from it (MB-661). */
+    let changedSet: string | null = null;
     /** A set being ended: the player is silent already, and the screen keeps its last song until the server's answer. */
     let endingAt: PlayerState | null = null;
+    /** MB-486: the set whose end waits for its answer: a second press sends nothing more. */
+    let endingSet: string | null = null;
     const onPlayer = (p: PlayerState, cause: 'natural' | 'skip' | 'previous' | null) => {
       const before = get().player;
       if (endingAt && p.index < 0) { endingAt = p; setS({ player: { ...before, playing: false } }); return; }
@@ -1922,7 +1929,7 @@ export function createAppStore(svc: AppServices): AppStore {
     /** Plays the ready set's tracks; the player's own word that the first one plays moves the set on (sendPlaying). */
     const startMusic = (setId: string) => {
       extOver();
-      void svc.player.play(get().tracks.map((t) => t.uri), { contextUri: playlistOf?.setId === setId ? playlistOf.uri : null }).then((ok) => {
+      void svc.player.play(get().tracks.map((t) => t.uri), { contextUri: playlistOf?.setId === setId && changedSet !== setId ? playlistOf.uri : null }).then((ok) => {
         const now = get().set;
         if (!ok) { dispatch({ type: 'play_failed', setId }); return; }
         // RA-1: the person left this set before the music started: nothing plays for a set the phone left.
@@ -2601,7 +2608,9 @@ export function createAppStore(svc: AppServices): AppStore {
 
       async endSet(reason, at) {
         const s = get();
-        if ((s.set.phase !== 'playing' && s.set.phase !== 'ready') || !s.set.setId) return;
+        const { setId } = s.set;
+        if ((s.set.phase !== 'playing' && s.set.phase !== 'ready') || !setId || endingSet === setId) return;
+        endingSet = setId;
         clearPause();
         // The music stops at once: the server's answer can take ACK_TIMEOUT_MS.
         let stopped: Promise<unknown> | null = null;
@@ -2609,29 +2618,27 @@ export function createAppStore(svc: AppServices): AppStore {
           endingAt = s.player;
           stopped = stopMusic();
         }
-        if (!reachable()) {
-          // MB-839: nobody will answer, so the set is over here at once; its end is owed with its time, and sent when the line is back.
-          const { setId } = s.set;
-          const who = accountId();
-          void sendEnd(setId, reason, at ?? now().toISOString()).then((ack) => {
-            if (disposed || accountId() !== who || !ack.ok) return;
-            if (markedSet() === setId) rememberSet(null);
-            if (ack.fitAsk) dispatch({ type: 'fit_due', setId });
-          });
-          dispatch({ type: 'ended', fitAsk: false });
-          if (stopped) await within(stopped, STOP_WAIT_MS, () => undefined);
-          const silent = endingAt;
-          endingAt = null;
-          if (silent && silent.index < 0) setS({ player: silent });
-          return;
+        const who = accountId();
+        // MB-839: with no connection nobody will answer, so the set is over here at once; its end is owed with its time, and
+        // sent when the line is back. MB-486: a server that says nothing for END_WAIT_MS is the same. An answer that comes
+        // later may meet another set here: it clears the mark of its own set only, and asks its question only of that set.
+        const on = reachable();
+        const sent = sendEnd(setId, reason, on ? at : at ?? now().toISOString()).then((ack) => {
+          if (ack.ok && !disposed && accountId() === who && markedSet() === setId) rememberSet(null);
+          return ack;
+        });
+        const ack = on ? await within(sent, END_WAIT_MS, () => null) : null;
+        if (!on) dispatch({ type: 'ended', fitAsk: false });
+        if (!on && stopped) await within(stopped, STOP_WAIT_MS, () => undefined);
+        const own = endingSet === setId;
+        const last = own ? endingAt : null;
+        if (own) { endingAt = null; endingSet = null; }
+        if (get().set.setId === setId) {
+          if (last && last.index < 0) setS({ player: last });
+          if (on) dispatch({ type: 'ended', fitAsk: ack?.ok ? ack.fitAsk : false });
         }
-        const ack = await sendEnd(s.set.setId, reason, at);
-        const last = endingAt;
-        endingAt = null;
-        if (last && last.index < 0) setS({ player: last });
-        dispatch({ type: 'ended', fitAsk: ack.ok ? ack.fitAsk : false });
-        if (ack.ok) rememberSet(null);
-        if (stopped) await within(stopped, STOP_WAIT_MS, () => undefined); // its second try goes on by itself (MB-498)
+        if (!ack) void sent.then((late) => { if (!disposed && accountId() === who && late.ok && late.fitAsk) dispatch({ type: 'fit_due', setId }); });
+        else if (stopped) await within(stopped, STOP_WAIT_MS, () => undefined); // its second try goes on by itself (MB-498)
       },
 
       async endOrphan() {

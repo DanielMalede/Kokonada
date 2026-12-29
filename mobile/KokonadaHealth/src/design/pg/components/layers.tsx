@@ -82,7 +82,7 @@ export function useMoreBelow(onScrollY?: (y: number) => void) {
 const fadeWhile = (more: boolean) => ({ start: 0, end: more ? MORE_SHADE_DP : 0 });
 
 /** A list that scrolls inside a sheet or a card (.scroll :207): it fades at its end while there is more below. */
-export const InnerScroll = React.forwardRef<React.ComponentRef<typeof ScrollView>, Omit<ScrollViewProps, 'fadingEdgeLength' | 'onContentSizeChange' | 'onScroll' | 'scrollEventThrottle'>>(function InnerScroll({ onLayout, ...props }, ref) {
+export const InnerScroll = React.forwardRef<React.ComponentRef<typeof ScrollView>, Omit<ScrollViewProps, 'fadingEdgeLength' | 'onContentSizeChange' | 'onScroll' | 'scrollEventThrottle'>>(function InnerScrollView({ onLayout, ...props }, ref) {
   const { more, scroll } = useMoreBelow();
   return <ScrollView nestedScrollEnabled {...props} {...scroll} ref={ref} onLayout={(e) => { scroll.onLayout(e); onLayout?.(e); }} fadingEdgeLength={fadeWhile(more)} />;
 });
@@ -156,7 +156,7 @@ export function SheetFrame({ children, head, actions, actionsTestID, full: asked
           {...scroll}
           {...(fadeBody ? { fadingEdgeLength: fadeWhile(more) } : null)}
           contentOffset={startAtY ? { x: 0, y: startAtY } : undefined}
-          contentContainerStyle={[styles.bodyContent, { paddingBottom: !actions ? bottom : fadeBody ? 0 : S.gapDp + BAR_OVERLAP_DP }]}
+          contentContainerStyle={[styles.bodyContent, { paddingBottom: actions ? BODY_END_DP[fadeBody ? 'fades' : 'shaded'] : bottom }]}
         >
           {children}
         </ScrollView>
@@ -414,6 +414,8 @@ const DIALOG_BAR_OVERLAP_DP = 12;
 const SCROLL_THROTTLE_MS = 32;
 const TALL_FRACTION = 0.86;
 const HUGE_DIALOG_INSET_DP = 48;
+/** Under a sheet's body, over its buttons: a body that fades ends at them; the shaded bar lies over the body's end. */
+const BODY_END_DP = { fades: 0, shaded: S.gapDp + BAR_OVERLAP_DP };
 const MORE_THRESHOLD_DP = 4;
 const MORE_SHADE_DP = 24;
 const SYSTEM_CORNER_DP = 24;

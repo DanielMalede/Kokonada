@@ -566,7 +566,7 @@ describe('the songs after the current one are replaced while the set plays', () 
     await pass(2 * LONG);
     expect(w.uri).toBe(SET[1]);
     expect(moves()).toEqual([[1, true, 'natural'], [2, true, 'natural'], [3, true, 'natural']]);
-    expect(w.asked).toEqual([`${LIST}#0`, SET[3], `${LIST}#2`]); // back in the playlist, which goes on by itself
+    expect(w.asked).toEqual([`${LIST}#0`, SET[3], SET[2], SET[1]]); // the playlist is never gone back to: it may be frozen
   });
   it('the new songs are not in the playlist (a heart-rate change): each is played from the phone\'s own list, to the end', async () => {
     const { w, p, moves } = await start();
@@ -574,7 +574,7 @@ describe('the songs after the current one are replaced while the set plays', () 
     const heard: Array<string | null> = [];
     for (let i = 0; i < 3; i++) { await pass(LONG); heard.push(w.uri); }
     expect(heard).toEqual(NEW);
-    expect(w.asked).toEqual([`${LIST}#0`, NEW[0], `${LIST}#2`, NEW[1], NEW[2]]);
+    expect(w.asked).toEqual([`${LIST}#0`, ...NEW]);
     expect(moves().map(([i]) => i)).toEqual([1, 2, 3]);
   });
   it('"next" after a replacement plays the new song at once, with nothing of the old order before it', async () => {
@@ -606,7 +606,8 @@ describe('the songs after the current one are replaced while the set plays', () 
     for (let i = 0; i < 3; i++) { await pass(LONG); heard.push(w.uri); }
     expect(heard).toEqual([SET[1], NEW[0], SET[2], NEW[1]]);
     expect(moves()).toEqual([[1, true, 'skip'], [2, true, 'natural'], [3, true, 'natural'], [4, true, 'natural']]);
-    expect(w.asked.slice(0, 3)).toEqual([`${LIST}#0`, `${LIST}#1`, NEW[0]]);
+    // Not sent yet when the songs changed: the set has no playlist by then, so the song is asked for by its own URI.
+    expect(w.asked).toEqual([`${LIST}#0`, before === 'heard' ? `${LIST}#1` : SET[1], NEW[0], SET[2], NEW[1]]);
   });
   /** What the screen is told last, of the song and its clock. */
   const told = (p: Awaited<ReturnType<typeof start>>['p']) => {
@@ -674,10 +675,8 @@ describe('the songs after the current one are replaced while the set plays', () 
   });
   it('MB-832: a step back in the middle of a song is the person\'s own, also after a change', async () => {
     const { w, p, moves } = await start();
-    await p.replaceTail!(1, [SET[3], SET[2], SET[1]]);
-    await pass(2 * LONG);
-    expect(w.uri).toBe(SET[2]);
-    await pass(60_000);
+    await pass(LONG + 60_000);
+    await p.replaceTail!(2, NEW); // the song that plays is still the playlist's, so Spotify can step back in it
     w.goTo(0);
     await pass(0);
     expect([w.uri, moves().pop()]).toEqual([SET[0], [0, true, 'previous']]);
@@ -700,5 +699,126 @@ describe('the songs after the current one are replaced while the set plays', () 
     expect(w.uri).toBe(SET[1]);
     await p.stop();
     expect(await p.replaceTail!(0, NEW)).toBeNull();
+  });
+});
+
+describe('after any change of its songs a set has no playlist: Spotify\'s copy may be frozen (MB-661)', () => {
+  const NEW = ['n1', 'n2', 'n3'].map(track);
+  /** Every song Spotify plays, from here on, with how long each was on. */
+  const listen = (w: World) => {
+    const on: Array<[string | null, number]> = [];
+    let since = Date.now();
+    w.onPlayerStateChanged((s) => {
+      const before = on[on.length - 1];
+      if (before?.[0] === s.trackUri) return;
+      if (before) before[1] = Date.now() - since;
+      since = Date.now();
+      on.push([s.trackUri, 0]);
+    });
+    return on;
+  };
+
+  it.each([60_000, LONG - 300])('a change %i ms into a song: it plays to its end, the old next song is replaced at its first moment, and no place in the playlist is asked for again', async (at) => {
+    const { w, p, moves, lines } = await start();
+    const on = listen(w);
+    await pass(at);
+    await p.replaceTail!(1, NEW);
+    expect(lines[lines.length - 1]).toBe('player mode=single index=0 count=4 playing=true');
+    for (let i = 0; i < 3; i++) await pass(LONG);
+    expect(on.filter(([, ms]) => ms === 0).map(([u]) => u)).toEqual([SET[1], RADIO, RADIO, w.uri]); // none had time to be heard: the old next song, then Spotify's own pick after a song asked for by itself; the last is on now
+    expect(w.asked).toEqual([`${LIST}#0`, ...NEW]);
+    expect(moves().map(([i]) => i)).toEqual([1, 2, 3]);
+  });
+
+  it('the change comes when the app wakes, and Spotify is a minute into the old next song: that song is left to end, under its own name', async () => {
+    const { w, p, moves } = await start();
+    w.deaf = true;
+    await pass(LONG + 60_000);
+    w.deaf = false;
+    expect(await p.replaceTail!(1, NEW)).toBe(2); // the old next song keeps its place
+    expect([w.uri, w.asked.length, moves()]).toEqual([SET[1], 1, [[1, true, 'natural']]]);
+    await pass(LONG - 60_000);
+    expect([w.uri, w.asked]).toEqual([NEW[1], [`${LIST}#0`, NEW[1]]]);
+  });
+
+  it('two changes at the wake: the later one is the set\'s', async () => {
+    const { w, p } = await start();
+    w.deaf = true;
+    await pass(LONG + 60_000);
+    w.deaf = false;
+    const [first, second] = await Promise.all([p.replaceTail!(1, NEW), p.replaceTail!(1, [track('x'), track('y')])]);
+    expect([first, second]).toEqual([null, 2]);
+    await pass(LONG);
+    expect(w.uri).toBe(track('y'));
+  });
+
+  it('the app slept after the change, and Spotify went on to the old next song: it is not on the screen\'s list, so the new one starts at the wake', async () => {
+    const { w, p, seen } = await start();
+    await p.replaceTail!(1, NEW);
+    w.deaf = true;
+    await pass(LONG + 90_000);
+    w.deaf = false;
+    await p.look!();
+    await pass(0);
+    expect([w.uri, last(seen)]).toEqual([NEW[0], [1, true, 'natural']]);
+  });
+
+  it('"next" and "previous" play the songs of the screen by their own addresses', async () => {
+    const { w, p } = await start();
+    await p.next();
+    await p.replaceTail!(2, NEW);
+    await p.next(); await p.previous(); await p.previous();
+    expect(w.asked.slice(2)).toEqual([NEW[0], SET[1], SET[0]]);
+    await pass(LONG);
+    expect(w.uri).toBe(SET[1]);
+  });
+
+  it('a change that comes before the first song was sent: the set starts by the song\'s own address', async () => {
+    const w = new World();
+    const p = spotifyPlayer(w, { asPlaylist: () => true });
+    const answer = p.play(SET, { contextUri: LIST });
+    expect(await p.replaceTail!(1, NEW)).toBe(1);
+    expect(await answer).toBe(true);
+    expect(w.asked).toEqual([SET[0]]);
+  });
+
+  it('the old next song comes under another address (relinked): still not taken for the new one', async () => {
+    const w = new World();
+    w.relinked = { [SET[1]]: track('other') };
+    const { p } = await start({ w });
+    await p.replaceTail!(1, NEW);
+    await pass(LONG);
+    expect(w.uri).toBe(NEW[0]);
+  });
+
+  it('the same set again: it is written anew, so it is played as its playlist', async () => {
+    const { w, p } = await start();
+    await p.replaceTail!(1, NEW);
+    await p.stop();
+    expect(await p.play(SET, { contextUri: LIST })).toBe(true);
+    await pass(2 * LONG);
+    expect([w.uri, w.asked]).toEqual([SET[2], [`${LIST}#0`, `${LIST}#0`]]);
+  });
+
+  it('the app starts again in the middle: nothing is started or stopped by it, and the next set has its own playlist', async () => {
+    const { w, p } = await start();
+    await p.replaceTail!(1, NEW);
+    p.dispose!();
+    await w.resume(); // Android killed the app: nothing was paused
+    const again = spotifyPlayer(w, { asPlaylist: () => true });
+    await pass(LONG);
+    expect([w.uri, w.paused, w.asked]).toEqual([SET[1], false, [`${LIST}#0`]]);
+    expect(await again.play(SET, { contextUri: LIST })).toBe(true);
+    expect(w.asked).toEqual([`${LIST}#0`, `${LIST}#0`]);
+  });
+
+  it('the link drops while the playlist\'s song plays on after a change: it is opened again, so the old next song is not left on', async () => {
+    const { w, p } = await start();
+    await p.replaceTail!(1, NEW);
+    w.drop();
+    await pass(RELINK_MS);
+    expect(w.linked).toBe(true);
+    await pass(LONG);
+    expect(w.uri).toBe(NEW[0]);
   });
 });

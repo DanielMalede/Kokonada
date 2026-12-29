@@ -2,7 +2,7 @@
 // bands reach it. The sink here keeps what it is told, as the surface's own does.
 import React from 'react';
 import { Text } from 'react-native';
-import { act, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { ScreenFrame } from '../../../../app/ui/primitives';
 import { SurfaceFrameContext, type SurfaceFrame } from '../../../../design/pg/surface/ScreenSurface';
@@ -24,7 +24,9 @@ async function mountOn(el: React.ReactElement) {
   const tops = () => [...told.values()].flatMap((e) => (e.top === undefined ? [] : [e.top]));
   return { h, r, tops, bottoms };
 }
-const lay = (r: any, id: string, y: number, height: number) => act(() => byTestId(r.root, id)[0].props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 300, height } } }));
+/** The view itself: the fixtures' byTestId finds only what can be pressed. */
+const viewOf = (r: any, id: string) => r.root.findAll((n: any) => n.props.testID === id && typeof n.type === 'string')[0];
+const lay = (r: any, id: string, y: number, height: number) => act(() => viewOf(r, id).props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 300, height } } }));
 
 it('the board: where its head ends, and where its button starts once there is one', async () => {
   const { h, r, tops, bottoms } = await mountOn(<SessionScreen />);

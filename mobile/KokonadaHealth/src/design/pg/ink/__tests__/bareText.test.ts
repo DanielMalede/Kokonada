@@ -89,16 +89,14 @@ const OPEN: Readonly<Record<Theme, Partial<Record<Name, number>>>> = {
 describe.each(['day', 'night'] as Theme[])('%s: the words with no glass behind them', (theme) => {
   const names = Object.keys(CASES) as Name[];
   const open = OPEN[theme];
-  it.each(names.filter((n) => open[n] === undefined))('%s holds its line over the brightest ink, in every mood', (name) => {
+  // Every word is checked, listed or not: one that is not on the OPEN list has to hold its line, and one that is has to be under it
+  // still (once it holds, its line there must go) and no worse than it was.
+  it.each(names)('%s: holds its line over the brightest ink in every mood, or stands on the OPEN list with its number', (name) => {
     const { of, ids, least } = CASES[name];
     const w = worstOf(theme, ids, of);
-    expect({ at: w.at, holds: w.ratio >= least ? least : w.ratio }).toEqual({ at: w.at, holds: least });
-  });
-  it.each(names.filter((n) => open[n] !== undefined))('UI-719 open, %s: under its line, and no worse than it stands today', (name) => {
-    const { of, ids, least } = CASES[name];
-    const { ratio } = worstOf(theme, ids, of);
-    expect(ratio).toBeGreaterThanOrEqual(open[name] as number);
-    expect(ratio).toBeLessThan(least);
+    const floor = open[name];
+    expect({ ...w, open: w.ratio < least }).toEqual({ ...w, open: floor !== undefined });
+    if (floor !== undefined) expect(w.ratio).toBeGreaterThanOrEqual(floor);
   });
 
   it.each([['the rim words', bare('session', 2, 140, 200)], ['the genesis line', bare('genesis', 1, 160, 300)], ['the line under it', bare('genesis', 2, 160, 300)], ['the body lines', bare('body', 2, 70, 360)], ['"touch here" on the clear lens', onClear(0.4, 0.1)], ['and at 200% text', onClear(0.7, 0.25)]] as [string, Case][])('before any colour: %s holds 4.5:1', (_name, of) => {
