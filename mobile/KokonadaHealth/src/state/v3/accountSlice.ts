@@ -1222,6 +1222,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       owedItem = id; // its answer may come while the outbox is asked
       const state = await svc.outbox?.waiting?.(who, id).catch(() => null) ?? null;
       if (owedItem !== id || get().session || get().withdrawRefused) return;
+      if (state === 'gone') { owedItem = null; svc.local?.removeItem(OWED_LEFT_KEY); } // MB-860: sent while the app was closed; what is owed keeps its own key
       set({ withdrawRefused: state === 'needs_sign_in', withdrawQueued: state === 'queued' && left?.alone === true });
     },
     returnPoint() { return returnTo; },

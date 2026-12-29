@@ -49,3 +49,10 @@ describe('RA-22: a removed device lock is never discarded', () => {
     expect(src).toMatch(/override\s+fun\s+onHostPause\s*\(\s*\)\s*\{\s*observeDeviceLock\(\)\s*\}/);
   });
 });
+
+describe('MB-860: a queue that could not be read is not an empty one', () => {
+  it('list rejects when the store throws; the facade answers it (Outbox.read is null, Outbox.list is [])', () => {
+    const body = /fun list\([\s\S]*?\n  \}/.exec(strip(read('outbox/OutboxModule.kt')))![0];
+    expect(body).toMatch(/catch \(e: Exception\) \{\s*return promise\.reject\(/);
+  });
+});

@@ -73,8 +73,10 @@ export function accountServices(known?: () => AccountSession | null, beforeShown
         return () => sub.remove();
       },
       waiting: async (accountId, id) => {
-        const item = (await Outbox.list(accountId)).find((i) => i.id === id);
-        return !item ? null : item.state === 'needs_sign_in' ? 'needs_sign_in' : 'queued';
+        const items = await Outbox.read(accountId);
+        if (!items) return null;
+        const item = items.find((i) => i.id === id);
+        return !item ? 'gone' : item.state === 'needs_sign_in' ? 'needs_sign_in' : 'queued';
       },
       forget: (accountId) => Outbox.forgetAccount(accountId),
       renewToken: (accountId) => keepEraseToken(accountId),

@@ -157,7 +157,7 @@ export type Sheet =
   | { kind: 'remotewd' } | { kind: 'rights' } | { kind: 'support' } | { kind: 'bio'; for: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del' }
   | { kind: 'termschg' } | { kind: 'polchg' } | { kind: 'aireport'; sentence: string; momentId: string; sentenceKey: SentenceKey };
 export type Toast = { key: StrKey; vars?: Record<string, string | number>; id: number };
-export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null; clientAt?: string; /** The zone the phone was in then (MB-666). */ tz?: string | null; /** It left for the server at least once. */ sent?: true;
+export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null; clientAt?: string; /** The zone the phone was in then (MB-666). */ tz?: string | null; /** It left for the server at least once, and nothing says it did not arrive. */ sent?: true;
   /** Saved while there was no connection. */ offline?: true; /** MB-797: the server refused it for good; it stays here and is not sent again. */ refused?: true };
 /** `note` (MB-737): a waiting moment deleted after it left for the server. `momentId` is then its client id, and `note` its clientAt,
  *  until the server says which moment it became. */
@@ -544,6 +544,8 @@ const REFUSED_CODES: readonly string[] = ['BAD_PAYLOAD', 'UNSUPPORTED_VERSION', 
 /** BE-848: one report per (moment, sentence), as the server keeps it (H-13). */
 const sameReport = (a: { momentId: string; sentenceKey: string }, b: { momentId: string; sentenceKey: string }): boolean => a.momentId === b.momentId && a.sentenceKey === b.sentenceKey;
 const refusedForGood = (r: { ok: boolean; status?: number }): boolean => !r.ok && (r.status === 400 || r.status === 409);
+/** MB-861: the server answered and did not save it. No answer, a 408 and a 5xx leave that open. */
+const notSaved = (r: { ok: boolean; status?: number }): boolean => !r.ok && r.status !== undefined && r.status >= 400 && r.status < 500 && r.status !== 408;
 /** H-61 leaves no tombstone: a save still under way when its deletion was answered has landed or died by then. */
 const LATE_SAVE_MS = 60_000;
 const OFFLINE_SAVED_MAX = 200;
@@ -1374,7 +1376,11 @@ export function createAppStore(svc: AppServices): AppStore {
         if (r.ok) {
           kept()?.move(item.clientId, r.data.momentId);
           wentUp(item, r.data.momentId);
-        } else if (refusedForGood(r)) markItem(item.clientId, { refused: true });
+        } else {
+          // MB-861: it did not arrive, unless an earlier try that got no answer did.
+          const mark: Partial<PendingMoment> = { ...(!item.sent && notSaved(r) ? { sent: undefined } : {}), ...(refusedForGood(r) ? { refused: true as const } : {}) };
+          if (Object.keys(mark).length) markItem(item.clientId, mark);
+        }
       }
       // BE-848: last, the sentence reports (H-13). The server keeps one per sentence, so a repeat is safe.
       for (const p of get().pendingReports) {
@@ -2447,7 +2453,7 @@ export function createAppStore(svc: AppServices): AppStore {
             return;
           }
           refused = refusedForGood(r);
-          if (refused) markItem(item.clientId, { refused: true });
+          if (notSaved(r)) markItem(item.clientId, { sent: undefined, ...(refused ? { refused: true as const } : {}) }); // MB-861: its first try, answered: it is not there
           else if (unanswered(r)) markItem(item.clientId, { offline: true }); // the line was gone: it goes up when it is back
         }
         if (!onPhone && !keepPending()) {
@@ -3455,7 +3461,7 @@ export function createAppStore(svc: AppServices): AppStore {
           const { pendingMoments } = get();
           for (const m of pendingMoments) takenBack.add(m.clientId);
           // As deletePending: one that left for the server may be there, so its deletion is owed (MB-737).
-          const owedToo = pendingMoments.filter((m) => m.sent).map((m): PendingDelete => ({ momentId: m.clientId, forget: true, note: m.clientAt ?? now().toISOString() }));
+          const owedToo = pendingMoments.filter((m) => m.sent && !m.refused).map((m): PendingDelete => ({ momentId: m.clientId, forget: true, note: m.clientAt ?? now().toISOString() }));
           // MB-856: a report that still waits goes the same way: the dialog said it will not be sent.
           setS((st) => ({ pendingMoments: [], pendingReports: [], pendingDeletes: st.pendingDeletes.concat(owedToo) }));
           keepPending();

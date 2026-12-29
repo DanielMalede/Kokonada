@@ -156,11 +156,13 @@ describe('sign-out with things not sent: the prototype\'s dialog (L931-941, UI-1
     expect([d().lines, d().confirm]).toEqual([[he('logout.body'), he('logout.unsentMoments1')], he('logout.goAnyway')]);
   });
 
-  it('a moment that already left for the server once may be there: it is named as a deletion that is owed, never as one that will not go up (MB-856)', async () => {
+  it('a moment whose upload got no clear answer may be there or not: signing out deletes it here, and its deletion there is owed; both are said (MB-861)', async () => {
     const one = await open({ pendingMoments: [{ sent: true }] });
-    expect([one.d().title, one.d().lines, one.d().confirm]).toEqual([he('logout.unsent'), [he('logout.body'), he('logout.pendingMoment'), he('logout.unsentSite')], he('logout.go')]);
+    expect([one.d().title, one.d().lines, one.d().confirm]).toEqual([he('logout.unsent'), [he('logout.body'), he('logout.unsentMoments1'), he('logout.pendingMoment'), he('logout.unsentSite')], he('logout.goAnyway')]);
     const both = await open({ pendingMoments: [{ sent: true }, {}] });
-    expect([both.d().lines, both.d().confirm]).toEqual([[he('logout.body'), he('logout.unsentMoments1'), he('logout.pendingMoment'), he('logout.unsentSite')], he('logout.goAnyway')]);
+    expect([both.d().lines, both.d().confirm]).toEqual([[he('logout.body'), he('logout.unsentMomentsN', { n: 2 }), he('logout.pendingMoment'), he('logout.unsentSite')], he('logout.goAnyway')]);
+    const refused = await open({ pendingMoments: [{ sent: true, refused: true }] }); // refused for good: it never reached the account
+    expect([refused.d().lines, refused.d().confirm]).toEqual([[he('logout.body'), he('logout.unsentMoments1')], he('logout.goAnyway')]);
   });
 
   it('all together: every line, the website line and not the one-permission line, and "anyway"', async () => {

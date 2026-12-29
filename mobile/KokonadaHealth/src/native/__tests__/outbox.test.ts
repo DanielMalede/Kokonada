@@ -115,6 +115,16 @@ describe('with the native module', () => {
     await expect(Outbox.list()).resolves.toEqual([]);
   });
 
+  it('read tells an empty queue from one that could not be read; list answers [] for both (MB-860)', async () => {
+    const { mod, broken } = fakeOutbox();
+    await expect(Outbox.read('acc-1')).resolves.toBeNull(); // no module
+    install('KokonadaOutbox', mod);
+    await expect(Outbox.read('acc-1')).resolves.toEqual([]);
+    broken.on = true;
+    await expect(Outbox.read('acc-1')).resolves.toBeNull();
+    await expect(Outbox.list('acc-1')).resolves.toEqual([]);
+  });
+
   it('outboxUnreadable reaches listeners (F2: a queue that failed to decrypt was set aside)', () => {
     install('KokonadaOutbox', fakeOutbox().mod);
     const got: unknown[] = [];

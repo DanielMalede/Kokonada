@@ -7,6 +7,7 @@ import { AppProvider } from '../app/AppContext';
 import { render } from '../app/ui/__tests__/__fixtures__/rt';
 import { FakeLocal } from '../state/v3/__tests__/__fixtures__/accountHarness';
 import { FakeServer } from '../state/v3/__tests__/__fixtures__/fakeServer';
+import { OWED_LEFT_KEY } from '../state/v3/accountKeys';
 import { createAppStore } from '../state/v3/appStore';
 import { SignInScreen } from '../pages/P11/v3/SignInScreen';
 import { t } from '../i18n/v3/t';
@@ -81,6 +82,20 @@ it.each([['done', false], ['needs_sign_in', true]] as const)('answered "%s" whil
   const { store, r } = await restarted(h);
   expect(texts(r.root)).not.toContain(ALONE);
   expect(texts(r.root).includes(LOGIN)).toBe(asks);
+  expect(h.svc.local!.getItem(OWED_LEFT_KEY) === null).toBe(!asks); // MB-860: the record goes with the request it names
+  store.getState().dispose();
+});
+
+it('the outbox could not be read at the start: nothing is promised, and the record waits for a start that can (MB-860)', async () => {
+  const h = await owing();
+  await h.s().signOut();
+  h.outbox.unread = true;
+  const first = await restarted(h);
+  expect(texts(first.r.root)).not.toContain(ALONE);
+  first.store.getState().dispose();
+  h.outbox.unread = false;
+  const { store, r } = await restarted(h);
+  expect(texts(r.root)).toContain(ALONE);
   store.getState().dispose();
 });
 

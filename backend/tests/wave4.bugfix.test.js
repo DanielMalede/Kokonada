@@ -396,9 +396,10 @@ describe('W8/W9 — the documented relaxation ladder is the executed one', () =>
     expect(src).toMatch(/L1 drop genre excludes/);
   });
 
-  it('the pipeline hands hardFilters no energy ceiling at either call site (the band owns energy)', () => {
+  it('the pipeline hands hardFilters no energy ceiling at any of its three call sites (the band owns energy)', () => {
     const src = readSource('app/services/selection/pipeline.js');
-    expect(src.match(/energyCeiling: null/g) || []).toHaveLength(2);
+    expect(src.match(/applyHardFilters\(/g) || []).toHaveLength(3); // the third is the replay of served songs (BE-930)
+    expect(src.match(/energyCeiling: null/g) || []).toHaveLength(3);
   });
 
   it('the dead energy gate is annotated as inert where it is defined', () => {

@@ -94,3 +94,47 @@ it('signed out while the reports are still going out: the one that had not left 
   await flushAll(12);
   expect([h.s().screen, h.srv.reports.map((x) => x.momentId)]).toEqual(['age', ['m1']]);
 });
+
+describe('a note that does not go up as the dialog opens (MB-861)', () => {
+  async function note() {
+    const h = await accountMount({ srv: new FakeServer(), local: new FakeLocal(), signedIn: 'uA' });
+    h.srv.online = false;
+    h.s().setOnline(false);
+    h.s().tapPlate({ x: 0.2, y: 0.3 });
+    await h.s().saveMoment();
+    h.store.setState({ online: true });
+    return h as unknown as H;
+  }
+  const owed = (h: H) => JSON.parse(h.svc.local!.getItem(pendingKey('uA')) ?? '{}').deletes ?? [];
+
+  it.each([['no answer', null], ['a 503', 503]] as const)('%s: it is lost here by signing out, and its deletion is owed in case it arrived', async (_n, status) => {
+    const h = await note();
+    if (status) { h.srv.online = true; h.srv.noteFails = { status, code: 'SERVER_ERROR' }; }
+    const { r, d } = await dialog(h);
+    expect([d().lines, d().confirm]).toEqual([[he('logout.body'), he('logout.unsentMoments1'), he('logout.pendingMoment'), he('logout.unsentSite')], he('logout.goAnyway')]);
+    h.srv.online = false;
+    await press(r.root, he('logout.goAnyway'));
+    await flushAll(8);
+    expect(owed(h)).toHaveLength(1);
+  });
+
+  it.each([400, 403, 429])('the server refused it (%s), so it is not there: only its loss is said, and no deletion is owed', async (status) => {
+    const h = await note();
+    h.srv.online = true;
+    h.srv.noteFails = { status, code: 'X' };
+    const { r, d } = await dialog(h);
+    expect([d().lines, d().confirm]).toEqual([[he('logout.body'), he('logout.unsentMoments1')], he('logout.goAnyway')]);
+    await press(r.root, he('logout.goAnyway'));
+    await flushAll(8);
+    expect([owed(h), h.srv.log.filter((l) => l.event.startsWith('DELETE'))]).toEqual([[], []]);
+  });
+
+  it('told to wait only after a try with no answer: the first try may have arrived, so both are said', async () => {
+    const h = await note();
+    await h.s().flushPending(); // left, and nothing came back
+    h.srv.online = true;
+    h.srv.noteFails = { status: 429, code: 'X' };
+    const { d } = await dialog(h);
+    expect(d().lines).toEqual([he('logout.body'), he('logout.unsentMoments1'), he('logout.pendingMoment'), he('logout.unsentSite')]);
+  });
+});

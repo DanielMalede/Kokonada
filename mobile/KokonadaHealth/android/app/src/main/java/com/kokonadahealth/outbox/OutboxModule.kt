@@ -99,7 +99,7 @@ class OutboxModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
     try {
       for (item in Outbox.store(ctx).listFor(accountId)) out.pushMap(toWritable(item.toMap()))
     } catch (e: Exception) {
-      return promise.resolve(Arguments.createArray()) // RA-8: the facade's fallback is []
+      return promise.reject("OUTBOX_UNREAD", "the queue could not be read") // MB-860: not an empty queue; the facade answers every rejection (RA-8)
     }
     promise.resolve(out)
   }

@@ -83,12 +83,16 @@ export async function eraseTokenExpiry(accountId: string): Promise<IsoTime | nul
   return typeof until === 'string' && until ? until : null;
 }
 
+/** One account's queue, or null when it could not be read (no module, a key store that fails for a moment): not the same as empty (MB-860). */
+export async function read(accountId: string): Promise<Array<OutboxItem & { state: OutboxState }> | null> {
+  const m = mod();
+  const r = m ? await call<unknown>(() => m.list(accountId), null) : null;
+  return Array.isArray(r) ? r : null;
+}
+
 /** One account's queue (F3: without an account, nothing; never every account's items). */
 export async function list(accountId?: string): Promise<Array<OutboxItem & { state: OutboxState }>> {
-  const m = mod();
-  if (!m || !accountId) return [];
-  const r = await call(() => m.list(accountId), []);
-  return Array.isArray(r) ? r : [];
+  return accountId ? (await read(accountId)) ?? [] : [];
 }
 
 /** F1: the account the app is signed in as; null on every sign-out. account_delete needs it natively. */

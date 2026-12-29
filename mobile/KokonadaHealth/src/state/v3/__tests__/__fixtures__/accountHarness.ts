@@ -112,8 +112,11 @@ export class FakeOutbox implements OutboxPort {
   onDeletionSent(cb: () => void) { this.toldSent.add(cb); return () => { this.toldSent.delete(cb); }; }
   private refused = new Set<string>();
   /** Like the native list: what one account's item is waiting for, or that it is not there. */
+  /** The key store fails for a moment: the queue cannot be read, and nothing is known of it. */
+  unread = false;
   async waiting(accountId: string, id: string) {
-    if (!this.items.some((i) => i.id === id && i.accountId === accountId)) return null;
+    if (this.unread) return null;
+    if (!this.items.some((i) => i.id === id && i.accountId === accountId)) return 'gone' as const;
     return this.refused.has(id) ? 'needs_sign_in' as const : 'queued' as const;
   }
   private toldWithdrawal = new Set<(id: string, result: 'done' | 'needs_sign_in') => void>();
