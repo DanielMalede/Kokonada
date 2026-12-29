@@ -7,7 +7,7 @@ delete process.env.REDIS_URL;
 
 // BE-913: the phone's Device row holds the erase token a deletion is retried with. It went in the same batch as the other data,
 // so a deletion that stopped half way left an account that its own phone's token could no longer delete (401). It goes last now,
-// just before the account. The real routes, erasure and token checks, on real MongoDB; only one delete is made to fail, once.
+// after the account itself (BE-916: a failed delete of the account left the same 401). The real routes, erasure and token checks, on real MongoDB; only one delete is made to fail, once.
 
 const crypto = require('crypto');
 const express = require('express');
@@ -75,7 +75,28 @@ it.each(['MusicProfile', 'ConsentRecord'])('a deletion that stops at %s is finis
   expect(await Device.countDocuments({ userId: a.user._id })).toBe(0);
 });
 
-it('the order: every other collection, then the Device, then the account', async () => {
+it('BE-916: a deletion that stops at the account itself is finished by a retry with the same erase token', async () => {
+  const a = await account();
+  jest.spyOn(User, 'deleteOne').mockRejectedValueOnce(new Error('the database went away'));
+
+  expect((await deletion(a.eraseToken)).status).toBe(500);
+  expect(await User.countDocuments({ _id: a.user._id })).toBe(1);
+
+  expect((await deletion(a.eraseToken)).status).toBe(202);
+  expect(await User.countDocuments({ _id: a.user._id })).toBe(0);
+  expect(await Device.countDocuments({ userId: a.user._id })).toBe(0);
+});
+
+it('BE-916: a Device delete that fails once, after the account is gone, is done again: no row of the phone stays', async () => {
+  const a = await account();
+  jest.spyOn(Device, 'deleteMany').mockRejectedValueOnce(new Error('the database went away'));
+
+  expect((await deletion(a.eraseToken)).status).toBe(202);
+  expect(await User.countDocuments({ _id: a.user._id })).toBe(0);
+  expect(await Device.countDocuments({ userId: a.user._id })).toBe(0);
+});
+
+it('the order: every other collection, then the account, then the Device', async () => {
   const a = await account();
   const deletes = Object.entries(mongoose.models).map(([name, model]) => [name, jest.spyOn(model, 'deleteMany')]);
   const theAccount = jest.spyOn(User, 'deleteOne');
@@ -86,6 +107,6 @@ it('the order: every other collection, then the Device, then the account', async
   const { Device: device, ...others } = at;
   expect(Object.keys(others).length).toBeGreaterThanOrEqual(22); // the rest of the cascade: the check is not vacuous
   expect(others).toHaveProperty('ConsentRecord');
-  expect(Math.max(...Object.values(others))).toBeLessThan(device);
-  expect(device).toBeLessThan(theAccount.mock.invocationCallOrder[0]);
+  expect(Math.max(...Object.values(others))).toBeLessThan(theAccount.mock.invocationCallOrder[0]);
+  expect(theAccount.mock.invocationCallOrder[0]).toBeLessThan(device);
 });

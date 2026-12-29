@@ -2,10 +2,11 @@
 // from song to song by its own clock whether anybody listens or not, plays a radio song after the last one (or stands still
 // with Autoplay off), and drops its link. The app can be deaf (frozen): nothing is told to it then. A test passes when the
 // set and Spotify agree about the song, and when Spotify was not asked for songs it went on to by itself.
-import { RELINK_AGAIN_MS, RELINK_MS, spotifyPlayer, START_HEARD_MS, type RemoteLike, type RemoteState } from '../spotifyPlayer';
+import { RELINK_WAITS_MS, spotifyPlayer, START_HEARD_MS, type RemoteLike, type RemoteState } from '../spotifyPlayer';
 import { CONTEXT_HEARD_MS } from '../spotifyPlayerMachine';
 
 const LONG = 180_000;
+const [, RELINK_MS, RELINK_AGAIN_MS] = RELINK_WAITS_MS;
 const track = (n: string) => `spotify:track:${n}`;
 const SET = ['a', 'b', 'c', 'd'].map(track);
 const RADIO = track('radio');
@@ -810,6 +811,28 @@ describe('after any change of its songs a set has no playlist: Spotify\'s copy m
     expect([w.uri, w.paused, w.asked]).toEqual([SET[1], false, [`${LIST}#0`]]);
     expect(await again.play(SET, { contextUri: LIST })).toBe(true);
     expect(w.asked).toEqual([`${LIST}#0`, `${LIST}#0`]);
+  });
+
+  it.each([true, false])('MB-862: a change that still reads Spotify when another set takes over does not touch that set (stopped first: %s)', async (stopFirst) => {
+    const { w, p } = await start();
+    w.deaf = true;
+    await pass(LONG + 60_000); // asleep: Spotify is in the old next song
+    w.deaf = false;
+    const read = w.getPlayerState.bind(w);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    w.getPlayerState = async () => { await held; return read(); };
+    const change = p.replaceTail!(1, NEW);
+    await pass(0);
+    if (stopFirst) await p.stop();
+    const next = ['x', 'y', 'z', 'q'].map(track);
+    w.written = next;
+    expect(await p.play(next, { contextUri: LIST })).toBe(true);
+    release();
+    expect(await change).toBeNull();
+    const heard = [w.uri];
+    for (let i = 0; i < 3; i++) { await pass(LONG); heard.push(w.uri); }
+    expect(heard).toEqual(next);
   });
 
   it('the link drops while the playlist\'s song plays on after a change: it is opened again, so the old next song is not left on', async () => {

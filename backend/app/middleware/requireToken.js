@@ -48,7 +48,9 @@ function requireToken(...typs) {
       const { typ, claims } = found;
 
       // The deletion revokes the erase token it came with (H-47), and its retry carries that one: it is still told the account is gone.
-      const revoked = Boolean(claims.jti) && (await isRevoked(claims.jti));
+      // BE-915, when the denylist is silent: an erase token goes by its Device row below, any other by its phone's.
+      const ifSilent = () => (typ === 'erase' ? false : require('../services/auth/devices').sessionEnded(claims.userId ?? claims.uid, claims.did));
+      const revoked = Boolean(claims.jti) && (await isRevoked(claims.jti, { ifSilent }));
       if (revoked && typ !== 'erase') return deny(res, 401, 'UNAUTHENTICATED');
 
       const userId = claims.userId ?? claims.uid;

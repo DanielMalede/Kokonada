@@ -268,13 +268,16 @@ describe('both doors mark first (lockstep)', () => {
     expect(consent).toBeLessThan(body.indexOf('await purgeUserKeys('));
   });
 
-  it('gdpr-delete.js: ConsentRecord is the last collection the real run deletes, before the User doc', () => {
+  // BE-917: the Device is the one exception. It goes after the User, for its row keeps the phone's erase token good until then.
+  it('gdpr-delete.js: ConsentRecord is the last collection the real run deletes before the User doc, and the Device goes after it', () => {
     const realRun = GDPR_DELETE.slice(GDPR_DELETE.indexOf('console.log(`GDPR deletion for userId'));
     const consent = realRun.indexOf('ConsentRecord.deleteMany(');
-    const deletes = [...realRun.matchAll(/(\w+)\.delete(?:Many|One)\(/g)].filter((m) => m[1] !== 'ConsentRecord');
+    const deletes = [...realRun.matchAll(/(\w+)\.delete(?:Many|One)\(/g)].filter((m) => !['ConsentRecord', 'Device'].includes(m[1]));
     expect(deletes.length).toBeGreaterThanOrEqual(12);
     for (const m of deletes) expect({ [m[1]]: m.index < consent }).toEqual({ [m[1]]: true });
     expect(consent).toBeLessThan(realRun.indexOf('User.findByIdAndDelete('));
+    expect(realRun.match(/Device\.deleteMany\(/g)).toHaveLength(1);
+    expect(realRun.indexOf('User.findByIdAndDelete(')).toBeLessThan(realRun.indexOf('Device.deleteMany('));
   });
 });
 

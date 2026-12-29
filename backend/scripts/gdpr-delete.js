@@ -316,8 +316,6 @@ async function main() {
       // RA-1: the address is read BEFORE the User doc goes, so a code that carries no userId yet (a reset or
       // signup code) is found by the keyed hash of it, as erasure.js does.
       const accountEmail = (await User.findById(userId).select('email').lean())?.email;
-      const deviceResult = await Device.deleteMany({ userId });
-      console.log(`  Device: deleted ${deviceResult.deletedCount} document(s)`);
       const emailChangeResult = await EmailChange.deleteMany({ userId });
       console.log(`  EmailChange: deleted ${emailChangeResult.deletedCount} document(s)`);
       const authCodeResult = await AuthCode.deleteMany({ userId });
@@ -339,6 +337,10 @@ async function main() {
         console.log('  User: deleted');
       }
 
+      // BE-917: last, after the User, as the app does (authController.deleteAccount): until then the phone's own erase token still works.
+      const deviceResult = await Device.deleteMany({ userId });
+      console.log(`  Device: deleted ${deviceResult.deletedCount} document(s)`);
+
       appendAudit({
         userId,
         deleted: {
@@ -352,6 +354,8 @@ async function main() {
           vitalSamples:     vitalResult.deletedCount,
           medicalProfile:   medicalResult.deletedCount,
           morningStates:    morningResult.deletedCount,
+          rewardEvents:     rewardResult.deletedCount,
+          personalWeights:  overlayResult.deletedCount,
           musicProfile:     musicResult.deletedCount,
           playlistSessions: playlistResult.deletedCount,
           serveEvents:      serveResult.deletedCount,
@@ -361,6 +365,7 @@ async function main() {
           moments:          resultMoment.deletedCount,
           momentRows:       resultMomentRow.deletedCount,
           momentTracks:     resultMomentTracks.deletedCount,
+          sentenceReports:  resultSentenceReport.deletedCount,
           learningRows:     resultLearningRow.deletedCount,
           nextPlans:        resultNextPlan.deletedCount,
           devices:          deviceResult.deletedCount,

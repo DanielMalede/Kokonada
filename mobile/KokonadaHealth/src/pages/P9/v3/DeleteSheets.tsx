@@ -29,6 +29,8 @@ export function LogoutSheet() {
   const spotifyOwed = useApp((s) => s.spotifyOwed !== null);
   const offline = useApp((s) => !s.online || s.serverDown);
   const [busy, setBusy] = useState(false);
+  // MB-856: with a connection what waits goes now, before the person decides: the lines below are only for what could not be sent.
+  useEffect(() => { void a.flushPending(); }, [a]);
   const unsent = pendingDeletes > 0 || pendingForgets > 0 || withdrawPending || pendingMoments > 0 || pendingReports > 0 || spotifyOwed;
   // L931-933: with something unsent the title is "some things have not been sent yet", and the line for moments says plainly that
   // signing out deletes them from the phone. The line about the requests still owed is there only when one is (L933).

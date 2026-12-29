@@ -32,4 +32,15 @@ describe('RA-1 · scripts/gdpr-delete.js erases the three track-6 collections', 
     expect(src).toMatch(/AuthCode\.deleteMany\(\{ emailHash/);
     for (const key of ['devices', 'emailChanges', 'authCodes']) expect(src).toMatch(new RegExp(`${key}:`));
   });
+
+  // BE-917: the sentence reports were deleted and not counted. Every collection the run deletes is in the audit entry.
+  it('the audit entry counts what every delete of the run took', () => {
+    const run = src.slice(src.indexOf('console.log(`GDPR deletion for userId'));
+    const audit = run.slice(run.indexOf('appendAudit('));
+    const results = [...run.matchAll(/const (\w+) = (?:\w+ \? )?await \w+\.delete(?:Many|One)\(/g)].map((m) => m[1]);
+    expect(results).toEqual(expect.arrayContaining(['resultSentenceReport', 'deviceResult', 'consentResult']));
+    // the two AuthCode counts are added into one before the entry
+    for (const name of results.filter((n) => !n.startsWith('authCode'))) expect(audit).toContain(`${name}.deletedCount`);
+    expect(audit).toContain('sentenceReports:');
+  });
 });

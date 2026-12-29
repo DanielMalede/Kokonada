@@ -195,10 +195,11 @@ describe('RA-1: the release entry index.js is walked too', () => {
     expect(checkPagesBoundary(tree({ ...files, 'index.js': `import App from './App';\nif (__DEV__) {} else { require('${DEV_ROOT}'); }\n` })).code).toBe(1);
   });
 
-  it('the real index.js names no app module beyond App, app.json and the two __DEV__ roots', () => {
+  it('the real index.js names no app module beyond App, app.json, the two __DEV__ roots and the __DEV__ music probe', () => {
     const file = path.join(APP, 'index.js');
     const rel = moduleSpecifiers(fs.readFileSync(file, 'utf8'), file).filter((s: string) => s.startsWith('.')).sort();
-    expect(rel).toEqual(['./App', './app.json', PARITY_ROOT, DEV_ROOT]);
+    // The probe is out of a release bundle: scripts/jest/__tests__/playlistProbeExcluded.test.ts.
+    expect(rel).toEqual(['./App', './app.json', PARITY_ROOT, './src/app/playlistProbe.ts', DEV_ROOT]);
     expect(checkPagesBoundary(APP).closure).toContain('index.js');
   });
 });

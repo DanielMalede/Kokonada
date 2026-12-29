@@ -74,7 +74,9 @@ module.exports = async function authMiddleware(req, res, next) {
     }
 
     // Reject revoked tokens (logged out, or a connect token already spent). (audit F7)
-    if (payload.jti && (await isRevoked(payload.jti))) {
+    // BE-915, when the denylist is silent: a session goes by its phone's row; a connect token, single-use, is refused.
+    const ifSilent = () => (singleUse ? true : require('../services/auth/devices').sessionEnded(payload.userId, payload.did));
+    if (payload.jti && (await isRevoked(payload.jti, { ifSilent }))) {
       return res.status(401).json({ error: 'Token revoked' });
     }
 

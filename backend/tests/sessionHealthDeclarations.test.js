@@ -504,7 +504,7 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     const store = fs.readFileSync(path.join(REPO_ROOT, 'docs/store/play-health-connect-declaration.md'), 'utf8');
     expect(store.split('\n').find((l) => l.startsWith('| Other data types collected |'))).toBe("| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → the installation ID, the installation's public key and the phone's model name (`backend/app/models/Device.js`; purpose App functionality and account security; linked to the user). A push token adds no item and no answer (prose only: its Console home is Device or other IDs, already declared for the installation ID, and the ephemeral setting does not apply; the server accepts a device token in the sign-in body and stores none since R-31, `backend/tests/auth.noPushTokens.test.js`; the shipped app sends none). |");
     // The push-token statement in the Data safety list of the privacy declarations says the same.
-    expect(doc().split('\n').find((l) => l.startsWith('  - Device or other IDs →'))).toContain("A push token is prose only and adds no Console item (its Console home is Device or other IDs, already declared above for the installation ID; the ephemeral setting does not apply): the server accepts a device token in the sign-in body and stores none since R-31 (`backend/app/controllers/authController.js:103`, `backend/tests/auth.noPushTokens.test.js`), and the shipped app sends none (no push library and no `deviceToken` field in `mobile/KokonadaHealth/src`).");
+    expect(doc().split('\n').find((l) => l.startsWith('  - Device or other IDs →'))).toContain("A push token is prose only and adds no Console item (its Console home is Device or other IDs, already declared above for the installation ID; the ephemeral setting does not apply): the server accepts a device token in the sign-in body and stores none since R-31 (`backend/app/controllers/authController.js:111`, `backend/tests/auth.noPushTokens.test.js`), and the shipped app sends none (no push library and no `deviceToken` field in `mobile/KokonadaHealth/src`).");
     expect(fs.existsSync(path.join(__dirname, 'auth.noPushTokens.test.js'))).toBe(true);
   });
 
@@ -630,7 +630,7 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
       [`${EXPORT}:70-72;`, () => expect(span(EXPORT, 70, 72)).toContain('Deliberately excludes OAuth token blobs\n// (spotifyToken/youtubeMusicToken/wearableToken)')],
       [`exported ${EXPORT}:25,57 `, () => { expect(span(EXPORT, 25)).toContain("require('../../models/ConsentRecord')"); expect(span(EXPORT, 57)).toContain('{ model: ConsentRecord },'); }],
       [`erased ${ERASURE}:22,157;`, () => { expect(span(ERASURE, 22)).toContain("require('../../models/ConsentRecord')"); expect(span(ERASURE, 157)).toContain('await ConsentRecord.deleteMany({ userId });'); }],
-      [`${EXPORT}:42-68,87-113`, () => { expect(span(EXPORT, 42, 68)).toMatch(/^const COLLECTIONS = \[[\s\S]*\{ model: ConsentRecord \}[\s\S]*\];$/); expect(span(EXPORT, 87, 113)).toMatch(/^async function exportUserData\(userId\) \{/); }],
+      [`${EXPORT}:42-69,88-114`, () => { expect(span(EXPORT, 42, 69)).toMatch(/^const COLLECTIONS = \[[\s\S]*\{ model: ConsentRecord \}[\s\S]*\];$/); expect(span(EXPORT, 88, 114)).toMatch(/^async function exportUserData\(userId\) \{/); }],
       [`${ROUTES}:84,88 (requireConsent`, () => { expect(span(ROUTES, 84)).toContain('requireConsent(HEALTH_CONSENT), appleHealthPush'); expect(span(ROUTES, 88)).toContain('requireConsent(HEALTH_CONSENT), healthBatchIngest'); }],
       [`${ROUTES}:22,84,88;`, () => expect(span(ROUTES, 22)).toContain("const requireConsent = require('../middleware/requireConsent');")],
     ];
@@ -638,8 +638,8 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
       expect(d).toContain(cite);
       holds();
     }
-    expect(d.split(`${EXPORT}:42-68,87-113`)).toHaveLength(3); // the Export bullet and the Play access answer
-    for (const stale of [`${EXPORT}:32 `, `${EXPORT}:38-40`, `${EXPORT}:23,41`, `${ERASURE}:21,96`, `${EXPORT}:26-79`, `${ROUTES}:79,83`, `${ROUTES}:21-24,79,83`]) {
+    expect(d.split(`${EXPORT}:42-69,88-114`)).toHaveLength(3); // the Export bullet and the Play access answer
+    for (const stale of [`${EXPORT}:32 `, `${EXPORT}:38-40`, `${EXPORT}:23,41`, `${ERASURE}:21,96`, `${EXPORT}:26-79`, `${EXPORT}:42-68,87-113`, `${ROUTES}:79,83`, `${ROUTES}:21-24,79,83`]) {
       expect(d).not.toContain(stale);
     }
     // R287-6, C287-4: the Play declaration's citations, re-anchored on the same code.
@@ -647,15 +647,15 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     const store = fs.readFileSync(path.join(REPO_ROOT, 'docs/store/play-health-connect-declaration.md'), 'utf8');
     const storeCites = [
       [`${ROUTES}:88 (medical-profile backfill)`, () => expect(span(ROUTES, 88)).toContain('requireConsent(HEALTH_CONSENT), healthBatchIngest')],
-      [`${AUTH}:211-244;`, () => { expect(span(AUTH, 211)).toBe('exports.deleteAccount = async (req, res, next) => {'); expect(span(AUTH, 244)).toBe('};'); }],
-      [`${ERASURE}:69-172 `, () => { expect(span(ERASURE, 69)).toBe('async function eraseUserChildData(userId, { emailHash } = {}) {'); expect(span(ERASURE, 157)).toContain('await ConsentRecord.deleteMany({ userId });'); expect(span(ERASURE, 158)).toContain('await purgeUserKeys(userId);'); expect(span(ERASURE, 163, 167)).toContain('publishAccountErased(userId)'); expect(span(ERASURE, 172)).toBe("}"); }],
-      [`${EXPORT}:42-68,87-113;`, () => { expect(span(EXPORT, 42)).toBe('const COLLECTIONS = ['); expect(span(EXPORT, 87)).toBe('async function exportUserData(userId) {'); }],
+      [`${AUTH}:231-264;`, () => { expect(span(AUTH, 231)).toBe('exports.deleteAccount = async (req, res, next) => {'); expect(span(AUTH, 264)).toBe('};'); }],
+      [`${ERASURE}:69-172 `, () => { expect(span(ERASURE, 69)).toBe('async function eraseUserChildData(userId, { emailHash, keepDevice = false } = {}) {'); expect(span(ERASURE, 157)).toContain('await ConsentRecord.deleteMany({ userId });'); expect(span(ERASURE, 158)).toContain('await purgeUserKeys(userId);'); expect(span(ERASURE, 163, 167)).toContain('publishAccountErased(userId)'); expect(span(ERASURE, 172)).toBe("}"); }],
+      [`${EXPORT}:42-69,88-114;`, () => { expect(span(EXPORT, 42)).toBe('const COLLECTIONS = ['); expect(span(EXPORT, 88)).toBe('async function exportUserData(userId) {'); }],
     ];
     for (const [cite, holds] of storeCites) {
       expect(store).toContain(cite);
       holds();
     }
-    for (const stale of [`${ROUTES}:81`, `${AUTH}:220-245`, `${ERASURE}:33-49`, `${EXPORT}:26-79`, `${ERASURE}:69-157`, 'routes/auth.js:24']) {
+    for (const stale of [`${ROUTES}:81`, `${AUTH}:220-245`, `${AUTH}:211-244`, `${ERASURE}:33-49`, `${EXPORT}:26-79`, `${ERASURE}:69-157`, 'routes/auth.js:24']) {
       expect(store).not.toContain(stale);
     }
   });
@@ -689,8 +689,8 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
 
   it('every marker names a TASKS row that is open, and the markers are not vacuous', () => {
     const ids = markers();
-    // Round 9: the join's code closed BE-560, 567, 568, 571, 572, 573, 650 and 652; round 10 closed BE-566; these are the markers still true.
-    expect(ids).toEqual(['BE-651', 'BE-653', 'MB-467', 'MB-487', 'MB-520']);
+    // Round 9: the join's code closed BE-560, 567, 568, 571, 572, 573, 650 and 652; round 10 closed BE-566; these are the markers still true. The last pass: MB-487 and MB-520 are in the code now.
+    expect(ids).toEqual(['BE-651', 'BE-653', 'MB-467']);
     const wrong = ids.filter((id) => rowState(id) !== ' ').map((id) => `${id}: ${rowState(id) === 'x' ? 'closed, its marker stands' : 'no row'}`);
     expect(wrong).toEqual([]);
   });
@@ -835,7 +835,7 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
 
   it('item 1: Kokonada never deletes the playlist; the declarations say so and the code has no way to', () => {
     const privacy = doc();
-    expect(privacy).toContain("Kokonada never deletes it, on a disconnect, on a refusal on Spotify's side or on an account deletion (owner ruling 2026-12-22). **PENDING COPY FIX MB-467: the in-app copy will say that the playlist stays in the user's Spotify and that the user can delete it there; today it says \"we will try to remove it\" (`spotify.intro`, `spoff.body`, `del.spotify`); true only once MB-467 lands.**");
+    expect(privacy).toContain("Kokonada never deletes it, on a disconnect, on a refusal on Spotify's side or on an account deletion (owner ruling 2026-12-22). **PENDING COPY FIX MB-467: the in-app copy will say that the playlist stays in the user's Spotify and that the user can delete it there; today `spotify.intro` says the playlist stays and `spoff.body` that it can be deleted in Spotify, and `del.spotify` still says \"we will try to remove it\"; true only once MB-467 lands.**");
     const playlist = app('services/spotifySessionPlaylist.js');
     expect(Object.keys(require('../app/services/spotifySessionPlaylist')).sort()).toEqual(['PLAYLIST_NAME', '_resetCreateUncertain', 'rewriteSessionPlaylist', 'writeSessionPlaylist']); // BE-417: the rewrite replaces the songs of the same playlist and deletes nothing
     // The one `.delete(` is the in-memory map of a create that is uncertain (`_createUncertainUntil`), not a Spotify call.
@@ -846,20 +846,20 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
     const row = tasks().split('\n').find((l) => l.startsWith('- [ ] `MB-467`'));
     for (const cite of ['strings.ts:538', 'strings.ts:555', 'strings.account.ts:199', 'docs/build-plan/digest/sheets.md:364', ':496', 'strings.account.ts:155', '`strings.ts:381', 'CONSENT_SCREEN_VERSION', 'CURRENT_CONSENT_VERSION']) expect(row).toContain(cite);
     const strings = read('mobile/KokonadaHealth/src/i18n/v3/strings.ts');
-    expect(strings.split('\n')[537]).toContain("'spotify.intro'");
-    expect(strings.split('\n')[554]).toContain("'spoff.body'");
-    expect(read('mobile/KokonadaHealth/src/i18n/v3/strings.account.ts').split('\n')[198]).toContain("'del.spotify'");
-    expect(strings.split('\n')[380]).toContain("'consent.s.keep.body'");
-    expect(read('mobile/KokonadaHealth/src/i18n/v3/strings.account.ts').split('\n')[154]).toContain("'vault.k.tuningFor'");
+    expect(strings.split('\n')[718]).toContain("'spotify.intro'");
+    expect(strings.split('\n')[738]).toContain("'spoff.body'");
+    expect(read('mobile/KokonadaHealth/src/i18n/v3/strings.account.ts').split('\n')[233]).toContain("'del.spotify'");
+    expect(strings.split('\n')[539]).toContain("'consent.s.keep.body'");
+    expect(read('mobile/KokonadaHealth/src/i18n/v3/strings.account.ts').split('\n')[186]).toContain("'vault.k.tuningFor'");
   });
 
   it('item 2: the withdrawal scope is read broadly, keeps the grant ID and the ledger, and names the residuals', () => {
     const bullet = withdrawalBullet();
     for (const phrase of [
-      'A withdrawal erases every other heart-rate-derived trace, read broadly (owner ruling 2026-12-22), each step under its own failure token (`services/privacy/consent.js:248-274`)',
-      "the whole `moodKey` of a heart-rate session (null, so the Live mark `bio:` goes too, and the marks that earlier withdrawals left are cleared: the session-health step, `sessionHealthPolicy.js:49-50,166-170`), `bio:affect:` (`bio-affect`), the `pool:` heart-rate-band keys (`hr-pools`) and the learning ledger's `hr` rows (`hr-learning`)",
+      'A withdrawal erases every other heart-rate-derived trace, read broadly (owner ruling 2026-12-22), each step under its own failure token (`services/privacy/consent.js:248-276`)',
+      "the whole `moodKey` of a heart-rate session (null, so the Live mark `bio:` goes too, and the marks that earlier withdrawals left are cleared: the session-health step, `sessionHealthPolicy.js:49-50,166-170`), `bio:affect:` (`bio-affect`), the `pool:` heart-rate-band keys (`hr-pools`), the learning ledger's `hr` rows (`hr-learning`) and the sentence reports whose sentence speaks of the heart rate or the strap (`sentence-reports`)",
       "It keeps the learning ledger's rows from taps, answers and steers, which hold no heart rate, and the consent grant ID in a moment's plan, as proof of consent. The activity chips the user chose stay, being the user's own choice (owner ruling 2026-12-22), and a profile a stopped job left is closed through `BE-027` and `BE-029`.",
-      "Left over, and disclosed here: application logs (the `[consent-withdrawal]` line, `backend/app/services/privacy/consent.js:286-294`, names a keyed pseudonym of the user ID and counts), the `ConsentRecord` rows of the grant and of the withdrawal (kept until the account is deleted), database backups and the Atlas and Railway snapshots (their retention is unrecorded), the event-log entries of the state recompute jobs (2 days), a pool or an estimate that a generation or a job already running writes after the withdrawal (12 hours and 2 hours), a step recorded as pending, which nothing retries (TASKS `BE-599`), the traces of a withdrawal made before these steps existed (TASKS `DAN-177`), and, for a withdrawal of a grant that a newer grant replaced, the session data of that era (TASKS `BE-597`)",
+      "Left over, and disclosed here: application logs (the `[consent-withdrawal]` line, `backend/app/services/privacy/consent.js:285-292`, names a keyed pseudonym of the user ID and counts), the `ConsentRecord` rows of the grant and of the withdrawal (kept until the account is deleted), database backups and the Atlas and Railway snapshots (their retention is unrecorded), the event-log entries of the state recompute jobs (2 days), a pool or an estimate that a generation or a job already running writes after the withdrawal (12 hours and 2 hours), a step recorded as pending, which nothing retries (TASKS `BE-599`), the traces of a withdrawal made before these steps existed (TASKS `DAN-177`), and, for a withdrawal of a grant that a newer grant replaced, the session data of that era (TASKS `BE-597`)",
     ]) expect(bullet).toContain(phrase);
     expect(bullet).not.toMatch(/PENDING CODE FIX BE-567/);
     const row = tasks().split('\n').find((l) => l.startsWith('- [ ] `BE-567`'));
@@ -868,19 +868,21 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
 
   it('item 3: MomentTracks holds IDs only (BE-571, merged); the 29-day window is the code\'s', () => {
     const row = retentionRows().find((l) => l.startsWith('| Tracks that played in a moment'));
-    expect(row).toContain("The row holds the provider's track ID only, with no title, artist or length (the schema refuses any other field, `backend/app/models/MomentTracks.js:14-16`; `momentRepo.saveTracks` drops them, `backend/app/repositories/momentRepo.js:121-137`; History's answer is `tracks: [{ id }]`, `backend/app/controllers/momentsController.js:90`), so the 29-day window holds IDs only (owner ruling 2026-12-22).");
+    expect(row).toContain("The row holds the provider's track ID only, with no title, artist or length (the schema refuses any other field, `backend/app/models/MomentTracks.js:14-16`; `momentRepo.saveTracks` drops them, `backend/app/repositories/momentRepo.js:188-204`; History's answer is `tracks: [{ id }]`, `backend/app/controllers/momentsController.js:105`), so the 29-day window holds IDs only (owner ruling 2026-12-22).");
     expect(row).toContain('**29 days** after the row was written (`PROVIDER_CONTENT_MAX_DAYS`)');
     expect(row).not.toMatch(/PENDING CODE FIX/);
-    // The title and artist History draws are fetched by ID in the app: that half is the marker MB-487 until a source does it.
-    expect(row).toContain('**PENDING COPY FIX MB-487**');
+    // The title and artist History draws are asked of Spotify by ID for one look, through the server (H-12), and kept nowhere.
+    expect(row).toContain('the app asks `GET /api/moments/:momentId/tracks` for its own moment');
+    expect(row).toContain('which it does not store, cache or log');
+    expect(row).not.toContain('PENDING COPY FIX MB-487');
     expect(rowState('BE-571')).not.toBe(null);
     expect(rowState('MB-487')).toBe(' ');
   });
 
   it('items 5 and 6: one learning number, 90 days from the set it came from; an answer past it writes no row', () => {
     const row = retentionRows().find((l) => l.startsWith('| Learning ledger'));
-    expect(row).toContain('**90 days** after the set it came from, for every account, and not renewed by use (`LEARN_RETENTION_DAYS`, `backend/app/services/set/params.js:74`; owner ruling 2026-12-22): one window for everyone, because the server holds no age.');
-    expect(row).toContain('An answer to a moment older than this window is kept on the moment, and no learning row is written for it (owner ruling 2026-12-22): `services/learning/ledger.js` `writeAnswer` returns `written: 0` past the window (`:97-101`), called from `controllers/momentsController.js:119`');
+    expect(row).toContain('**90 days** after the set it came from, for every account, and not renewed by use (`LEARN_RETENTION_DAYS`, `backend/app/services/set/params.js:91`; owner ruling 2026-12-22): one window for everyone, because the server holds no age.');
+    expect(row).toContain('An answer to a moment older than this window is kept on the moment, and no learning row is written for it (owner ruling 2026-12-22): `services/learning/ledger.js` `writeAnswer` returns `written: 0` past the window (`:97-101`), called from `controllers/momentsController.js:134`');
     expect(row).not.toMatch(/PENDING CODE FIX BE-(?:568|572|573)/);
     for (const [model, env] of [['RewardEvent', 'REWARD_EVENT_RETENTION_DAYS'], ['PersonalWeights', 'PERSONAL_WEIGHTS_RETENTION_DAYS']]) {
       const r = retentionRows().find((l) => l.includes(`(\`${model}\`)`));
@@ -931,6 +933,11 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
     expect(adapter).toMatch(/const rhr = Number\(s\.restingHeartRateInBeatsPerMinute\);/);
     // The HealthKit contract accepts hrv and the sleep types; there is no HealthKit client in the app.
     expect(app('services/wearable/healthBatchContract.js')).toMatch(/'hrv',\s*\n\s*'sleep_deep'/);
+    // SEC-BP-3: and the upload door drops every upsert outside the grant's two categories before any store.
+    expect(app('services/wearable/healthBatchContract.js')).toContain("&& (s.operation === 'delete' || CONSENT_DATA_CATEGORIES.includes(s.type)));");
+    expect(app('controllers/integrationsController.js')).toContain('const samples = withinGrant(batch.samples);');
+    expect(d).toContain('the server drops an `hrv` sample at the upload door before any store');
+    expect(d).not.toContain('the server would still map an `hrv` sample');
     expect(JSON.parse(read('mobile/KokonadaHealth/package.json')).dependencies).not.toHaveProperty('react-native-health');
     // The consent screen's list is the one BE-566 corrected (round 10): two categories, version 2.
     expect(d).toContain('The consent screen\'s category list is the two the app reads, `heart_rate` and `resting_heart_rate`');
@@ -1008,7 +1015,8 @@ describe('round 4: the gate sees every marker, and the statements rest on the co
         expect(text.slice(m.index, m.index + 60)).toMatch(/^PENDING (?:CODE|COPY) FIX\s+`?\*{0,2}(?:BE|MB)-\d+/);
       }
     }
-    expect(seen).toBeGreaterThanOrEqual(20);
+    // Exact, so a marker added or dropped is counted on purpose (20 and more until MB-487's and MB-520's were met by code).
+    expect(seen).toBe(17);
     // The COPY kind is used (the gate is not the old BE-only one).
     expect(DOCS.map(read).join('\n')).toMatch(/PENDING COPY FIX\s+\*{0,2}MB-467/);
   });
@@ -1047,19 +1055,28 @@ describe('round 4: the gate sees every marker, and the statements rest on the co
     expect(inventory).toContain('`PlaylistSession.contextPrompt` (free text) is written by no current run; a row written before DEC-208 and DEC-215 can still hold the user\'s text');
   });
 
-  it('the journal\'s 30 days on the phone is unverified: a row, an open item in the free-text row, and no journal store in the app', () => {
+  it('the journal\'s 30 days on the phone: a row, an open item until a device shows it, and the store\'s own code facts', () => {
     const row = taskRow('MB-488');
     expect(row).toContain('no code that stores or removes journal words was found in the app');
     expect(read(PD)).toContain('(TASKS `MB-488`). <!-- NEEDS VERIFICATION: the 30-day removal of journal words on the phone (TASKS MB-488)');
-    // The code fact: only the wire, the moments client and the strings mention the journal in the app's source.
+    // The code facts: a store on the phone, 30 days and 500 characters, pruned when the app starts, comes back and opens a
+    // note, erased at a sign-out, an account switch and a deletion; the journal's words are on no wire.
+    const store = read('mobile/KokonadaHealth/src/storage/wordsStore.ts');
+    expect(store).toContain('export const WORDS_DAYS = 30;');
+    expect(store).toContain('export const WORDS_MAX = 500;');
+    expect(store).not.toMatch(/fetch\(|XMLHttpRequest|http\.request/);
+    const appStore = read('mobile/KokonadaHealth/src/state/v3/appStore.ts');
+    expect(appStore).toContain('if (active) kept()?.prune();');
+    expect(appStore.match(/WordsStore\.eraseAll\(/g).length).toBeGreaterThanOrEqual(2);
+    for (const phrase of ['`mobile/KokonadaHealth/src/storage/wordsStore.ts`', '30 days, `WORDS_DAYS`', 'they are never sent to Kokonada']) expect(read(PD)).toContain(phrase);
     const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) return e.name === '__tests__' ? [] : walk(p);
       return /\.tsx?$/.test(e.name) ? [p] : [];
     });
     const mentions = walk(path.join(REPO_ROOT, 'mobile/KokonadaHealth/src')).filter((f) => /journal/i.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(path.join(REPO_ROOT, 'mobile/KokonadaHealth/src'), f).replace(/\\/g, '/')).sort();
-    expect(mentions).toEqual(['i18n/v3/strings.account.ts', 'net/momentsApi.ts', 'net/wire.ts']);
-    // The row names the next free ID above it; MB-487 (History's track line, fetched by ID) is cited by the declarations, with a marker.
+    expect(mentions).toEqual(['app/exportFiles.ts', 'i18n/v3/exportFields.ts', 'i18n/v3/strings.account.ts', 'native/exportFile.ts', 'net/momentsApi.ts', 'net/wire.ts']);
+    // The row names the next free ID above it; MB-487 (History's track line) stays a row of TASKS.
     const header = tasks().split('\n').find((l) => l.startsWith('**Next free IDs:**'));
     expect(Number(header.match(/`MB-(\d+)`/)[1])).toBeGreaterThan(488);
     expect(taskRow('MB-487')).not.toBeNull();
@@ -1067,7 +1084,7 @@ describe('round 4: the gate sees every marker, and the statements rest on the co
 
   it('the push token: the server accepts the field and stores none, and the shipped app sends none', () => {
     const auth = app('controllers/authController.js').split('\n');
-    expect(auth[102]).toContain('R-31: no push token is stored (no FCM); a device token in the body is ignored.');
+    expect(auth[110]).toContain('R-31: no push token is stored (no FCM); a device token in the body is ignored.');
     const pkg = JSON.parse(read('mobile/KokonadaHealth/package.json')).dependencies;
     for (const dep of Object.keys(pkg)) expect(dep).not.toMatch(/firebase|notifee|expo-notifications|push-notification|onesignal/i);
     const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -1077,7 +1094,7 @@ describe('round 4: the gate sees every marker, and the statements rest on the co
     });
     const sends = walk(path.join(REPO_ROOT, 'mobile/KokonadaHealth/src')).filter((f) => /deviceToken|pushToken/.test(fs.readFileSync(f, 'utf8')));
     expect(sends).toEqual([]);
-    expect(read(PD)).toContain('the server accepts a device token in the sign-in body and stores none (`backend/app/controllers/authController.js:103`, `backend/tests/auth.noPushTokens.test.js`); the shipped app sends none (no push library and no `deviceToken` field in `mobile/KokonadaHealth/src`)');
+    expect(read(PD)).toContain('the server accepts a device token in the sign-in body and stores none (`backend/app/controllers/authController.js:111`, `backend/tests/auth.noPushTokens.test.js`); the shipped app sends none (no push library and no `deviceToken` field in `mobile/KokonadaHealth/src`)');
     expect(read(PD)).not.toContain('the sign-in receives the app\'s device token');
     expect(read(PD)).not.toContain('the sign-in still receives one from the app');
     expect(read(PLAY)).not.toContain('the sign-in receives one and stores none');
@@ -1156,8 +1173,9 @@ describe('round 4: the gate sees every marker, and the statements rest on the co
     // The keys and lines MB-467 cites hold the keys it names.
     const strings = read('mobile/KokonadaHealth/src/i18n/v3/strings.ts').split('\n');
     const account = read('mobile/KokonadaHealth/src/i18n/v3/strings.account.ts').split('\n');
-    for (const [n, key] of [[373, 'consent.s.what.body'], [379, 'consent.s.sees.body'], [381, 'consent.s.keep.body'], [394, 'wd.body'], [402, 'wd.retryServer'], [460, 'learned.keep'], [461, 'learned.keepMinor'], [462, 'learned.rowsNote'], [538, 'spotify.intro'], [555, 'spoff.body']]) expect(strings[n - 1]).toContain(`'${key}'`);
-    for (const [n, key] of [[147, 'vault.k.wordsFor'], [155, 'vault.k.tuningFor'], [156, 'vault.k.tuningMinor'], [158, 'vault.k.baselineFor'], [197, 'del.body'], [199, 'del.spotify'], [299, 'doc.s.long.body']]) expect(account[n - 1]).toContain(`'${key}'`);
+    for (const [n, key] of [[532, 'consent.s.what.body'], [538, 'consent.s.sees.body'], [540, 'consent.s.keep.body'], [554, 'wd.body'], [562, 'wd.retryServer'], [623, 'learned.keep'], [624, 'learned.rowsNote'], [719, 'spotify.intro'], [739, 'spoff.body']]) expect(strings[n - 1]).toContain(`'${key}'`);
+    for (const [n, key] of [[179, 'vault.k.wordsFor'], [187, 'vault.k.tuningFor'], [189, 'vault.k.baselineFor'], [232, 'del.body'], [234, 'del.spotify'], [350, 'doc.s.long.body']]) expect(account[n - 1]).toContain(`'${key}'`);
+    expect(strings.join('\n') + account.join('\n')).not.toMatch(/'learned\.keepMinor'|'vault\.k\.tuningMinor'/);
     // The sessions row: no route deletes a single session (the claim the copy row rests on).
     const walkJs = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkJs(path.join(dir, e.name)) : [path.join(dir, e.name)]));
     const routeFiles = walkJs(path.join(APP, 'routes')).filter((f) => f.endsWith('.js'));
@@ -1205,7 +1223,7 @@ describe('round 4: the gate sees every marker, and the statements rest on the co
     // The code fact: the log line the residual names. Round 9: the join pseudonymizes it (BE-652), at the lines the declarations cite.
     const consent = app('services/privacy/consent.js').split('\n');
     expect(consent.join('\n')).not.toMatch(/\[consent-withdrawal\] user=\$\{userId\}/);
-    expect(consent[286]).toContain('[consent-withdrawal] user=${withdrawalLogId(userId)}');
+    expect(consent[285]).toContain('[consent-withdrawal] user=${withdrawalLogId(userId)}');
     expect(taskRow('BE-565')).toContain('to treat them as health data in every market, which is the standing treatment');
     expect(read(PD)).toContain('the traces are treated as health data in every market (owner ruling 2026-12-22), and whether the law agrees is a question for counsel (TASKS `BE-565`)');
     expect(read(PD)).not.toContain('the legal classification stays open');
@@ -1245,39 +1263,39 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
   it('C4-1: each AndroidManifest.xml cite in the drafts names lines that hold what the cite says', () => {
     const span = (from, to = from) => lineSpan(MANIFEST, from, to);
     const HOLDS = {
-      '4-12': () => {
+      '4-16': () => {
         expect(span(4)).toContain('android.permission.INTERNET');
-        expect(span(11)).toContain('android.permission.health.READ_HEART_RATE"');
-        expect(span(12)).toContain('android.permission.health.READ_RESTING_HEART_RATE');
+        expect(span(15)).toContain('android.permission.health.READ_HEART_RATE"');
+        expect(span(16)).toContain('android.permission.health.READ_RESTING_HEART_RATE');
       },
-      '19-21': () => {
-        expect(span(19)).toContain('android.permission.BLUETOOTH" android:maxSdkVersion="30"');
-        expect(span(20)).toContain('android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"');
-        expect(span(21)).toContain('android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"');
+      '23-25': () => {
+        expect(span(23)).toContain('android.permission.BLUETOOTH" android:maxSdkVersion="30"');
+        expect(span(24)).toContain('android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"');
+        expect(span(25)).toContain('android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"');
       },
-      '25-26': () => {
-        expect(span(25)).toContain('uses-permission-sdk-23 android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove"');
-        expect(span(26)).toContain('uses-permission-sdk-23 android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove"');
+      '29-30': () => {
+        expect(span(29)).toContain('uses-permission-sdk-23 android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove"');
+        expect(span(30)).toContain('uses-permission-sdk-23 android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove"');
       },
-      // Round 9: the share provider (the picture of a shared moment) sits at 101-111, the rationale at 113-134.
-      '101-111': () => {
-        expect(span(101)).toContain('Sharing a moment');
-        expect(span(103, 109)).toContain('android:name=".share.ShareFileProvider"');
-        expect(span(103, 109)).toContain('android:exported="false"');
-        expect(span(103, 109)).toContain('android:grantUriPermissions="true"');
-        expect(span(103, 111)).toContain('@xml/share_paths');
-        expect(span(111)).toContain('</provider>');
+      // The share provider (the picture of a shared moment) sits at 105-115, the rationale at 117-138.
+      '105-115': () => {
+        expect(span(105)).toContain('Sharing a moment');
+        expect(span(107, 113)).toContain('android:name=".share.ShareFileProvider"');
+        expect(span(107, 113)).toContain('android:exported="false"');
+        expect(span(107, 113)).toContain('android:grantUriPermissions="true"');
+        expect(span(107, 115)).toContain('@xml/share_paths');
+        expect(span(115)).toContain('</provider>');
       },
-      '113-134': () => {
-        expect(span(113)).toContain('The privacy policy, as Health Connect opens it');
-        expect(span(115)).toContain('<activity');
-        expect(span(115, 121)).toContain('androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE');
-        expect(span(125, 130)).toContain('android:name="ViewPermissionUsageActivity"');
-        expect(span(134)).toContain('</activity-alias>');
+      '117-138': () => {
+        expect(span(117)).toContain('The privacy policy, as Health Connect opens it');
+        expect(span(119)).toContain('<activity');
+        expect(span(119, 125)).toContain('androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE');
+        expect(span(129, 134)).toContain('android:name="ViewPermissionUsageActivity"');
+        expect(span(138)).toContain('</activity-alias>');
       },
-      '33-39,93-96': () => {
-        for (const perm of ['POST_NOTIFICATIONS', 'FOREGROUND_SERVICE"', 'FOREGROUND_SERVICE_CONNECTED_DEVICE', 'USE_BIOMETRIC']) expect(span(36, 39)).toContain(`android.permission.${perm}`);
-        expect(span(93, 96)).toContain('android:foregroundServiceType="connectedDevice"');
+      '37-43,97-100': () => {
+        for (const perm of ['POST_NOTIFICATIONS', 'FOREGROUND_SERVICE"', 'FOREGROUND_SERVICE_CONNECTED_DEVICE', 'USE_BIOMETRIC']) expect(span(40, 43)).toContain(`android.permission.${perm}`);
+        expect(span(97, 100)).toContain('android:foregroundServiceType="connectedDevice"');
       },
     };
     let seen = 0;
@@ -1289,17 +1307,17 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
       }
     }
     expect(seen).toBeGreaterThanOrEqual(8);
-    for (const stale of ['AndroidManifest.xml:70-95', 'AndroidManifest.xml:28-33']) {
+    for (const stale of ['AndroidManifest.xml:70-95', 'AndroidManifest.xml:28-33', 'AndroidManifest.xml:113-134', 'AndroidManifest.xml:101-111', 'AndroidManifest.xml:19-21']) {
       expect(read(PD)).not.toContain(stale);
       expect(read(PLAY)).not.toContain(stale);
     }
     // The location note and the Play note cite the cap and the removal by their own lines.
     for (const rel of [PD, PLAY]) {
-      expect(read(rel)).toContain('the cap: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:19-21 (`ACCESS_FINE_LOCATION` with `maxSdkVersion="30"` at :21); the removal of the two library entries: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:25-26');
+      expect(read(rel)).toContain('the cap: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:23-25 (`ACCESS_FINE_LOCATION` with `maxSdkVersion="30"` at :25); the removal of the two library entries: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:29-30');
     }
-    expect((read(PLAY).match(/AndroidManifest\.xml:113-134/g) || []).length).toBe(2);
-    expect((read(PLAY).match(/AndroidManifest\.xml:101-111/g) || []).length).toBe(1);
-    expect((read(PD).match(/AndroidManifest\.xml:101-111/g) || []).length).toBe(1);
+    expect((read(PLAY).match(/AndroidManifest\.xml:117-138/g) || []).length).toBe(2);
+    expect((read(PLAY).match(/AndroidManifest\.xml:105-115/g) || []).length).toBe(1);
+    expect((read(PD).match(/AndroidManifest\.xml:105-115/g) || []).length).toBe(1);
     expect(read(PD) + read(PLAY)).not.toContain('101-122');
   });
 
@@ -1359,8 +1377,8 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
     it('the cites the drafts give for the v2 path hold', () => {
       expect(lineSpan(`${MOBILE}App.tsx`, 32)).toContain('{PEBBLE_APP_ENABLED ? <PebbleEntry /> : <AppFlow />}');
       expect(lineSpan(`${MOBILE}src/app/flags.ts`, 5)).toContain('export const PEBBLE_APP_ENABLED = true;');
-      expect(lineSpan('backend/app/sockets/biometricHandler.js', 2084)).toContain("state.lastTextPrompt  = '';");
-      expect(lineSpan('backend/app/sockets/biometricHandler.js', 1256)).toContain('if (!set) writes.push(PlaylistSession.create({');
+      expect(lineSpan('backend/app/sockets/biometricHandler.js', 2317)).toContain("state.lastTextPrompt  = '';");
+      expect(lineSpan('backend/app/sockets/biometricHandler.js', 1342)).toContain('if (!set) writes.push(PlaylistSession.create({');
       expect(lineSpan(`${MOBILE}src/net/socketClient.ts`, 558, 561)).toContain('taps: intent.taps,');
       expect(lineSpan(`${MOBILE}src/net/socketClient.ts`, 558, 561)).toContain('admitContextKey(intent.activity)');
       const free = read(PD).split('\n').find((l) => l.startsWith('| Session free text (`PlaylistSession.contextPrompt`)'));
@@ -1369,8 +1387,8 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
         'no longer sends the typed text: its `emotion_update` carries the taps and the activity chip only (`net/socketClient.ts:558-561`)',
         'the words are not persisted (`MB-493`)',
         '`src/net/__tests__/socketClient.noText.test.ts` and `src/__tests__/noTypedTextOnTheWire.test.ts` pin it (`MB-489`, owner ruling 2026-12-22)',
-        'The server also empties a `textPrompt` that an older build sends (`biometricHandler.js:2084`).',
-        'a v3 set writes no `PlaylistSession` (`sockets/biometricHandler.js:1256`)',
+        'The server also empties a `textPrompt` that an older build sends (`biometricHandler.js:2317`).',
+        'a v3 set writes no `PlaylistSession` (`sockets/biometricHandler.js:1342`)',
       ]) expect(free).toContain(phrase);
       expect(free).not.toMatch(/PENDING CODE FIX BE-650/);
       expect(free).not.toContain('the v2 client is not part of the filed build');
@@ -1415,8 +1433,8 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
       expect(app('config/features.js')).toContain("const isOn = (name) => process.env[name] === 'true';");
       expect(lineSpan('backend/app/models/LearningRow.js', 28)).toContain("enum: ['plan', 'steer', 'answer', 'hr']");
       expect(lineSpan('backend/app/services/learning/ledger.js', 85)).toContain("'hr', 'energy'");
-      expect(lineSpan('backend/app/services/set/params.js', 75)).toContain('HR_ROW_RETENTION_DAYS: 30,');
-      expect(lineSpan('backend/app/services/privacy/consent.js', 269)).toContain("['hr-learning', () => eraseHrLearning({ userId })],");
+      expect(lineSpan('backend/app/services/set/params.js', 92)).toContain('HR_ROW_RETENTION_DAYS: 30,');
+      expect(lineSpan('backend/app/services/privacy/consent.js', 268)).toContain("['hr-learning', () => eraseHrLearning({ userId })],");
       // The `hr` writing path is gated by the switch (the follow window and the set's own end).
       expect(app('services/learning/hrLearnTap.js')).toContain('if (!features.hrLearningEnabled()) {');
       expect(app('services/set/setEngine.js')).toContain('if (!features.hrLearningEnabled() || !s || s.userId !== uid) return null;');
@@ -1425,10 +1443,10 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
     it('the heart-rate learning is described as the owner ruled: the body\'s response only, never a skip, 30 days, 90 days for the rest, fromHeart', () => {
       for (const phrase of [
         "**Heart-rate learning (owner rulings of 2026-12-22, round 4 and 4c). Built, and switched off:** the ledger's kinds are `plan`, `steer`, `answer` and `hr` (`backend/app/models/LearningRow.js:28`); a set's end writes one `hr` row per condition (`services/learning/ledger.js:85`) from the body's response to the set's chosen direction, never a skip (B1), and only while `HR_LEARNING_ENABLED` is `true` (`backend/app/config/features.js:19`; off unless the environment says `true`) and the user's current grant is the one the set's plan ran under.",
-        "**PENDING CODE FIX BE-651 — true only once the release runs with the switch on and a consent version that names personalization is current (TASKS `BE-587`, `BE-611`, `MB-467`):** a row of kind `hr` holds a derived value in [-1, 1], never a heart-rate value, and is refused past 30 days (`HR_ROW_RETENTION_DAYS`, `backend/app/services/set/params.js:75`,",
+        "**PENDING CODE FIX BE-651 — true only once the release runs with the switch on and a consent version that names personalization is current (TASKS `BE-587`, `BE-611`, `MB-467`):** a row of kind `hr` holds a derived value in [-1, 1], never a heart-rate value, and is refused past 30 days (`HR_ROW_RETENTION_DAYS`, `backend/app/services/set/params.js:92`,",
         'every other learning row keeps the 90 days above',
-        'a withdrawal of health-data consent erases the `hr` rows (the step `hr-learning`, `services/privacy/consent.js:269`)',
-        'the learned screen marks each facet a heart rate informed (`fromHeart` in H-09, `mobile/KokonadaHealth/src/net/wire.ts:232`; **PENDING COPY FIX MB-520**: no screen draws it at this head and the words of its note are held for the owner, class (c); true only once MB-520 lands)',
+        'a withdrawal of health-data consent erases the `hr` rows (the step `hr-learning`, `services/privacy/consent.js:268`)',
+        'the learned screen marks each facet a heart rate informed (`fromHeart` in H-09, `mobile/KokonadaHealth/src/net/wire.ts:294`; the learned screen draws a short note on such a facet, `LearnedScreen.tsx:68`). ⟨OWNER DECISION: the words of that note are drafted (`learned.fromHeart.note`) and not approved (class (c), TASKS `MB-520`)⟩',
         'and the `hr` rows do not (see the heart-rate learning sentence above)',
       ]) expect(ledgerRow()).toContain(phrase);
       // MB-520 stands while no screen reads `fromHeart` (the wire type and the catalogs do not count).
@@ -1480,16 +1498,16 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
   it('REG 4-3: MB-467 names the strings of the second review, with their lines, and moves the consent version with BE-566', () => {
     const strings = read(`${MOBILE}src/i18n/v3/strings.ts`).split('\n');
     const account = read(`${MOBILE}src/i18n/v3/strings.account.ts`).split('\n');
-    for (const [n, key] of [[377, 'consent.s.why.body'], [459, 'learned.intro'], [394, 'wd.body']]) expect(strings[n - 1]).toContain(`'${key}'`);
-    for (const [n, key] of [[301, 'doc.s.why.body'], [144, 'vault.k.moments'], [145, 'vault.k.momentsFor'], [299, 'doc.s.long.body']]) expect(account[n - 1]).toContain(`'${key}'`);
+    for (const [n, key] of [[536, 'consent.s.why.body'], [622, 'learned.intro'], [554, 'wd.body']]) expect(strings[n - 1]).toContain(`'${key}'`);
+    for (const [n, key] of [[352, 'doc.s.why.body'], [176, 'vault.k.moments'], [177, 'vault.k.momentsFor'], [350, 'doc.s.long.body']]) expect(account[n - 1]).toContain(`'${key}'`);
     // What each string says today (the claim the row makes about it).
-    expect(strings[376]).not.toMatch(/personali[sz]/i);
-    expect(account[300]).not.toMatch(/personali[sz]/i);
-    expect(strings[458]).toContain('Kokonada learns only from what you did yourself');
-    expect(account[143]).toContain('Moments and sessions');
-    expect(account[144]).toContain('Until deleted');
-    expect(account[298]).toContain('After you disconnect Spotify, what came from Spotify is deleted within 5 days.');
-    expect(strings[393]).toContain('Moments that had heart rate stay in the archive with their time, without the title and activity.');
+    expect(strings[535]).not.toMatch(/personali[sz]/i);
+    expect(account[351]).not.toMatch(/personali[sz]/i);
+    expect(strings[621]).toContain('Kokonada learns only from what you did yourself');
+    expect(account[175]).toContain('Moments and sessions');
+    expect(account[176]).toContain('Until deleted');
+    expect(account[349]).toContain('After you disconnect Spotify, what came from Spotify is deleted within 5 days.');
+    expect(strings[553]).toContain('Moments that had heart rate stay in the archive with their time, without the title and activity.');
     const row = anyRow('MB-467');
     for (const phrase of [
       '`consent.s.why.body` (`strings.ts:377`)', '`doc.s.why.body` (`strings.account.ts:301`)', '`learned.intro` (`strings.ts:459`)',
@@ -1511,14 +1529,14 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
       expect(del).toContain(`Application logs, database backups and snapshots are not erased by this request and follow their own retention, which is unrecorded (see **Retention**). ${C_BACKUPS} A deletion URL will be provided`);
       const bullet = pd.split('\n').find((l) => l.includes('`withdrawn` row'));
       expect(bullet.endsWith(`The retention of logs, backups and snapshots is unrecorded (see **Retention**). ${C_BACKUPS}`)).toBe(true);
-      expect(bullet).toContain('The `[consent-withdrawal]` line names a keyed pseudonym of the user ID, not the ID (`backend/app/services/privacy/consent.js:287`, `backend/app/services/privacy/logId.js:15-22`; owner ruling 2026-12-22).');
+      expect(bullet).toContain('The `[consent-withdrawal]` line names a keyed pseudonym of the user ID, not the ID (`backend/app/services/privacy/consent.js:286`, `backend/app/services/privacy/logId.js:15-22`; owner ruling 2026-12-22).');
       expect(bullet).not.toMatch(/PENDING CODE FIX BE-652/);
     });
 
     it('a Retention row lists the three periods as owner facts, and names the rows that read them', () => {
       const row = retentionRowsOf(read(PD)).find((l) => l.startsWith('| Application logs, database backups and snapshots (Atlas, Railway) |'));
       expect(row).toBeTruthy();
-      for (const phrase of ['⟨OWNER FACT: the Railway log retention period⟩', '⟨OWNER FACT: the Atlas backup retention period⟩', '⟨OWNER FACT: the Railway volume snapshot retention period⟩', '`DAN-174`', '`DAN-175`', '`DAN-176`', '(`consent.js:287`; owner ruling 2026-12-22)', '**PENDING CODE FIX BE-653**', 'no store answer may say how long a deleted user\'s data survives in them', "Washington Attorney General's My Health My Data FAQ"]) expect(row).toContain(phrase);
+      for (const phrase of ['⟨OWNER FACT: the Railway log retention period⟩', '⟨OWNER FACT: the Atlas backup retention period⟩', '⟨OWNER FACT: the Railway volume snapshot retention period⟩', '`DAN-174`', '`DAN-175`', '`DAN-176`', '(`consent.js:286`; owner ruling 2026-12-22)', '**PENDING CODE FIX BE-653**', 'no store answer may say how long a deleted user\'s data survives in them', "Washington Attorney General's My Health My Data FAQ"]) expect(row).toContain(phrase);
       expect(row).not.toMatch(/\b(?:erases?|removes?|deletes?|deleted|removed|erased)\s+(?:all|everything)\b|every trace|permanent|nothing is kept|anonymi[sz]/i);
       const item = '- [ ] Backup, snapshot and log retention periods are read in the provider portals and published in the Retention row that lists them (`DAN-174`, `DAN-175`, `DAN-176`).';
       expect(read(PD).split('\n')).toContain(item);
@@ -1532,7 +1550,7 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
       expect(stands('BE-652')).toBe(raw);
       expect(consent).toContain('userLogId: withdrawalLogId');
       expect(consent).toContain('[consent-withdrawal] user=${withdrawalLogId(userId)}');
-      expect(lineSpan('backend/app/services/privacy/consent.js', 287)).toContain('user=${withdrawalLogId(userId)}');
+      expect(lineSpan('backend/app/services/privacy/consent.js', 286)).toContain('user=${withdrawalLogId(userId)}');
       expect(lineSpan('backend/app/services/privacy/logId.js', 15, 22)).toContain('keyedPseudonym(USER_LOG_ID_INFO, String(userId))');
       const row = anyRow('BE-652');
       expect(row).toMatch(/^- \[x\] `BE-652` `P2` \*\*FIXED on the join \(track 4, `BE-567` round 4\)/);
@@ -1558,16 +1576,16 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
     const session = pd.split('\n').find((l) => l.startsWith('| The session itself (`PlaylistSession`'));
     expect(session).toContain('(the whole key goes, the mark `bio:` too: `moodKey: null`, `backend/app/services/privacy/sessionHealthPolicy.js:49-50`)');
     expect(session).not.toContain('the key keeps only the mark `bio:`, saying the session was Live, until BE-567 lands');
-    expect(session).toContain("A withdrawal also erases the learning ledger's `hr` rows, which are not on the session (the step `hr-learning`, `services/privacy/consent.js:269`; see the learning ledger row).");
+    expect(session).toContain("A withdrawal also erases the learning ledger's `hr` rows, which are not on the session (the step `hr-learning`, `services/privacy/consent.js:268`; see the learning ledger row).");
     const bullet = pd.split('\n').find((l) => l.includes('`withdrawn` row'));
     for (const phrase of [
       "the whole `moodKey` of a heart-rate session (null, so the Live mark `bio:` goes too, and the marks that earlier withdrawals left are cleared",
       'the rest of the learning ledger (`LearningRow`: the rows from taps, answers and steers, which hold no heart rate), which keeps its own clock',
-      "and the learning ledger's `hr` rows (`hr-learning`)",
+      "the learning ledger's `hr` rows (`hr-learning`) and the sentence reports whose sentence speaks of the heart rate or the strap (`sentence-reports`)",
     ]) expect(bullet).toContain(phrase);
     expect(bullet).not.toContain('the mark that a session was Live (until BE-567 lands)');
     expect(retentionRowsOf(pd).find((l) => l.startsWith('| Change rows of a moment')))
-      .toContain('the `LearningRow` rows from taps, answers and steers stay, because they hold no heart rate (its `hr` rows go: the step `hr-learning`, `consent.js:269`)');
+      .toContain('the `LearningRow` rows from taps, answers and steers stay, because they hold no heart rate (its `hr` rows go: the step `hr-learning`, `consent.js:268`)');
     // The code facts: a withdrawal clears the mark and has an hr-learning step, so neither marker stands.
     expect(require('../app/services/privacy/sessionHealthPolicy').HEART_SESSION_SET.moodKey === 'bio:').toBe(stands('BE-567'));
     expect(/hr-learning/.test(app('services/privacy/consent.js'))).toBe(true);
@@ -1638,7 +1656,7 @@ describe('round 6: the v2 sentence in TASKS, the raw-id log lines, the aggregate
   // N5-2: the raw user id in log lines, as the code has them.
   describe('N5-2: several log lines name the raw user id beside health activity', () => {
     // A log line that interpolates a user id: `user=${…}` or `for user ${…}`, and not through the pseudonym helper.
-    const RAW = /\buser(?:Id)?=\$\{(?!userLogId\(|withdrawalLogId\()|\bfor user \$\{/;
+    const RAW = /\buser(?:Id)?=\$\{(?!userLogId\(|withdrawalLogId\()|\bfor user \$\{(?!userLogId\(|withdrawalLogId\()/;
     const rawSites = () => {
       const by = {};
       for (const f of walkJs(APP)) {
@@ -1648,7 +1666,7 @@ describe('round 6: the v2 sentence in TASKS, the raw-id log lines, the aggregate
       return by;
     };
     // Round 9: the withdrawal's own lines (consent.js, consentController.js, sessionHealthSweep.js) name the pseudonym now (BE-652, BE-598).
-    const OTHER = { 'integrationsController.js': 4, 'biometricHandler.js': 5, 'biometricAudit.js': 1, 'youtubeRetention.worker.js': 2 };
+    const OTHER = { 'integrationsController.js': 1, 'biometricHandler.js': 2, 'youtubeRetention.worker.js': 2 };
 
     it('the sites are exactly the ones the declarations and BE-653 name, and the statement stands while any remains', () => {
       const { 'consent.js': consent, 'consentController.js': consentController, 'sessionHealthSweep.js': sweep, ...others } = rawSites();
@@ -1661,14 +1679,15 @@ describe('round 6: the v2 sentence in TASKS, the raw-id log lines, the aggregate
       expect(others).toEqual(Object.keys(others).length ? OTHER : {});
       expect(stands('BE-653')).toBe(Object.keys(others).length > 0);
       const row = logsRow();
-      expect(row.includes('Several other log lines still name the raw user ID beside health activity')).toBe(Object.keys(others).length > 0);
+      expect(row.includes('Some other log lines still name the raw user ID')).toBe(Object.keys(others).length > 0);
       for (const file of ['integrationsController.js', 'biometricHandler.js', 'biometricAudit.js', 'youtubeRetention.worker.js']) expect(row).toContain(file === 'youtubeRetention.worker.js' ? `workers/${file}` : file);
       for (const phrase of [
         '(**PENDING CODE FIX BE-653**: a keyed pseudonym instead)',
-        'as do the `[consent-withdrawal]` live-socket purge failure (`controllers/consentController.js:31`) and the `[sessionHealth]` sweep failure (`services/privacy/sessionHealthSweep.js:82`)',
+        'as do the `[consent-withdrawal]` live-socket purge failure (`controllers/consentController.js:44`) and the `[sessionHealth]` sweep failure (`services/privacy/sessionHealthSweep.js:82`)',
         '`[biometric-access]` (`utils/biometricAudit.js`)',
         'the `[healthBatch]` lines and the Garmin backfill line (`integrationsController.js`)',
-        'the `[gen]` request and playlist lines and the two compensating-erasure lines (`biometricHandler.js`)',
+        'the `[gen]` request line and the two compensating-erasure lines (`biometricHandler.js`)',
+        'the `[gen]` `playlist_ready` and `playlist_error` lines (`biometricHandler.js`)',
         '`[hydrateLibrary]` in `integrationsController.js`, `[youtubeRetention]` in `workers/youtubeRetention.worker.js`',
         'A log therefore holds a user and a health event together for as long as it is kept, and the period `DAN-175` records is published against this list.',
       ]) expect(row).toContain(phrase);
@@ -1677,14 +1696,18 @@ describe('round 6: the v2 sentence in TASKS, the raw-id log lines, the aggregate
     it('the sites hold the lines the row BE-653 cites, and the row says what track 4 covers', () => {
       const line = (rel, n) => fs.readFileSync(path.join(APP, rel), 'utf8').split('\n')[n - 1];
       for (const [rel, n] of [
-        ['controllers/integrationsController.js', 545], ['controllers/integrationsController.js', 696], ['controllers/integrationsController.js', 747], ['controllers/integrationsController.js', 939],
-        ['utils/biometricAudit.js', 23], ['sockets/biometricHandler.js', 385], ['sockets/biometricHandler.js', 387], ['sockets/biometricHandler.js', 1856],
-        ['sockets/biometricHandler.js', 1881], ['sockets/biometricHandler.js', 2153],
+        ['controllers/integrationsController.js', 1011],
+        ['sockets/biometricHandler.js', 412], ['sockets/biometricHandler.js', 414],
         ['workers/youtubeRetention.worker.js', 95], ['workers/youtubeRetention.worker.js', 99],
       ]) expect(line(rel, n)).toMatch(RAW);
+      // The health lines name the pseudonym now (BE-598, SEC-BP-7).
+      for (const [rel, n] of [
+        ['controllers/integrationsController.js', 605], ['controllers/integrationsController.js', 756], ['controllers/integrationsController.js', 809],
+        ['utils/biometricAudit.js', 25], ['sockets/biometricHandler.js', 2020], ['sockets/biometricHandler.js', 2045], ['sockets/biometricHandler.js', 2334],
+      ]) expect(line(rel, n)).toMatch(/\$\{userLogId\(/);
       // The withdrawal's own lines name the pseudonym, at the lines the declarations cite.
-      expect(line('services/privacy/consent.js', 287)).toContain('user=${withdrawalLogId(userId)}');
-      expect(line('controllers/consentController.js', 31)).toMatch(/userLogId\(/);
+      expect(line('services/privacy/consent.js', 286)).toContain('user=${withdrawalLogId(userId)}');
+      expect(line('controllers/consentController.js', 44)).toMatch(/userLogId\(/);
       expect(line('services/privacy/sessionHealthSweep.js', 82)).toMatch(/userLogId\(/);
       const row = anyRow('BE-653');
       expect(row).toMatch(/^- \[ \] `BE-653` `P2`/);
@@ -1826,9 +1849,9 @@ describe('round 7: Spotify guidelines, the shot list, the approved use case, the
     expect(row).not.toContain('shows pairing a strap in the system\'s companion-device picker and the notification of a playing set');
     const kt = read('mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/strap/StrapModule.kt').split('\n');
     expect(kt[27]).toContain('the CompanionDeviceManager picker, filtered on the Heart');
-    expect(kt[64]).toContain('fun associate(promise: Promise)');
-    expect(kt.slice(64, 73).join('\n')).toContain('val request = AssociationRequest.Builder()');
-    expect(kt.slice(64, 73).join('\n')).toContain('.addDeviceFilter(filter)');
+    expect(kt[71]).toContain('fun associate(promise: Promise)');
+    expect(kt.slice(71, 82).join('\n')).toContain('val request = AssociationRequest.Builder()');
+    expect(kt.slice(71, 82).join('\n')).toContain('.addDeviceFilter(filter)');
     // The Console item names the five shots by pointing to the row.
     const item = read(PLAY).split('\n').find((l) => l.startsWith('- [ ] **Demo video for the foreground service declaration.**'));
     expect(item).toContain('The five shots, in order, are in `DAN-173`\'s done-when');
@@ -1907,7 +1930,7 @@ describe('round 7: Spotify guidelines, the shot list, the approved use case, the
     const store = read(PLAY).split('\n').find((l) => l.startsWith('| Other data types collected |'));
     expect(store).toContain('A push token adds no item and no answer (prose only:');
     // The code facts it rests on are unchanged: the server stores none, and the app sends none.
-    expect(app('controllers/authController.js').split('\n')[102]).toContain('R-31: no push token is stored (no FCM); a device token in the body is ignored.');
+    expect(app('controllers/authController.js').split('\n')[110]).toContain('R-31: no push token is stored (no FCM); a device token in the body is ignored.');
     expect(fs.existsSync(path.join(__dirname, 'auth.noPushTokens.test.js'))).toBe(true);
   });
 
@@ -1993,44 +2016,50 @@ describe('round 9: the join closes BE-560, 567, 568, 571, 572, 573, 650 and 652;
   });
 
   it('BE-560: Disconnect Spotify erases the tracks of a moment, at the lines the declarations cite', () => {
-    expect(lineSpan('backend/app/services/privacy/spotifyErasure.js', 96)).toContain("['momentTracks', async () => (await MomentTracks.deleteMany({ userId, provider: 'spotify' }))?.deletedCount ?? 0],");
-    expect(lineSpan('backend/app/services/privacy/spotifyErasure.js', 129)).toContain("MomentTracks.distinct('userId', { provider: 'spotify' })");
+    expect(lineSpan('backend/app/services/privacy/spotifyErasure.js', 100)).toContain("['momentTracks', async () => (await MomentTracks.deleteMany({ userId, provider: 'spotify' }))?.deletedCount ?? 0],");
+    expect(lineSpan('backend/app/services/privacy/spotifyErasure.js', 134)).toContain("MomentTracks.distinct('userId', { provider: 'spotify' })");
     expect(lineSpan('backend/app/services/privacy/providerContentErasure.js', 39)).toContain("MomentTracks: Object.freeze({ mechanism: 'delete', field: 'expiresAt', jobCount: null, ttlSeconds: 0 }),");
-    expect(lineSpan('backend/app/controllers/integrationsController.js', 163)).toContain('await settleSpotifyBeforeLink(user._id);');
-    expect(lineSpan('backend/app/controllers/integrationsController.js', 230)).toContain('await purgeSpotifyData(userId);');
-    for (const cite of ['`purgeSpotifyData`, step `momentTracks`, `backend/app/services/privacy/spotifyErasure.js:96`', '`:129`', '`backend/app/services/privacy/providerContentErasure.js:39`']) expect(pd()).toContain(cite);
+    expect(lineSpan('backend/app/controllers/integrationsController.js', 173)).toContain('await settleSpotifyBeforeLink(user._id);');
+    expect(lineSpan('backend/app/controllers/integrationsController.js', 290)).toContain('await purgeSpotifyData(userId);');
+    for (const cite of ['`purgeSpotifyData`, step `momentTracks`, `backend/app/services/privacy/spotifyErasure.js:100`', '`:134`', '`backend/app/services/privacy/providerContentErasure.js:39`']) expect(pd()).toContain(cite);
     expect(stands('BE-560')).toBe(false);
     // The row stays open for the owner (b) and security approvals, not for the code.
     expect(anyRow('BE-560')).toMatch(/^- \[ \] `BE-560` `P0`/);
   });
 
-  it('BE-571: the row holds the track ID only (server half), and the app half is the marker MB-487 until a source fetches by ID', () => {
+  it('BE-571: the row holds the track ID only, and the titles of a look are asked of Spotify by ID and kept nowhere (H-12)', () => {
     expect(lineSpan('backend/app/models/MomentTracks.js', 14, 16)).toContain("id: { type: String, required: true },");
     expect(lineSpan('backend/app/models/MomentTracks.js', 14, 16)).toContain("strict: 'throw'");
     expect(lineSpan('backend/app/models/MomentTracks.js', 22)).toContain('v.length <= 50');
-    const save = lineSpan('backend/app/repositories/momentRepo.js', 121, 137);
+    const save = lineSpan('backend/app/repositories/momentRepo.js', 188, 204);
     expect(save).toContain('async function saveTracks(');
     expect(save).toContain('.map((t) => ({ id: t.id }));');
     expect(save.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')).not.toMatch(/title|artist|duration|length:/);
-    expect(lineSpan('backend/app/controllers/momentsController.js', 90)).toContain('tracks: t ? t.tracks.map((x) => ({ id: x.id })) : null,');
-    for (const cite of ['`backend/app/models/MomentTracks.js:14-16`', '`backend/app/repositories/momentRepo.js:121-137`', '`backend/app/controllers/momentsController.js:90`']) expect(pd()).toContain(cite);
+    expect(lineSpan('backend/app/controllers/momentsController.js', 105)).toContain('tracks: t ? t.tracks.map((x) => ({ id: x.id })) : null,');
+    for (const cite of ['`backend/app/models/MomentTracks.js:14-16`', '`backend/app/repositories/momentRepo.js:188-204`', '`backend/app/controllers/momentsController.js:105`']) expect(pd()).toContain(cite);
     expect(stands('BE-571')).toBe(false);
-    // MB-487: no app source outside tests asks Spotify for tracks by ID, so History draws no track line and the marker stands.
+    // MB-487 / BE-722: the server asks Spotify for one look; neither the door nor the fetch stores or logs anything.
+    for (const rel of ['backend/app/controllers/momentTracksController.js', 'backend/app/services/set/momentTrackTitles.js']) {
+      expect(read(rel)).not.toMatch(/console\.|logger\.|\.create\(|\.save\(|\.updateOne\(|redis\.set|\.setex\(/);
+    }
+    expect(read('backend/app/routes/set/moments.js')).toContain("router.get('/:momentId/tracks', requireToken('access'), momentTracksLimiter, momentTracks.getTracks);");
+    // The phone asks Kokonada, never Spotify itself, and what draws the titles writes nothing down.
     const fetchers = srcFiles(path.join(REPO_ROOT, MOBILE, 'src'))
-      .filter((f) => /api\.spotify\.com\/v1\/tracks|getTracksByIds|tracksById/.test(fs.readFileSync(f, 'utf8')))
-      .map((f) => path.relative(path.join(REPO_ROOT, MOBILE, 'src'), f).replace(/\\/g, '/'));
-    expect(stands('MB-487')).toBe(fetchers.length === 0);
+      .filter((f) => /api\.spotify\.com\/v1\/tracks|getTracksByIds|tracksById/.test(fs.readFileSync(f, 'utf8')));
+    expect(fetchers).toEqual([]);
+    expect(read(`${MOBILE}src/net/momentsApi.ts`)).toContain('/tracks?offset=${offset}&limit=${limit}`');
+    expect(read(`${MOBILE}src/pages/P8/v3/PlayedList.tsx`)).not.toMatch(/setItem\(|AsyncStorage|SecureStore|writeFile/);
+    expect(stands('MB-487')).toBe(false);
     expect(anyRow('MB-487')).toMatch(/^- \[ \] `MB-487` `P0`/);
-    // History draws a track line only when its title resolved, which nothing resolves yet.
-    expect(lineSpan(`${MOBILE}src/pages/P8/v3/archiveModel.ts`, 76, 81)).toMatch(/title/);
+    for (const phrase of ['TASKS `BE-725`', 'TASKS `BE-726`', 'draws at most 20']) expect(pd()).toContain(phrase);
   });
 
   it('BE-568, BE-572 and BE-573: one 90-day learning window, an answer past it writes no row, and the aggregates cannot exceed 90 days', () => {
-    expect(lineSpan('backend/app/services/set/params.js', 74, 75)).toContain('LEARN_RETENTION_DAYS: 90,\n  HR_ROW_RETENTION_DAYS: 30,');
+    expect(lineSpan('backend/app/services/set/params.js', 91, 92)).toContain('LEARN_RETENTION_DAYS: 90,\n  HR_ROW_RETENTION_DAYS: 30,');
     expect(lineSpan('backend/app/services/learning/ledger.js', 38, 41)).toContain('P.LEARN_RETENTION_DAYS * DAY_MS');
     expect(lineSpan('backend/app/services/learning/ledger.js', 43, 46)).toContain('P.HR_ROW_RETENTION_DAYS * DAY_MS');
     expect(lineSpan('backend/app/services/learning/ledger.js', 97, 101)).toContain('if (expiresAt.getTime() <= new Date(now).getTime()) return { written: 0 };');
-    expect(lineSpan('backend/app/controllers/momentsController.js', 119)).toContain('await ledger.writeAnswer({ moment: saved, answers });');
+    expect(lineSpan('backend/app/controllers/momentsController.js', 134)).toContain('await ledger.writeAnswer({ moment: saved, answers });');
     expect(lineSpan('backend/app/models/RewardEvent.js', 151, 154)).toContain('const MAX_RETENTION_DAYS = 90;');
     expect(lineSpan('backend/app/models/RewardEvent.js', 151, 154)).toContain('rewardEventSchema.index({ updatedAt: 1 }, { expireAfterSeconds: RETENTION_DAYS * 24 * 3600 });');
     expect(lineSpan('backend/app/models/PersonalWeights.js', 99, 102)).toContain('const MAX_RETENTION_DAYS = 90;');
@@ -2041,20 +2070,21 @@ describe('round 9: the join closes BE-560, 567, 568, 571, 572, 573, 650 and 652;
       .filter((f) => /isMinorAt\(/.test(fs.readFileSync(path.join(APP, 'services', String(f)), 'utf8')));
     expect(readers).toEqual([]);
     for (const id of ['BE-568', 'BE-572', 'BE-573']) { expect(stands(id)).toBe(false); expect(anyRow(id)).toMatch(new RegExp(`^- \\[x\\] \`${id}\``)); }
-    for (const cite of ['`backend/app/services/set/params.js:74`', '`:97-101`', '`backend/app/models/RewardEvent.js:151-154`', '`backend/app/models/PersonalWeights.js:99-102`']) expect(pd()).toContain(cite);
+    for (const cite of ['`backend/app/services/set/params.js:91`', '`:97-101`', '`backend/app/models/RewardEvent.js:151-154`', '`backend/app/models/PersonalWeights.js:99-102`']) expect(pd()).toContain(cite);
   });
 
   it('BE-567 and BE-652: each step of the withdrawal is at the lines the declarations cite, and the residuals are rows, not markers', () => {
     const bullet = pd().split('\n').find((l) => l.includes('`withdrawn` row'));
-    for (const cite of ['`services/privacy/consent.js:248-274`', '`services/privacy/consent.js:254-258`', '`services/privacy/consent.js:248-258,301-315`', '`services/set/setEngine.js:711`', '`sessionHealthPolicy.js:49-50,166-170`', '`backend/app/services/privacy/consent.js:286-294`']) expect(bullet).toContain(cite);
-    expect(lineSpan('backend/app/services/privacy/consent.js', 254, 258)).toContain("erasureFailures.push('hr-rows')");
-    expect(lineSpan('backend/app/services/privacy/consent.js', 264, 269)).toContain("['set-hr-shifts', () => setPort.eraseHrShifts({ userId })],");
-    expect(lineSpan('backend/app/services/privacy/consent.js', 264, 269)).toContain("['hr-learning', () => eraseHrLearning({ userId })],");
-    expect(lineSpan('backend/app/services/set/setEngine.js', 711)).toContain('async function eraseHrShifts(');
+    for (const cite of ['`services/privacy/consent.js:248-276`', '`services/privacy/consent.js:253-257`', '`services/privacy/consent.js:248-257,300-315`', '`services/set/setEngine.js:1166`', '`sessionHealthPolicy.js:49-50,166-170`', '`backend/app/services/privacy/consent.js:285-292`']) expect(bullet).toContain(cite);
+    expect(lineSpan('backend/app/services/privacy/consent.js', 253, 257)).toContain("erasureFailures.push('hr-rows')");
+    expect(lineSpan('backend/app/services/privacy/consent.js', 263, 268)).toContain("['set-hr-shifts', () => setPort.eraseHrShifts({ userId })],");
+    expect(lineSpan('backend/app/services/privacy/consent.js', 263, 268)).toContain("['hr-learning', () => eraseHrLearning({ userId })],");
+    expect(lineSpan('backend/app/services/privacy/consent.js', 268)).toContain("['sentence-reports',");
+    expect(lineSpan('backend/app/services/set/setEngine.js', 1166)).toContain('async function eraseHrShifts(');
     expect(lineSpan('backend/app/services/privacy/sessionHealthPolicy.js', 49, 50)).toContain('moodKey: null,');
     expect(lineSpan('backend/app/services/privacy/sessionHealthPolicy.js', 166, 170)).toContain("name: 'liveMarks'");
-    expect(lineSpan('backend/app/services/offers/offerEngine.js', 529, 554)).toContain('await store.scrubUser(k);');
-    expect(lineSpan('backend/app/services/privacy/consent.js', 301, 315)).toMatch(/erasure/);
+    expect(lineSpan('backend/app/services/offers/offerEngine.js', 696, 721)).toContain('await store.scrubUser(k);');
+    expect(lineSpan('backend/app/services/privacy/consent.js', 300, 315)).toMatch(/erasure/);
     // Residuals the declarations name (rows, with their owners), none of them a marker.
     for (const id of ['BE-655', 'BE-599', 'BE-597', 'DAN-177', 'BE-601']) expect(anyRow(id)).toMatch(/^- \[ \] /);
     expect(stands('BE-567')).toBe(false);
@@ -2068,9 +2098,9 @@ describe('round 9: the join closes BE-560, 567, 568, 571, 572, 573, 650 and 652;
     expect(touchesErasureState).toEqual(['models/ConsentRecord.js', 'services/privacy/consent.js']);
   });
 
-  it('the markers still standing, and what each waits on: BE-651, BE-653, MB-467, MB-487, MB-520', () => {
+  it('the markers still standing, and what each waits on: BE-651, BE-653, MB-467', () => {
     const ids = [...new Set([...(pd() + play()).matchAll(MARKER)].map((m) => m[1]))].sort();
-    expect(ids).toEqual(['BE-651', 'BE-653', 'MB-467', 'MB-487', 'MB-520']);
+    expect(ids).toEqual(['BE-651', 'BE-653', 'MB-467']);
     for (const id of ids) expect(anyRow(id)).toMatch(/^- \[ \] /);
     // BE-566 (round 10): closed. The consent screen's list is the two the manifest asks for, and its row is closed.
     expect(anyRow('BE-566')).toMatch(/^- \[x\] /);
@@ -2086,10 +2116,10 @@ describe('round 9: the join closes BE-560, 567, 568, 571, 572, 573, 650 and 652;
     expect(art).toContain("if (u.protocol !== 'https:' || u.hostname !== ART_HOST) return null;");
     expect(lineSpan('backend/app/services/discovery/discoveryCache.js', 73)).toContain('const art = artOf(t);');
     expect(lineSpan('backend/app/services/discovery/discoveryCache.js', 84)).toContain('...(art ? { art } : {}),');
-    expect(lineSpan('backend/app/sockets/biometricHandler.js', 303)).toContain('art: artOf(t),');
-    expect(lineSpan('backend/app/services/spotify.js', 780, 781)).toContain('pickArtUrl(hit.album?.images)');
-    expect(lineSpan(`${MOBILE}src/pages/P3/v3/PlayingParts.tsx`, 59)).toContain('source={{ uri: art }}');
-    expect(lineSpan(`${MOBILE}src/pages/P3/v3/PlayingSheets.tsx`, 40)).toContain('source={{ uri: artOf(t) as string }}');
+    expect(lineSpan('backend/app/sockets/biometricHandler.js', 319)).toContain('art: artOf(t),');
+    expect(lineSpan('backend/app/services/spotify.js', 755)).toContain('pickArtUrl(hit.album?.images)');
+    expect(lineSpan(`${MOBILE}src/pages/P3/v3/PlayingParts.tsx`, 88)).toContain('source={{ uri: art }}');
+    expect(lineSpan(`${MOBILE}src/pages/P3/v3/PlayingSheets.tsx`, 44)).toContain('source={{ uri: artOf(t) as string }}');
     // Not in a moment, not in a learning row.
     expect(read('backend/app/models/MomentTracks.js')).not.toMatch(/\bart\b/);
     expect(read('backend/app/models/LearningRow.js')).not.toMatch(/\bart\b/);
@@ -2113,14 +2143,16 @@ describe('round 9: the join closes BE-560, 567, 568, 571, 572, 573, 650 and 652;
     for (const f of ['ShareModule.kt', 'ShareFiles.kt', 'PngCleaner.kt', 'ShareFileProvider.kt']) {
       expect(read(`${NATIVE}share/${f}`)).not.toMatch(/HttpURLConnection|OkHttp|java\.net\.URL\b|Socket\(/);
     }
-    expect(read(`${NATIVE}share/ShareFiles.kt`)).toContain('private const val MAX_AGE_MS = 60L * 60L * 1000L');
+    expect(read(`${NATIVE}share/ShareFiles.kt`)).toContain('private const val HOUR_MS = 60L * 60L * 1000L');
+    expect(read(`${NATIVE}share/ShareFiles.kt`)).toContain('private val maxAgeMs: Long = HOUR_MS,');
     expect(read(`${MOBILE}android/app/src/main/res/xml/share_paths.xml`)).toContain('<cache-path name="share" path="share/" />');
-    expect(read(`${MOBILE}android/app/src/main/res/xml/share_paths.xml`).match(/<[a-z-]+-path /g)).toHaveLength(1);
+    expect(read(`${MOBILE}android/app/src/main/res/xml/share_paths.xml`).match(/<[a-z-]+-path /g)).toHaveLength(2); // the picture's folder and the shared export's, nothing else
+    expect(read(`${MOBILE}android/app/src/main/res/xml/share_paths.xml`)).toContain('<cache-path name="export" path="export/" />');
     const manifest = read(`${MOBILE}android/app/src/main/AndroidManifest.xml`);
     expect(manifest).toContain('android:name=".share.ShareFileProvider"');
     expect(read(`${NATIVE}share/PngCleaner.kt`)).toMatch(/tEXt, iTXt, zTXt\), EXIF/);
     const row = pd().split('\n').find((l) => l.startsWith('| The picture of a shared moment |'));
-    for (const phrase of ['**Not collected by Kokonada**', '`mobile/KokonadaHealth/src/native/share.ts:1-4`', '`src/pages/P9/v3/share/ShareMoment.tsx:1-4`', '`AndroidManifest.xml:101-111`', 'TASKS `MB-525`', 'the first resume more than an hour later']) expect(row).toContain(phrase);
+    for (const phrase of ['**Not collected by Kokonada**', '`mobile/KokonadaHealth/src/native/share.ts:1-4`', '`src/pages/P9/v3/share/ShareMoment.tsx:1-4`', '`AndroidManifest.xml:105-115`', '`cache/export/` for the shared copy', 'TASKS `MB-525`', 'the first resume more than an hour later']) expect(row).toContain(phrase);
     const retention = pd().split('\n').find((l) => l.startsWith('| The picture of a shared moment (on the phone, `cache/share/`)'));
     expect(retention).toContain('**1 hour**');
     expect(retention).toContain('It is not on the server.');
@@ -2145,7 +2177,7 @@ describe('round 9: the join closes BE-560, 567, 568, 571, 572, 573, 650 and 652;
   });
 
   it('the Data safety answer for what stays on the phone, and the new rows', () => {
-    expect(pd()).toContain('- **On the phone only, not collected:** the picture of a shared moment, the reminder\'s settings and words, and the finished-request notice (see the inventory rows of the same names). The phone also loads each track\'s cover from Spotify\'s image host (`i.scdn.co`), which Kokonada does not collect (TASKS `MB-524`).');
+    expect(pd()).toContain('- **On the phone only, not collected:** the picture of a shared moment, the reminder\'s settings and words, the finished-request notice (see the inventory rows of the same names), the journal\'s words and the export file\'s kept copy (see **Retention**). The phone also loads each track\'s cover from Spotify\'s image host (`i.scdn.co`), which Kokonada does not collect (TASKS `MB-524`).');
     for (const [id, phrases] of [
       ['MB-524', ['`i.scdn.co`', 'T3', 'owner (c)']],
       ['MB-525', ['mood word', 'owner (c)']],
@@ -2157,5 +2189,98 @@ describe('round 9: the join closes BE-560, 567, 568, 571, 572, 573, 650 and 652;
       for (const phrase of phrases) expect(row).toContain(phrase);
       expect(row).toContain('added: 2026-12-24');
     }
+  });
+});
+
+// The last pass (2026-12-29): what the code keeps since round 10 and neither file named. Each entry pins the code fact
+// and the sentence that declares it, so a change to either shows here.
+describe('the last pass: what the server and the phone keep is declared, with the code facts it rests on', () => {
+  const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+  const app = (rel) => fs.readFileSync(path.join(APP, rel), 'utf8');
+  const MOBILE = 'mobile/KokonadaHealth/';
+  const pd = () => read('docs/PRIVACY_DECLARATIONS.md');
+  const row = (start) => {
+    const found = pd().split('\n').filter((l) => l.startsWith(start));
+    expect(found).toHaveLength(1);
+    return found[0];
+  };
+
+  it('a report of a sentence: a closed key, a closed reason, 90 days, ten an hour, erased and exported', () => {
+    const model = app('models/SentenceReport.js');
+    expect(model).toContain("}, { strict: 'throw' });");
+    expect(model).toContain("const REPORT_REASONS = Object.freeze(['offensive', 'untrue', 'other']);");
+    expect(require('../app/config/retention').SENTENCE_REPORT_DAYS).toBe(90);
+    expect(app('middleware/rateLimiter.js')).toMatch(/exports\.sentenceReportLimiter = rateLimit\(\{\s*windowMs: 60 \* 60 \* 1000,\s*max: 10,/);
+    expect(app('controllers/sentenceReportController.js')).not.toMatch(/console\.|logger\./);
+    expect(app('services/privacy/erasure.js')).toContain('SentenceReport.deleteMany({ userId })');
+    expect(app('services/privacy/userDataExport.js')).toContain('{ model: SentenceReport },');
+    expect(app('repositories/momentRepo.js')).toContain('SentenceReport.deleteMany({ userId, momentId })');
+    for (const phrase of ['one of six closed keys, never its text', '`offensive`, `untrue` or `other`', 'no free text and none of the person\'s words', 'at most 10 an hour', 'nothing on this path is logged', 'only under a current health-data grant']) {
+      expect(row('| Reports of a sentence ("')).toContain(phrase);
+    }
+    for (const phrase of ['**90 days** after the report was made', '`expiresAt`', '`sentence-reports`', "Included in the subject's export."]) {
+      expect(row('| Reports of a sentence (`SentenceReport`)')).toContain(phrase);
+    }
+  });
+
+  it('request counting: pseudonymous keys with their windows, and whether a store answer names them stays open', () => {
+    const signedIn = app('services/limits/signedInBudget.js');
+    expect(signedIn).toContain('const WINDOW_MS = 15 * 60_000;');
+    expect(signedIn).toContain('keyedPseudonym(`kokonada:api-budget-${kind}:v1`, value)');
+    const batch = app('services/wearable/healthBatchBudget.js');
+    expect(batch).toContain("Object.freeze({ name: 'quarter', max: 300, ms: 15 * 60_000 }),");
+    expect(batch).toContain("Object.freeze({ name: 'day', max: 1500, ms: 24 * 60 * 60_000 }),");
+    const titles = app('services/set/titlesLimits.js');
+    expect(titles).toContain('const BUDGET_WINDOW_MS = 60_000;');
+    expect(titles).toContain('const PAUSE_MAX_MS = 86_400_000;');
+    expect(app('utils/userRedisPurge.js')).not.toMatch(/api-budget|health-batch|titles:/);
+    const counting = row('| Request counting (Redis');
+    for (const phrase of ['`api-budget:account:`', '`api-budget:own-address:`', '`health-batch:day:`', '**24 hours**', '**1 minute** for `titles:budget:`', 'pseudonymous, not anonymous', '`SEARCH_BUILD_RATE`', 'NEEDS VERIFICATION']) expect(counting).toContain(phrase);
+    expect(app('services/ledger/serveLedger.js')).toContain('const BUILD_TTL_S = 120;');
+    expect(row('| User-scoped cache (Redis)')).toContain('lives at most 120 seconds');
+  });
+
+  it('the newer fields: changed, the time zone, the phone before this one, the installation ID of a live set and a withdrawal', () => {
+    expect(app('models/MomentRow.js')).toContain('v == null || (v === true && SAYS_CHANGED.includes(this.kind))');
+    expect(app('models/Moment.js')).toContain('tz: encryptedZone(),');
+    expect(app('models/Device.js')).toContain('signedOutAt:    { type: Date, default: null },');
+    expect(app('services/set/setEngine.js')).toContain('did: session?.did ?? null,');
+    const consent = app('models/ConsentRecord.js');
+    for (const field of ['withdrawsGrantId:', 'clientAt:', 'deviceId:', 'idemKey:']) expect(consent).toContain(field);
+    expect(row('| Change rows of a moment ("')).toContain('also carries `changed: true`');
+    expect(row('| A moment (one set the user played')).toContain('(`tz`, an IANA zone name, encrypted at rest)');
+    for (const phrase of ['(`signedOutAt`)', '`previousPhone`', 'the app does not store that answer']) expect(row('| Phones of the account | `Device` |')).toContain(phrase);
+    expect(row('| User-scoped cache (Redis)')).toContain('holds the installation ID of the phone that plays it (`did`');
+    expect(row('| **Consent records** |')).toContain('(`deviceId`, `idemKey`)');
+  });
+
+  it('every account field the export answers is named, and the phones are deleted last', () => {
+    const { _publicProfile } = require('../app/services/privacy/userDataExport');
+    // A field added to the export fails here until the declarations name it.
+    expect(Object.keys(_publicProfile({})).sort()).toEqual([
+      'activeDeviceId', 'avatarUrl', 'createdAt', 'displayName', 'email', 'emailVerified', 'emailVerifiedAt', 'entitlements', 'garminUserId',
+      'musicProvider', 'signupPendingAt', 'spotifyLinkedAt', 'spotifyRevocationErasedAt', 'spotifyScopes', 'ssoId', 'ssoProvider', 'watchToken', 'wearableProvider',
+    ]);
+    const state = row('| Account state and link times |');
+    for (const field of ['`spotifyLinkedAt`', '`emailVerified`', '`emailVerifiedAt`', '`signupPendingAt`']) expect(state).toContain(field);
+    const erasure = app('services/privacy/erasure.js');
+    const body = erasure.slice(erasure.indexOf('async function eraseUserChildData'), erasure.indexOf('await purgeUserKeys'));
+    const order = [...body.matchAll(/(\w+)\.deleteMany\(\s*\{\s*userId\s*\}/g)].map((m) => m[1]);
+    expect(order[order.length - 1]).toBe('Device');
+    expect(pd()).toContain('are deleted last of those collections');
+  });
+
+  it('what waits on the phone: every per-account key family and the one left for a closed session are named', () => {
+    const keys = read(`${MOBILE}src/state/v3/accountKeys.ts`);
+    const families = [...keys.matchAll(/_KEY_PREFIX = '(pebble\.[a-z]+)';/g)].map((m) => m[1]);
+    expect(families).toHaveLength(8);
+    expect(keys).toContain("export const OWED_LEFT_KEY = 'pebble.wdleft.v1';");
+    const waits = row('| What waits on the phone for the server |');
+    for (const family of [...families, 'pebble.wdleft.v1']) expect(waits).toContain(`\`${family}\``);
+    for (const phrase of ['AES-256-GCM', 'Android Keystore', 'the installation ID', "the phone's time zone", 'whether it goes alone', 'moved aside, not deleted']) expect(waits).toContain(phrase);
+    expect(read(`${MOBILE}android/app/src/main/java/com/kokonadahealth/outbox/Outbox.kt`)).toContain('noBackupFilesDir');
+    // A withdrawal the server answered with an erasure still pending is settled on the phone: a notice, nothing kept to send.
+    expect(read(`${MOBILE}src/state/v3/appStore.ts`)).toContain("if (r.data.erasure !== 'done') { toast('wd.retryServer'); return 'erasure_pending'; }");
+    expect(pd()).toContain('(`mobile/KokonadaHealth/src/state/v3/appStore.ts` `withdrawConsent`)');
   });
 });

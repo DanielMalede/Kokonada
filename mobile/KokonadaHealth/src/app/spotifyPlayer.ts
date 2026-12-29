@@ -21,7 +21,7 @@ export interface RemoteLike {
   playAt?(contextUri: string, index: number): Promise<void>;
   /** MB-755: no set of ours is on any more: what was turned off in Spotify for it can come back. */
   setOver?(): void;
-  /** The link's own state stream ended. It says nothing of the music. */
+  /** The link to Spotify ended and Spotify still runs. It says nothing of the music. */
   onDropped?(cb: () => void): () => void;
   pause(): Promise<void>;
   resume(): Promise<void>;
@@ -62,9 +62,13 @@ const ANSWER_MS = 5_000;
 /** MB-498: how long a stop waits for the link to open again before its second pause (App Remote's own limit is 20 s). */
 const STOP_LINK_MS = 8_000;
 
-/** MB-661: Spotify plays a playlist on without the link; the link is opened again this long after it went, then this often. */
-export const RELINK_MS = 3_000;
-export const RELINK_AGAIN_MS = 15_000;
+/**
+ * MB-857: a link that went while a song plays is opened again at once, then after these waits, and once more PAST_END_MS after the
+ * song's end when that comes first or all are used: at most six times for one song (the module's own connect tries four times in
+ * each, some 4 s). Never while paused, after the set, or with Spotify closed.
+ */
+export const RELINK_WAITS_MS: readonly number[] = [0, 3_000, 15_000, 30_000, 60_000];
+const PAST_END_MS = 1_000;
 
 export type SpotifyPlayerOptions = {
   /** Whether a set may be played as its playlist (flags.ts setAsPlaylist); read at each play. */
@@ -107,6 +111,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     if (!remote.connect) return 'connected';
     try {
       if (remote.isConnected && (await remote.isConnected().catch(() => false))) return 'connected';
+      if (state.disposed) return 'failed'; // another player may own the link by now
       await remote.connect({ interactive });
       return 'connected';
     } catch (e) {
@@ -359,27 +364,47 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     const c = state.clock;
     if (!state.alone && !state.start && state.playing && c?.playing && c.positionMs + (Date.now() - c.at) > c.durationMs) {
       await within(look(), ANSWER_MS, () => false);
-      if (mine !== tails) return null; // a later change was asked for meanwhile
+      if (mine !== tails) return null; // a later change, another set or the end of this one came meanwhile (MB-862)
     }
     return call<number | null>((ref) => ({ type: 'tail', from, uris, ref }));
   };
-  // MB-661: song by song, every start opens the link. A song of the playlist needs none, also after the set lost its playlist (the
-  // old next song comes by itself), so a link that went would leave the set unseen.
+  // MB-857: nothing else opens the link in the middle of a song, and without it the song's end is not seen and the set stops there.
+  // Only a link that Spotify itself ended comes here: a closed Spotify is told apart by the module, and is never started again by us.
   let relink: ReturnType<typeof setTimeout> | null = null;
-  const unseen = () => !state.disposed && !state.alone && live(state) && state.playing && !state.gone;
-  const linkAgain = (ms: number) => {
+  let shut = false;
+  let tries = 0;
+  /** The song the tries belong to: each has its own. */
+  let triedFor = '';
+  const unseen = () => !state.disposed && live(state) && state.playing && !state.gone && !shut;
+  const stopRelink = () => { if (relink) clearTimeout(relink); relink = null; };
+  const linkAgain = () => {
     if (relink || !unseen()) return;
-    relink = setTimeout(() => {
+    const song = `${state.lastStartId}:${state.index}`;
+    if (song !== triedFor) { triedFor = song; tries = 0; }
+    const c = state.clock;
+    const toEnd = c ? c.durationMs - c.positionMs - (Date.now() - c.at) + PAST_END_MS : 0;
+    const next: number | undefined = RELINK_WAITS_MS[tries];
+    if (next === undefined && toEnd <= 0) return; // the last try was the one after the song's end; opening the app looks again
+    const attemptLink = () => {
       relink = null;
-      if (unseen()) void look().then((ok) => { if (!ok) linkAgain(RELINK_AGAIN_MS); });
-    }, ms);
+      if (!unseen()) return;
+      tries += 1;
+      opts.trace?.(`link try=${tries}`);
+      void look().then((ok) => {
+        opts.trace?.(`link ${ok ? 'back' : 'not back'} try=${tries}`);
+        if (!ok) linkAgain();
+      });
+    };
+    // The first try has no timer: with the screen off a timer stands still. A later one is never later than the song's end.
+    if (next === 0) attemptLink();
+    else relink = setTimeout(attemptLink, Math.min(next ?? Infinity, toEnd > 0 ? toEnd : Infinity));
   };
-  const unDropped = remote.onDropped?.(() => linkAgain(RELINK_MS));
-  const unClosed = remote.onClosed?.(() => { void onClosed(); linkAgain(RELINK_MS); });
-  const unsubscribe = remote.onPlayerStateChanged((st) => { theirs = false; dispatch({ type: 'report', st }); });
+  const unDropped = remote.onDropped?.(() => { opts.trace?.('link lost, Spotify runs'); linkAgain(); });
+  const unClosed = remote.onClosed?.(() => { opts.trace?.('Spotify closed'); shut = true; stopRelink(); void onClosed(); });
+  const unsubscribe = remote.onPlayerStateChanged((st) => { theirs = false; shut = false; stopRelink(); dispatch({ type: 'report', st }); });
 
   return {
-    play: (list, { contextUri: context } = {}) => { theirs = false; return call<boolean>((ref) => ({
+    play: (list, { contextUri: context } = {}) => { theirs = false; tails += 1; return call<boolean>((ref) => ({
       type: 'play', uris: list, ref,
       context: context && remote.playAt && opts.asPlaylist?.() && sameOrder(list, context) ? context : null,
     })).then((ok) => ok === true); },
@@ -396,7 +421,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     },
     next: () => call<void>((ref) => ({ type: 'next', ref })),
     previous: () => call<void>((ref) => ({ type: 'previous', ref })),
-    stop: () => call<void>((ref) => ({ type: 'stop', ref })),
+    stop: () => { tails += 1; return call<void>((ref) => ({ type: 'stop', ref })); },
     subscribe(cb) {
       subs.add(cb);
       return () => { subs.delete(cb); };
@@ -425,8 +450,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       dispatch({ type: 'dispose' });
       timers.forEach((t) => clearTimeout(t));
       timers.clear();
-      if (relink) clearTimeout(relink);
-      relink = null;
+      stopRelink();
       unsubscribe();
       unDropped?.();
       unClosed?.();

@@ -1378,6 +1378,7 @@ export function createAppStore(svc: AppServices): AppStore {
       }
       // BE-848: last, the sentence reports (H-13). The server keeps one per sentence, so a repeat is safe.
       for (const p of get().pendingReports) {
+        if (!get().pendingReports.some((x) => sameReport(x, p))) continue; // dropped meanwhile: a sign-out, a withdrawal, its moment's deletion
         if (!get().grantId && HEALTH_TELLING_SENTENCES[p.sentenceKey]) continue; // MB-845: it goes up only under a consent this phone holds
         if (p.notBefore !== undefined && p.notBefore > now().getTime()) break; // the server asked to wait (429): the others wait too
         const r = await svc.moments.report(p.momentId, { sentenceKey: p.sentenceKey, reason: p.reason, lang: p.lang });
@@ -3455,7 +3456,8 @@ export function createAppStore(svc: AppServices): AppStore {
           for (const m of pendingMoments) takenBack.add(m.clientId);
           // As deletePending: one that left for the server may be there, so its deletion is owed (MB-737).
           const owedToo = pendingMoments.filter((m) => m.sent).map((m): PendingDelete => ({ momentId: m.clientId, forget: true, note: m.clientAt ?? now().toISOString() }));
-          setS((st) => ({ pendingMoments: [], pendingDeletes: st.pendingDeletes.concat(owedToo) }));
+          // MB-856: a report that still waits goes the same way: the dialog said it will not be sent.
+          setS((st) => ({ pendingMoments: [], pendingReports: [], pendingDeletes: st.pendingDeletes.concat(owedToo) }));
           keepPending();
         },
         whereNow: () => {

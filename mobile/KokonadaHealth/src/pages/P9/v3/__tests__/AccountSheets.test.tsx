@@ -37,6 +37,7 @@ describe('sign-out and deletion', () => {
   it('with a request still owed the dialog says so, and the button says "sign out": "anyway" is for moments that were not uploaded (L938)', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
+    h.s().setOnline(false); // why it waits (MB-856)
     await act(() => h.store.setState({ withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00.000Z' }));
     h.s().openSheet({ kind: 'logout' });
     const r = await h.mount(<Blank />);
@@ -51,6 +52,7 @@ describe('sign-out and deletion', () => {
   it('a waiting request to forget something learned counts as unsent too, and is named', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
+    h.s().setOnline(false); // why it waits (MB-856)
     await act(() => h.store.setState({ pendingForgets: ['tap.low'] }));
     h.s().openSheet({ kind: 'logout' });
     const r = await h.mount(<Blank />);

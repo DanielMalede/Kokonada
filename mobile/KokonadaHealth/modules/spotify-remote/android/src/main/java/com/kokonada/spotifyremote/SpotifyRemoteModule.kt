@@ -1,9 +1,12 @@
 package com.kokonada.spotifyremote
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
+import android.content.ServiceConnection
 import android.graphics.Bitmap
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import com.facebook.react.bridge.ActivityEventListener
@@ -53,11 +56,17 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
     // imagesApi.getImage() can hang the same way — no result AND no error callback — leaking
     // a pending JS promise per fetch. Bound it like connect(), then reject. (M2)
     private const val IMAGE_WATCHDOG_MS = 8_000L
+    // MB-857: the service App Remote itself binds (SpotifyServiceBinder in the SDK).
+    private const val SPOTIFY_PACKAGE = "com.spotify.music"
+    private const val SPOTIFY_SERVICE = "com.spotify.mobile.appprotocol.action.BIND_PROTOCOL_SERVICE"
+    private const val BINDER_WAIT_MS = 5_000L
   }
 
   private var clientId: String = ""
   private var redirectUri: String = ""
   private var appRemote: SpotifyAppRemote? = null
+  /** A handle on Spotify's process, taken while it was linked. It lives and dies with that process. */
+  @Volatile private var spotifyBinder: IBinder? = null
   private var listenerCount = 0
   private val mainHandler = Handler(Looper.getMainLooper())
   private var authPromise: Promise? = null
@@ -145,6 +154,38 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
     mainHandler.post { attemptConnect(promise, 0, settled, watchdog) }
   }
 
+  /**
+   * MB-857: the SDK ends a link the same way when Spotify says goodbye and plays on, and when Spotify's process is gone. So the
+   * binder of its service is kept from the time of the link. Flag 0: only a service that already runs answers and none is started;
+   * the binding is let go at once, the handle stays good.
+   */
+  private fun keepSpotifyBinder() {
+    val app = reactContext.applicationContext
+    val connection = object : ServiceConnection {
+      private var over = false
+      fun release() {
+        if (over) return
+        over = true
+        try { app.unbindService(this) } catch (_: IllegalArgumentException) { /* it was never bound */ }
+      }
+      override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+        if (!over) spotifyBinder = service
+        if (BuildConfig.DEBUG) Log.d(NAME, "spotify process handle kept=${service != null}")
+        release()
+      }
+      override fun onServiceDisconnected(name: ComponentName?) = release()
+      override fun onBindingDied(name: ComponentName?) = release()
+      override fun onNullBinding(name: ComponentName?) = release()
+    }
+    try {
+      app.bindService(Intent(SPOTIFY_SERVICE).setPackage(SPOTIFY_PACKAGE), connection, 0)
+    } catch (_: SecurityException) { /* not known then: told as closed, and the phone's silence decides */ }
+    mainHandler.postDelayed({ connection.release() }, BINDER_WAIT_MS)
+  }
+
+  /** Whether the Spotify that was linked still runs; false when no handle was taken. */
+  private fun spotifyRuns(): Boolean = spotifyBinder?.let { it.isBinderAlive && it.pingBinder() } == true
+
   private fun attemptConnect(promise: Promise, attempt: Int, settled: AtomicBoolean, watchdog: Runnable) {
     // App Remote's consent view (showAuthView) is launched as an Activity and returns its
     // result via onActivityResult — so connect() MUST be given the CURRENT ACTIVITY, not the
@@ -163,9 +204,15 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
       .showAuthView(false)
       .build()
     SpotifyAppRemote.connect(ctx, params, object : Connector.ConnectionListener {
+      /** The link this attempt opened. */
+      private var mine: SpotifyAppRemote? = null
+
       override fun onConnected(remote: SpotifyAppRemote) {
         if (BuildConfig.DEBUG) Log.d(NAME, "onConnected")
+        // The SDK calls this again for one link, on each change of the Spotify login.
+        if (appRemote !== remote) { spotifyBinder = null; keepSpotifyBinder() }
         appRemote = remote
+        mine = remote
         // D-1: the event callback is the ONLY signal for a native auto-advance (track end →
         // next). Without it RN's queue/now-playing desynced from the actual player (the
         // "phantom track"). Fires on every PlayerState change: track change, pause/resume.
@@ -189,8 +236,13 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
             emit("playerStateChanged", map)
           }
           .setErrorCallback {
-            appRemote = null
-            emit("remoteDisconnected")
+            // Only a subscription Spotify refused: the SDK tells nothing here when a link ends later (onFailure does). A link
+            // without reports is no link, so it is closed and told as lost.
+            if (appRemote === remote) {
+              appRemote = null
+              SpotifyAppRemote.disconnect(remote)
+              emit("remoteDisconnected")
+            }
           }
         if (settled.compareAndSet(false, true)) {
           mainHandler.removeCallbacks(watchdog)
@@ -199,11 +251,16 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
       }
       override fun onFailure(error: Throwable) {
         if (BuildConfig.DEBUG) Log.w(NAME, "onFailure attempt=$attempt ${error.javaClass.simpleName}")
-        // The SDK reports this after onConnected, and only from ServiceConnection.onServiceDisconnected: the process that
-        // hosts Spotify's service is gone (closed, killed, crashed). A lost subscription (remoteDisconnected) is not that.
-        if (error is SpotifyConnectionTerminatedException) {
+        // MB-857: a link that was up has ended. The SDK says so both when Spotify's process is gone (onServiceDisconnected) and
+        // when Spotify ended the link and runs on (onGoodbye). JS opens a lost link again while a song plays, and never starts a
+        // closed Spotify; so the retry below, which would do both unasked, is only for a link that was not up yet.
+        if (error is SpotifyConnectionTerminatedException && mine != null) {
+          if (appRemote !== mine) return // closed by us, or a newer link is up: nothing was lost
           appRemote = null
-          emit("spotifyClosed")
+          val runs = spotifyRuns()
+          if (BuildConfig.DEBUG) Log.w(NAME, "the link ended, spotify runs=$runs")
+          emit(if (runs) "remoteDisconnected" else "spotifyClosed")
+          return
         }
         val code = when (error) {
           is CouldNotFindSpotifyApp -> "SPOTIFY_NOT_INSTALLED"

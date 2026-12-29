@@ -167,6 +167,13 @@ async function phoneSignedOut(userId, did) {
   return Boolean(await Device.exists({ userId, installationId: did, $or: [{ signedOutAt: { $ne: null } }, { revokedAt: { $ne: null } }] }));
 }
 
+// BE-915: whether a session has ended, when the denylist does not answer (tokenDenylist.isRevoked): by its phone's row, which every
+// sign-out writes first. A session that names no phone has no row to ask: 503, which the phone reads as neither a sign-out nor a yes.
+async function sessionEnded(userId, did) {
+  if (!did) throw Object.assign(new Error('the revocation of a session could not be read'), { statusCode: 503 });
+  return phoneSignedOut(userId, did);
+}
+
 // True when `did` is the account's active, unrevoked, signed-in device (OPEN-06: the erase token deletes only from it).
 async function isActive(userId, did) {
   if (!did) return false;
@@ -255,6 +262,6 @@ async function revokeOthers(userId, keepDid = null, now = new Date(), why = 'sig
 }
 
 module.exports = {
-  issueNonce, verifyInstallation, activate, markSignedOut, previousPhone, isKnown, isActive, phoneSignedOut, eraseTokenCurrent, mintEraseToken, renewEraseToken, sessionPhoneSigned,
+  issueNonce, verifyInstallation, activate, markSignedOut, previousPhone, isKnown, isActive, phoneSignedOut, sessionEnded, eraseTokenCurrent, mintEraseToken, renewEraseToken, sessionPhoneSigned,
   revokeOthers,
 };

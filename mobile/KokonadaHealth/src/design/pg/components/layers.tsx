@@ -9,6 +9,7 @@ import { FrostHoldContext, type FrostHold, type KeptFrost } from '../glass/Frost
 import { FROST_CEILING_MS, FrostGateContext, useFrostFirst, usePopOnFrost } from '../glass/frostFirst';
 import { GlassPanel } from '../glass/GlassPanel';
 import { LayerHeadingContext, useLayerFocus } from '../surface/layerFocus';
+import { QuietTextContext } from '../surface/quietText';
 import { useKeyboardLift } from './keyboard';
 import { useInkCover } from '../ink/inkSignals';
 import { popStyle, run, useMountProgress } from '../motion/anim';
@@ -325,10 +326,10 @@ export function LayerExitHost({ enabled = true, owner = null }: { enabled?: bool
   return <Out key={leaving.id} leaving={leaving} onGone={() => setLeaving((l) => (l?.id === leaving.id ? null : l))} />;
 }
 
-/** The layer that goes wears the frost it had. */
+/** The layer that goes wears the frost it had, and its title is not the screen's: the ink's quiet band does not follow it (UI-1172). */
 function Frosted({ leaving, children }: { leaving: Leaving; children: React.ReactNode }) {
   const hold = useMemo<FrostHold>(() => ({ leaving: true, kept: leaving.frost ?? null }), [leaving]);
-  return <FrostHoldContext.Provider value={hold}>{children}</FrostHoldContext.Provider>;
+  return <FrostHoldContext.Provider value={hold}><QuietTextContext.Provider value={null}>{children}</QuietTextContext.Provider></FrostHoldContext.Provider>;
 }
 
 function FallingSheet({ leaving, onGone }: { leaving: Leaving; onGone: () => void }) {

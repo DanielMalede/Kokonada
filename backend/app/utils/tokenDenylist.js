@@ -7,7 +7,8 @@
 // unavailable, revocation cannot be enforced — we fail OPEN (treat tokens as not
 // revoked) to preserve availability, matching the pre-existing "no revocation"
 // behavior rather than locking everyone out. Document this in the threat model. (audit F7)
-const { getRedis } = require('../config/redis');
+const redisConfig = require('../config/redis');
+const { getRedis } = redisConfig;
 
 const PREFIX = 'revoked:jti:';
 
@@ -22,12 +23,16 @@ async function revoke(jti, ttlSeconds) {
   }
 }
 
-async function isRevoked(jti) {
+// BE-915: a Redis that is connected and silent used to let nobody pass, because the read never ended. Now it ends (P-47), and that is not
+// "not revoked": the answer is `ifSilent()`, and without one the token counts as revoked, which is right for a single-use token. A
+// session asks the database instead (devices.sessionEnded).
+async function isRevoked(jti, { ifSilent = () => true } = {}) {
   const redis = getRedis();
   if (!redis || !jti) return false;
   try {
     return (await redis.get(`${PREFIX}${jti}`)) !== null;
-  } catch {
+  } catch (err) {
+    if (redisConfig.isCommandTimeout?.(err)) return ifSilent();
     return false; // fail-open on cache error
   }
 }

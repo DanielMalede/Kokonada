@@ -749,7 +749,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (who && queuedAs?.accountId === who) { set({ screen: 'delpend', sheet: null }); return; }
       clearSignupSecret();
       leaving = true;
-      // MB-717 (prototype L931): the dialog said the moments that never went up are deleted and will not go up.
+      // MB-717, MB-856 (prototype L931): the dialog said the moments that never went up, and the sentence reports, are deleted and will not go.
       void step(c.dropUnsent);
       // MB-838: the server refuses the next set of this account while this one plays, so its end goes while there is a session.
       const ended = step(c.endPlaying);

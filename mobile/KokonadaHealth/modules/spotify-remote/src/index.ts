@@ -50,6 +50,7 @@ export const SpotifyRemote = {
   // Client-side album art for the CURRENT track (App Remote imagesApi → local file path),
   // exactly like the web read cover art off the Playback SDK — no Web API / no 403.
   getTrackImage: (imageUri: string): Promise<string> => Native.getTrackImage(imageUri),
+  // The link to Spotify ended and Spotify still runs (MB-857).
   onRemoteDisconnected: (cb: () => void): (() => void) => {
     const sub = getEmitter().addListener(REMOTE_DISCONNECTED, cb);
     return () => sub.remove();

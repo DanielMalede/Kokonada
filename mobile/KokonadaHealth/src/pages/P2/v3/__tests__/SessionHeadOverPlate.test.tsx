@@ -38,4 +38,29 @@ describe('the head over the plate', () => {
     await act(() => host(r.root, 'board-head')[0].props.onLayout({ nativeEvent: { layout: reach } }));
     expect(sentence()).toHaveLength(0);
   });
+
+  // UI-1173 (C-22): what pushed the head down for a while gives the sentence back when it goes.
+  const plateTopOf = () => SHORT.place.cy - PLATE_MIN / 2;
+  const headTo = (root: any, bottom: number) => act(() => host(root, 'board-head')[0].props.onLayout({ nativeEvent: { layout: { x: 0, y: HEAD_Y, width: SHORT.width, height: bottom - HEAD_Y } } }));
+  const rowIs = (root: any, height: number) => act(() => host(root, 'board-top')[0].props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: SHORT.width, height } } }));
+  it('a top row of two lines takes the sentence; one line again gives it back', async () => {
+    const { r } = await board();
+    const sentence = () => host(r.root, 'board-sentence');
+    await rowIs(r.root, 2 * layout.touchTargetMin + 8);
+    await headTo(r.root, plateTopOf() + INTO_PLATE);
+    expect(sentence()).toHaveLength(0);
+    await rowIs(r.root, layout.touchTargetMin);
+    expect(sentence()).toHaveLength(1);
+    await headTo(r.root, plateTopOf() - 1);
+    expect(sentence()).toHaveLength(1);
+  });
+  it('a head measured under a bar, where no sentence is drawn, takes none away: it is there when the bar goes', async () => {
+    const { h, r } = await board();
+    const sentence = () => host(r.root, 'board-sentence');
+    await act(() => h.store.setState({ serverDown: true } as never));
+    expect(sentence()).toHaveLength(0);
+    await headTo(r.root, plateTopOf() + INTO_PLATE);
+    await act(() => h.store.setState({ serverDown: false } as never));
+    expect(sentence()).toHaveLength(1);
+  });
 });

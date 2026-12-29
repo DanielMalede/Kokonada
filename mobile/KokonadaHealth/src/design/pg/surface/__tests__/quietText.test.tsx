@@ -6,6 +6,7 @@ import { Text, View } from 'react-native';
 import { act } from 'react-test-renderer';
 import { mount, rerender, type Mounted } from '../../__tests__/__fixtures__/render';
 import { PGText } from '../../components/PGText';
+import { DialogCard, LayerExitHost, LayerExitProvider, useLeaving } from '../../components/layers';
 import { InkCanvas } from '../../ink/InkCanvas';
 import { ScreenSurface } from '../ScreenSurface';
 import { useQuietFoot, useQuietText } from '../quietText';
@@ -77,6 +78,31 @@ describe('the bands follow the text of the screen (UI-714)', () => {
     const Board = ({ top, bottom }: { top?: number; bottom?: number }) => { useQuietText({ top, bottom }); return null; };
     const m = shown(<><Board top={244} bottom={420} /><Board top={230} /></>, 360, 640, 1);
     expect(bandsOf(m)).toEqual({ top: 244, bottom: 420 });
+  });
+
+  // UI-1172: the picture of a closed layer has no layer round its title any more, so nothing but its own frame says it is not the screen's.
+  describe.each([['content', false], ['overlays, as the app has it', true]])('the copy that goes, its host among the %s', (_where, over) => {
+    const LeavingSheet = () => { useLeaving(() => ({ y: 0, scroll: 0, frame: { children: <Title id="gone" /> } })); return null; };
+    it.each([
+      ['a sheet that falls', 'sheet-leaving', <LeavingSheet key="layer" />],
+      ['a dialog that goes', 'dialog-leaving', <DialogCard key="layer"><Title id="gone" /></DialogCard>],
+    ])('%s does not move the band with its title', (_name, id, layer) => {
+      const exit = <LayerExitHost key="host" />;
+      const tree = (open: React.ReactNode) => (
+        <LayerExitProvider><ScreenSurface screen="vault" overlays={over ? <>{open}{exit}</> : null}><Title />{over ? null : <>{open}{exit}</>}</ScreenSurface></LayerExitProvider>
+      );
+      const env = { widthDp: 360, fontScale: 2 };
+      const m = mount(tree(layer), env);
+      lay(m, 'screenSurface', 360, 640);
+      placed(m, 'title', 60, 40);
+      lay(m, 'title', 300, 40);
+      expect(bandsOf(m).top).toBe(100);
+      rerender(m, tree(null), env);
+      expect(host(m, id)).toBeDefined();
+      placed(m, 'gone', 150, 110);
+      lay(m, 'gone', 300, 110);
+      expect(bandsOf(m).top).toBe(100);
+    });
   });
 
   it('outside a surface nothing is asked of a text', () => {

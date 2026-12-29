@@ -90,6 +90,7 @@ describe('sign-out with things not sent: the prototype\'s dialog (L931-941, UI-1
   const open = async (state: object) => {
     const h = await accountMount();
     h.signIn(GOOGLE);
+    if (Object.keys(state).length) h.s().setOnline(false); // they wait because there is no connection: with one they are sent as the dialog opens (MB-856)
     await act(() => h.store.setState(state as never));
     h.s().openSheet({ kind: 'logout' });
     const r = await h.mount(<Blank />);

@@ -76,7 +76,8 @@ function createSocketServer(httpServer, { handlerGroups = HANDLER_GROUPS } = {})
 
       // A logged-out (revoked-jti) token must not open a socket either — the
       // HTTP middleware already refuses it; this door has to match. (audit S8-1)
-      if (payload.jti && (await isRevoked(payload.jti))) {
+      const ifSilent = () => require('../services/auth/devices').sessionEnded(payload.userId, payload.did); // BE-915
+      if (payload.jti && (await isRevoked(payload.jti, { ifSilent }))) {
         return next(new Error('unauthorized'));
       }
 

@@ -238,12 +238,12 @@ exports.deleteAccount = async (req, res, next) => {
       expiresAt: new Date(now.getTime() + authParams.DELETION_RECEIPT_DAYS * 86400000),
     });
 
-    // Purge every user-owned collection + user-scoped Redis state first, then the
-    // User doc LAST. If a child delete throws, the account still exists and the
-    // request can be safely retried rather than leaving an orphaned, un-loginable
-    // User with dangling data. (Cascade shared with scripts/gdpr-delete.js.)
-    await eraseUserChildData(userId, { emailHash: emailHashOf(req.user.email) });
+    // Every user-owned collection and the user's Redis state first (shared with scripts/gdpr-delete.js), then the User: a failed delete
+    // leaves an account that can ask again. The Device after the User (BE-916): its row keeps the phone's erase token good, so the same
+    // token finishes what stopped, and is told ACCOUNT_GONE once the account is gone. Tried twice, for nothing asks for it again.
+    await eraseUserChildData(userId, { emailHash: emailHashOf(req.user.email), keepDevice: true });
     await User.deleteOne({ _id: userId });
+    await Device.deleteMany({ userId }).catch(() => Device.deleteMany({ userId }));
 
     // Every socket of the account, on every instance, is told why and closed (S-17 account_deleted), best effort:
     // the account is already gone. Then this instance's sockets are closed whatever that did — the handshake only

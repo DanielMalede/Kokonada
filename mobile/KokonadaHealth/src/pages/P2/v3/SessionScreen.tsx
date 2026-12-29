@@ -84,8 +84,8 @@ export function SessionScreen() {
   const [miniHeight, setMiniHeight] = useState<number>(layout.touchTargetMin);
   const [headBottom, setHeadBottom] = useState<number | undefined>(undefined);
   const [coachHeight, setCoachHeight] = useState<number>(COACH_EST);
-  // The head reached the plate with its sentence (A11Y-07): the sentence goes, until the text size or the frame changes. Decided
-  // only while the sentence is drawn, so the head does not flip between the two.
+  // The head reached the plate with its sentence (A11Y-07): the sentence goes, until the text size, the frame or what stands over the
+  // head (the top row's height, a bar) changes (UI-1173). Decided only while the sentence is drawn, so the head does not flip between the two.
   const [dropSentence, setDropSentence] = useState(false);
 
   const face = pebbleFace({ taps, bodyState, afterMode });
@@ -141,7 +141,7 @@ export function SessionScreen() {
   const { width: frameW, height: frameH } = frame;
   // Before the frame is drawn (UI-1141, C-17): a reset that ran after the row's layout event would throw away a fresh height.
   useLayoutEffect(() => { setCtxHeight(layout.touchTargetMin); setRowHeight(undefined); setStripHeight(undefined); }, [wellKey, hasPlan, fontScale, frameW, frameH]);
-  useEffect(() => { setDropSentence(false); }, [fontScale, frameW, frameH]);
+  useEffect(() => { setDropSentence(false); }, [fontScale, frameW, frameH, topHeight, barUp]);
   const measureRow = (e: LayoutChangeEvent) => { const h = Math.round(e.nativeEvent.layout.height); if (planUp) setStripHeight(h); else if (ctxUp) setRowHeight(h); else setCtxHeight(h); };
 
   // A returning user before a tap may continue the last set (:532), by its archive name.
@@ -189,7 +189,7 @@ export function SessionScreen() {
       </View>
       {/* Over the plate (A11Y-07, UI-1120): at large text the head can reach it, and its buttons must still take the press. */}
       <View testID="board-head" style={{ position: 'absolute', top: l.headTop, start: SIDE, end: SIDE, alignItems: 'stretch', zIndex: HEAD_OVER_PLATE }}
-        onLayout={(e) => { const { y, height } = e.nativeEvent.layout; const bottom = Math.round(y + height); setHeadBottom(bottom); if (!dropSentence && bottom > plateTop) setDropSentence(true); }}>
+        onLayout={(e) => { const { y, height } = e.nativeEvent.layout; const bottom = Math.round(y + height); setHeadBottom(bottom); if (!barUp && !dropSentence && bottom > plateTop) setDropSentence(true); }}>
         <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
         {barUp ? null : (
           <View style={{ alignItems: 'center', marginTop: space.s4 }}>

@@ -65,8 +65,8 @@ function disconnectSockets(userId) {
 }
 
 // `emailHash` (optional, services/auth/codes.js emailHash of the account's address): AuthCode rows of that address
-// that carry no userId yet (a reset or signup code) go too.
-async function eraseUserChildData(userId, { emailHash } = {}) {
+// that carry no userId yet (a reset or signup code) go too. `keepDevice`: the caller deletes the Device after the User (BE-916).
+async function eraseUserChildData(userId, { emailHash, keepDevice = false } = {}) {
   // RA-4 (#379): FIRST the tombstone (services/set/erasing.js): from here on every track-3 write door refuses this
   // account (set_start, set_playing, the plan, a note, a change row, a learning row, an answer), so nothing is
   // written back into a collection after the delete below empties it. Best-effort like the steps below: a store
@@ -154,7 +154,7 @@ async function eraseUserChildData(userId, { emailHash } = {}) {
   // that stops part-way then leaves the account with its whole consent history, the withdrawal row above
   // included, so it reads withdrawn; in the same Promise.all, the history could be erased while the
   // health data it covers stayed. BE-913: then the Device, whose row keeps the erase token of a retry good until here.
-  await ConsentRecord.deleteMany({ userId }); await Device.deleteMany({ userId });
+  await ConsentRecord.deleteMany({ userId }); if (!keepDevice) await Device.deleteMany({ userId });
   await purgeUserKeys(userId);
   // SEC-380-2 (track 4): every instance drops the heart-rate state its offer engine holds for the user, and every
   // offer key of the user (offer:set/hr/user/lock) goes. Best-effort like the purge above: the keys self-expire

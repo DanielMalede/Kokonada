@@ -176,6 +176,7 @@ describe('sign-out with moments that were not sent (16)', () => {
   it('the title is the prototype\'s, and the line says that signing out deletes them from the phone', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
+    h.s().setOnline(false); // why it waits (MB-856)
     await act(() => h.store.setState({ pendingMoments: [{}, {}, {}] as never }));
     h.s().openSheet({ kind: 'logout' });
     const r = await h.mount(<Blank />);
@@ -201,6 +202,7 @@ describe('sign-out with moments that were not sent (16)', () => {
   it('a withdrawal still owed keeps the line about the requests', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
+    h.s().setOnline(false); // why it waits (MB-856)
     await act(() => h.store.setState({ withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00.000Z', pendingMoments: [{}] as never }));
     h.s().openSheet({ kind: 'logout' });
     const r = await h.mount(<Blank />);
@@ -390,6 +392,7 @@ describe('sign-out and deletion dialogs (L931-933, L658)', () => {
     // "אי אפשר לשחזר אותן" has no "them" without it (MB-488). Nothing may erase what it does not say.
     const h = await accountMount();
     h.signIn(GOOGLE);
+    h.s().setOnline(false); // why it waits (MB-856)
     await act(() => h.store.setState({ pendingMoments: [{}] as never }));
     h.s().openSheet({ kind: 'logout' });
     const r = await h.mount(<Blank />);
