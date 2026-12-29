@@ -266,8 +266,10 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
   stopHr = () => hr.stop();
   orderStore = secure;
   orderWanted = async () => (await device.prefs.load()).keepOrder;
-  void order.owed(); // an app Android stopped during a set gives back what it turned off
-  stopOrder = foreground((active) => { if (active) void order.owed(); });
+  // An app Android stopped during a set gives back what it turned off, and closes the link it opened for that (MB-896).
+  const giveOrder = () => { void order.owed().then((opened) => { if (opened) services.player.release?.(); }); };
+  giveOrder();
+  stopOrder = foreground((active) => { if (active) giveOrder(); });
   return {
     ...services, ...phoneSide(secure), close, liveHr, bodyScreen: hr.bodyScreen,
     // MB-599: whether the strap still settles, by the sender's own rule; the reading itself does not go this way.

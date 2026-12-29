@@ -53,6 +53,13 @@ export interface PlayerPort {
    * pressed) may show the player's own one-time sign-in. Absent: the player needs no link.
    */
   connect?(opts: { interactive: boolean }): Promise<PlayerLink>;
+  /**
+   * MB-891: why the link of the last start was refused, there before play() answers false. Null: it had its link, no start was made,
+   * or a new one began. It opens nothing and asks nothing.
+   */
+  startRefusal?(): Exclude<PlayerLink, 'connected'> | null;
+  /** MB-896: lets go of a link that was opened for no set, or for one that was left before it played. A set that plays keeps it. */
+  release?(): void;
   /** Moves the music from another device to this phone; false when it could not be moved. */
   playHere?(): Promise<boolean>;
   /** MB-595: what stopped the music `agoMs` ago, as far as the phone tells; null: not known. */

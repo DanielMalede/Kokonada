@@ -146,6 +146,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
   }
 
   private fun attemptConnect(promise: Promise, attempt: Int, settled: AtomicBoolean, watchdog: Runnable) {
+    if (settled.get()) return // the caller was told already that it did not open
     // App Remote's consent view (showAuthView) is launched as an Activity and returns its
     // result via onActivityResult — so connect() MUST be given the CURRENT ACTIVITY, not the
     // application context. With the app context the consent popup still appears, but its result
@@ -168,6 +169,12 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
 
       override fun onConnected(remote: SpotifyAppRemote) {
         if (BuildConfig.DEBUG) Log.d(NAME, "onConnected")
+        // MB-897: after the watchdog told the caller that it failed, nobody would use this link or close it.
+        if (!settled.compareAndSet(false, true)) {
+          SpotifyAppRemote.disconnect(remote)
+          return
+        }
+        mainHandler.removeCallbacks(watchdog)
         appRemote = remote
         mine = remote
         // D-1: the event callback is the ONLY signal for a native auto-advance (track end →
@@ -200,10 +207,7 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
               emit("remoteDisconnected")
             }
           }
-        if (settled.compareAndSet(false, true)) {
-          mainHandler.removeCallbacks(watchdog)
-          promise.resolve(null)
-        }
+        promise.resolve(null)
       }
       override fun onFailure(error: Throwable) {
         if (BuildConfig.DEBUG) Log.w(NAME, "onFailure attempt=$attempt ${error.javaClass.simpleName}")
@@ -429,8 +433,9 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
   }
 
   override fun disconnect(promise: Promise) {
-    appRemote?.let { SpotifyAppRemote.disconnect(it) }
-    appRemote = null
+    val remote = appRemote
+    appRemote = null // first, so that the end of this link is never told as a lost one
+    remote?.let { SpotifyAppRemote.disconnect(it) }
     promise.resolve(null)
   }
 

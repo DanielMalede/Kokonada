@@ -788,6 +788,10 @@ export function createAppStore(svc: AppServices): AppStore {
     let making = false;
     const holdImport = (on: boolean) => { if (on !== making) { making = on; svc.health?.holdImport?.(on); } };
     const unMaking = api.subscribe((s) => holdImport(s.set.phase === 'building' || s.set.phase === 'ready'));
+    /** MB-896: a set left before it played: a link that the connect button opened for it is let go of. */
+    const unLeft = api.subscribe((s, was) => {
+      if (s.set.phase === 'idle' && ['building', 'failed', 'ready'].includes(was.set.phase)) svc.player.release?.();
+    });
     /** The phone's own word on the two sources, after the way back from its settings. */
     const readSources = async () => {
       const d = svc.device;
@@ -2561,6 +2565,7 @@ export function createAppStore(svc: AppServices): AppStore {
         unLive?.();
         unImport?.();
         unMaking();
+        unLeft();
         holdImport(false);
         unNet?.();
         clearStart();

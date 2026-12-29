@@ -11,7 +11,14 @@ class HungRemote implements RemoteLike {
   /** playUri is taken and nothing is ever heard of it. */
   mute = false;
   asked: string[] = [];
+  up = true;
   private cbs = new Set<(s: RemoteState) => void>();
+  private drops = new Set<() => void>();
+  async isConnected() { return this.up; }
+  async connect() { this.up = true; }
+  onDropped(cb: () => void) { this.drops.add(cb); return () => { this.drops.delete(cb); }; }
+  /** The link ended; whether a new one is up since is `up`. */
+  drop() { this.drops.forEach((cb) => cb()); }
   private tell() { this.cbs.forEach((c) => c({ trackUri: this.current, isPaused: this.paused, positionMs: 0, durationMs: 180_000 })); }
   async playUri(uri: string) { this.asked.push('play'); if (this.mute) return; this.current = uri; this.paused = false; this.tell(); }
   async pause() { this.asked.push('pause'); if (this.hung) return NEVER; this.paused = true; this.tell(); }
@@ -31,12 +38,36 @@ async function playing() {
   return { remote, player };
 }
 
-it('stop: Spotify is told to pause; when it does not answer, nor say what it plays, nothing is paused blindly and the stop ends as not done (MB-498, MB-890)', async () => {
+it('stop: the link never went down and Spotify answers nothing: our song was the last thing heard, so it is told to pause once more (MB-498, D-42)', async () => {
   const { remote, player } = await playing();
   remote.hung = true;
   const o = outcome(player.stop());
-  await jest.advanceTimersByTimeAsync(LIMIT + 1_000);
+  await jest.advanceTimersByTimeAsync(20_000);
+  expect([o.is, remote.asked]).toEqual(['refused', ['play', 'pause', 'read', 'pause']]);
+});
+
+it.each(['before the press', 'after it'])('stop: the link went %s and Spotify answers nothing: nothing is paused blindly (MB-890)', async (when) => {
+  const { remote, player } = await playing();
+  remote.hung = true;
+  if (when === 'before the press') remote.drop();
+  const o = outcome(player.stop());
+  await jest.advanceTimersByTimeAsync(1_000);
+  if (when === 'after it') remote.drop();
+  await jest.advanceTimersByTimeAsync(20_000);
   expect([o.is, remote.asked]).toEqual(['refused', ['play', 'pause', 'read']]);
+});
+
+it('stop: the link came back before the press and Spotify said nothing since: nothing is paused blindly (MB-890)', async () => {
+  const { remote, player } = await playing();
+  remote.drop(); remote.up = false;
+  remote.hung = true;
+  const back = outcome(player.look!());
+  await jest.advanceTimersByTimeAsync(20_000);
+  expect([back.is, remote.up]).toEqual(['done', true]);
+  remote.asked = [];
+  const o = outcome(player.stop());
+  await jest.advanceTimersByTimeAsync(20_000);
+  expect([o.is, remote.asked]).toEqual(['refused', ['pause', 'read']]);
 });
 
 it.each(['pause', 'resume'] as const)('%s: refused after the limit, and it does not claim the change', async (what) => {

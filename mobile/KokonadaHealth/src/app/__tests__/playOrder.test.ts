@@ -132,3 +132,24 @@ it('a broken value on the disk is dropped', async () => {
   await w.order().owed();
   expect([w.sets, w.connects]).toEqual([0, 0]);
 });
+
+it('owed() says whether it opened the link for no set, so that it can be closed again (MB-896)', async () => {
+  const { w, o } = await set();
+  expect(await o.owed()).toBe(false); // a set is on
+  w.linked = false;
+  await o.back();
+  expect(await o.owed()).toBe(true);
+  expect(w.now()).toEqual([true, 2]);
+  expect(await o.owed()).toBe(false); // nothing is owed
+  const again = await set();
+  again.w.linked = false; await again.o.back(); again.w.linked = true;
+  expect(await again.o.owed()).toBe(false); // the link was up already
+  const none = await set();
+  none.w.linked = false; await none.o.back(); none.w.canLink = false;
+  expect(await none.o.owed()).toBe(false); // it did not open
+  const begun = await set();
+  begun.w.linked = false; await begun.o.back();
+  const giving = begun.o.owed();
+  void begun.o.off();
+  expect(await giving).toBe(false); // a set began: its end closes the link
+});

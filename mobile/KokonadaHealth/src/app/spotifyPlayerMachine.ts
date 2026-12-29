@@ -144,8 +144,9 @@ export type MachineEvent = { at?: number } & (
   /** The answer to `why`: a call or the headphones stopped the song, so it is a pause. */
   | { type: 'why'; id: number; held: boolean }
   | { type: 'read'; startId: number; st: Report | null }
-  /** What Spotify plays now, before the second pause of a stop (MB-890) or after the last song (MB-849). */
-  | { type: 'seen'; ref: number; st: Report | null });
+  /** What Spotify plays now, before the second pause of a stop (MB-890) or after the last song (MB-849). `up`: the link was up and heard
+   *  when the stop was pressed, and has not ended since. */
+  | { type: 'seen'; ref: number; st: Report | null; up?: boolean });
 
 export type Effect =
   | { kind: 'link'; startId?: number; ref?: number }
@@ -513,7 +514,8 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       if (!unpaused()) { delete s.ops[e.ref]; if (op.kind === 'stop') settle(e.ref); break; }
       const wentOn = op.kind === 'stop' && (e.at ?? 0) >= (op.theirsTill ?? 0);
       if (e.st && s.stopping && (e.st.isPaused || !e.st.trackUri || (!wentOn && !s.stopping.includes(e.st.trackUri)))) s.stopping = null;
-      if (e.st && s.stopping) { fx.push({ kind: 'pause', ref: e.ref }); break; }
+      // MB-892: no answer at all over a link that never ended: what was last heard is still what plays, and that was our song.
+      if (s.stopping && (e.st || (op.kind === 'stop' && e.up))) { fx.push({ kind: 'pause', ref: e.ref }); break; }
       delete s.ops[e.ref];
       if (op.kind === 'stop') settle(e.ref, undefined, s.stopping ? new Error('Spotify did not say what it plays') : undefined);
       else if (s.stopping) fx.push({ kind: 'playsOn' }); // it could not be read: nothing is stopped blindly, and the person is told

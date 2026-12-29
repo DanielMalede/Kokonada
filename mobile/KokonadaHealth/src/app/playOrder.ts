@@ -85,16 +85,19 @@ export function playOrder(d: PlayOrderDeps) {
     },
     /** The set is over, however it ended. */
     async back(): Promise<void> { on = false; await give(false); },
-    /** The app was opened: what a stopped app or a lost link left is given back; one answer of Spotify, whatever it is, settles it. */
-    async owed(): Promise<void> {
-      if (on) return;
+    /** The app was opened: what a stopped app or a lost link left is given back; one answer of Spotify, whatever it is, settles it.
+     *  True: it opened the link for this (MB-896). */
+    async owed(): Promise<boolean> {
+      if (on) return false;
       load();
-      if (!was || was === 'unknown') return;
-      if (!(await d.connected().catch(() => false))) {
-        try { await d.connect(); } catch { return; }
-        if (on) return;
+      if (!was || was === 'unknown') return false;
+      const opened = !(await d.connected().catch(() => false));
+      if (opened) {
+        try { await d.connect(); } catch { return false; }
+        if (on) return false;
       }
       await give(true);
+      return opened;
     },
   };
 }

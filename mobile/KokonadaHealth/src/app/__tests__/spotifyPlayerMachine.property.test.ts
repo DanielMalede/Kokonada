@@ -50,6 +50,7 @@ function runOrder(seed: number, length: number): void {
   let ref = 0;
   const plays = new Set<number>();
   const settled = new Map<number, unknown>();
+  const blind = new Set<number>();
   let stopped = false; // a stop came and no play since
   let failedSet: string[] | null = null; // the set of the last play that answered false, until the next play
   let currentSet: string[] = [];
@@ -66,8 +67,11 @@ function runOrder(seed: number, length: number): void {
       if (stopped && (f.kind === 'playUri' || f.kind === 'resume' || (f.kind === 'link' && f.startId !== undefined))) fail(`a ${f.kind} after a stop`);
       // MB-498: a stop's second pause never falls on a set that was started since.
       if ((e.type === 'linked' || e.type === 'seen') && e.ref !== undefined && f.kind === 'pause' && (live(s) || s.start)) fail('the second pause of a stop over a new set');
-      // MB-890: after the link was opened for a stop or an end, only what was seen to play is paused.
-      if (f.kind === 'pause' && f.ref !== undefined && (e.type === 'linked' || (e.type === 'seen' && (!e.st?.trackUri || e.st.isPaused)))) fail('a pause of nothing that was seen to play');
+      // MB-890: after the link was opened for a stop or an end, only what was seen to play is paused; or, once for a stop, a link that
+      // was up all along and gave no answer (MB-892).
+      const deaf = e.type === 'seen' && e.st === null && e.up === true && !blind.has(e.ref);
+      if (f.kind === 'pause' && f.ref !== undefined && (e.type === 'linked' || (e.type === 'seen' && !deaf && (!e.st?.trackUri || e.st.isPaused)))) fail('a pause of nothing that was seen to play');
+      if (f.kind === 'pause' && deaf && e.type === 'seen') { if (e.ref < 0) fail('a blind pause after the last song'); blind.add(e.ref); }
       if (stopped && f.kind === 'playAt') fail('a playAt after a stop');
       // MB-857: a paused first word after a lost link may come from a Spotify that was closed: it starts no song.
       if (e.type === 'report' && e.first && e.st.isPaused && (f.kind === 'playUri' || f.kind === 'playAt' || f.kind === 'why' || (f.kind === 'link' && f.startId !== undefined))) fail(`a ${f.kind} for a paused first word`);
@@ -120,7 +124,7 @@ function runOrder(seed: number, length: number): void {
           pending.push({ k: 'read', startId: f.startId });
           break;
         case 'see':
-          pending.push({ k: 'event', e: { type: 'seen', ref: f.ref, st: r() < 0.9 ? { trackUri: world.current, isPaused: world.paused } : null } });
+          pending.push({ k: 'event', e: { type: 'seen', ref: f.ref, st: r() < 0.9 ? { trackUri: world.current, isPaused: world.paused } : null, up: r() < 0.5 } });
           break;
         case 'playsOn':
           if (live(s) || s.start) fail('a set plays, and the end of the one before is said not to have paused');

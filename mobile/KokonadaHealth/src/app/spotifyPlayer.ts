@@ -114,23 +114,24 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   // so a Spotify linked later in the app never had a link and every playUri was refused "not connected". The link is
   // made here, once at a time, before the commands that need it (a start, a resume).
   let linking: Promise<PlayerLink> | null = null;
+  /** The attempt that is out may show the sign-in. */
+  let mayAsk = false;
+  /** Why the link of the last start was refused (MB-891). */
+  let refusal: ReturnType<NonNullable<PlayerPort['startRefusal']>> = null;
   // MB-857: Spotify's first word after a time without the link says what it holds, not what happened: a Spotify that was closed and
   // opened again holds some song, paused. Whoever brings that word marks it, and the machine starts no song for it when it is paused.
   let first = false;
   let breaks = 0;
   const unheard = () => { first = true; breaks += 1; };
-  /** MB-889: the link was closed by us and not opened since. */
-  let shut = false;
   let closing: Promise<unknown> | null = null;
   const open = async (interactive: boolean): Promise<PlayerLink> => {
     if (!remote.connect) return 'connected';
     try {
       if (closing) await closing;
-      if (remote.isConnected && (await remote.isConnected().catch(() => false))) { shut = false; return 'connected'; }
+      if (remote.isConnected && (await remote.isConnected().catch(() => false))) return 'connected';
       if (state.disposed) return 'failed'; // another player may own the link by now
       unheard();
       await remote.connect({ interactive });
-      shut = false;
       return 'connected';
     } catch (e) {
       if (codeOf(e) === 'NEEDS_SIGN_IN') return 'needs_sign_in';
@@ -139,6 +140,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     }
   };
   const link = (interactive = false): Promise<PlayerLink> => {
+    if (!linking) mayAsk = interactive;
     if (!linking) linking = open(interactive).finally(() => { linking = null; });
     return linking;
   };
@@ -146,7 +148,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   // Premium: Spotify's word, read each time the link was opened for a command, and when the store asks.
   const demands = new Set<(v: boolean | null) => void>();
   const askOnDemand = () => {
-    if (!remote.canPlayOnDemand || shut) return; // closed by us: what Spotify said last still stands
+    if (!remote.canPlayOnDemand) return;
     const read = async (): Promise<boolean | null> => { try { return await remote.canPlayOnDemand!(); } catch { return null; } };
     void read().then((v) => { if (!state.disposed) demands.forEach((cb) => cb(v)); });
   };
@@ -241,18 +243,34 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   let paused: Promise<unknown> = Promise.resolve();
   const giveBack = () => within(attempt(async () => { await remote.setOver?.(); }).catch(() => undefined), 2 * ANSWER_MS, () => undefined);
   const over = () => !live(state) && !state.start && !Object.values(state.ops).some((o) => o.kind === 'stop' || o.kind === 'end') && holders.get(remote) === me;
+  /** Each closing takes a number: an older one that still waits leaves the link to the newest (MB-895). */
+  let closes = 0;
   const closeLink = async (): Promise<void> => {
+    closes += 1;
+    const mine = closes;
     await Promise.all([given, within(paused, ANSWER_MS, () => undefined)]);
     if (state.abandoned) await new Promise<void>((r) => { setTimeout(r, LATE_START_MS); });
     while (linking) await linking;
     if (!over()) { toClose = true; return; }
     await giveBack(); // again: with a lost link it could not be done before the stop opened it
+    if (mine !== closes) return;
     if (linking) return closeLink();
     if (!over()) { toClose = true; return; }
     if (!remote.unlink) return;
-    shut = true;
+    opts.trace?.('link closed');
     closing = within(attempt(() => remote.unlink!()).catch(() => undefined), ANSWER_MS, () => undefined).finally(() => { closing = null; });
   };
+
+  /** MB-896: the link was opened for no set, or for one that was left before it played. A set that is on keeps it until its end. */
+  const release = () => {
+    if (state.disposed) return;
+    holders.set(remote, me);
+    toClose = true;
+    follow();
+  };
+
+  /** The last stop pressed: whether Spotify was heard over the link that was up then (`first`), and how often it had ended (MB-892). */
+  let pressed = { ref: 0, heard: false, breaks: 0 };
 
   /** MB-754: Spotify plays the person's own music; the stop that ends the set for it does not pause that. */
   let theirs = false;
@@ -266,8 +284,10 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
           void within(link(), STOP_LINK_MS, () => 'failed' as const).then((r) => dispatch({ type: 'linked', ref, ok: r === 'connected' }));
           break;
         }
+        if (f.startId !== undefined) refusal = null;
         void link().then((r) => {
           if (r === 'connected') askOnDemand();
+          else if (f.startId !== undefined && state.start?.id === f.startId) refusal = r;
           dispatch({ type: 'linked', startId: f.startId, ref: f.ref, ok: r === 'connected' });
         });
         break;
@@ -316,7 +336,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       case 'see': {
         const ref = f.ref;
         const seen = remote.getPlayerState ? attemptRead() : Promise.resolve(null);
-        void seen.then((st) => dispatch({ type: 'seen', ref, st }));
+        void seen.then((st) => dispatch({ type: 'seen', ref, st, up: pressed.ref === ref && pressed.heard && pressed.breaks === breaks }));
         break;
       }
       case 'playsOn':
@@ -510,13 +530,23 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     },
     async connect({ interactive }) {
       if (state.disposed) return 'failed';
-      // A button press may need the interactive path even while a silent attempt is out: wait for it, then go.
+      // A button press may need the interactive path even while a silent attempt is out: wait for it, then go. An attempt that could
+      // show the sign-in itself is this press's answer: the screen opens once for one press (MB-898).
+      const silent = !!linking && !mayAsk;
       const first = await link(interactive);
-      return first === 'connected' || !interactive ? first : link(true);
+      return first === 'connected' || !interactive || !silent ? first : link(true);
     },
+    startRefusal: () => refusal,
+    release,
     next: () => call<void>((ref) => ({ type: 'next', ref })),
     previous: () => call<void>((ref) => ({ type: 'previous', ref })),
-    stop: () => { tails += 1; return call<void>((ref) => ({ type: 'stop', ref, sounds: lost && hears === true && maybeOurs() })); },
+    stop: () => {
+      tails += 1;
+      return call<void>((ref) => {
+        pressed = { ref, heard: !first, breaks };
+        return { type: 'stop', ref, sounds: lost && hears === true && maybeOurs() };
+      });
+    },
     subscribe(cb) {
       subs.add(cb);
       return () => { subs.delete(cb); };

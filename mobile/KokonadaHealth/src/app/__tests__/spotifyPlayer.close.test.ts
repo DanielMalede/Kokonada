@@ -123,16 +123,16 @@ it('closing the link is no lost link: nothing is said, and nothing opens it agai
   expect([w.did.filter((d) => d === 'connect' || d === 'close'), heard, unpaused.mock.calls.length]).toEqual([['close'], [], 0]);
 });
 
-it('Spotify\'s word on Premium stays as it was while the link is closed, and is read again with the next set', async () => {
+it('asked for with the link closed, Premium is not known; it is read again with the next set (MB-894)', async () => {
   const { w, p } = await playing();
   const seen: Array<boolean | null> = [];
   p.watchOnDemand!((v) => seen.push(v));
   await p.stop(); await pass(1_000);
   p.askOnDemand!(); await pass(0);
-  expect(seen).toEqual([]);
+  expect([seen, w.linked]).toEqual([[null], false]);
   w.premium = true;
   await p.play(SET);
-  expect(seen).toEqual([true]);
+  expect(seen).toEqual([null, true]);
 });
 
 it('a song asked for in vain that starts late is still paused, and then the link is closed', async () => {
@@ -178,17 +178,6 @@ it('an account that is left closes the link, unless the next one\'s player has b
   expect([await next, w.linked, w.did.includes('close')]).toEqual([true, true, false]);
 });
 
-it('a link opened again by somebody else after we closed it: Premium is asked for again with the next set', async () => {
-  const { w, p } = await playing();
-  const seen: Array<boolean | null> = [];
-  p.watchOnDemand!((v) => seen.push(v));
-  await p.stop(); await pass(1_000);
-  w.linked = true; w.premium = true;
-  expect(await p.play(SET)).toBe(true);
-  p.askOnDemand!(); await pass(0);
-  expect(seen).toContain(true);
-});
-
 it('a set started while the link is being closed waits for that, and opens it again', async () => {
   const { w, p } = await playing((x) => { x.closeTakes = 500; });
   await p.stop(); await pass(100);
@@ -221,4 +210,75 @@ it('a link that cannot be closed breaks nothing', async () => {
   await expect(p.stop()).resolves.toBeUndefined();
   await pass(5_000);
   expect(await p.play(SET)).toBe(true);
+});
+
+it('two songs asked for in vain: the link waits for the later one, which is still paused when it starts late (MB-895)', async () => {
+  const w = new World(); w.silent = true;
+  const p = spotifyPlayer(w);
+  const first = p.play(SET);
+  await pass(9_000);
+  expect(await first).toBe(false);
+  const second = p.play(['spotify:track:c']);
+  await pass(8_500);
+  expect(await second).toBe(false);
+  await pass(LATE_START_MS - 1_000); // the first one's wait is over by now
+  expect(w.linked).toBe(true);
+  w.uri = 'spotify:track:c'; w.paused = false; w.tell();
+  await pass(0);
+  expect(w.paused).toBe(true);
+  await pass(2_000);
+  expect([w.linked, w.did.filter((d) => d === 'close').length]).toEqual([false, 1]);
+});
+
+it('the closing has its line in the log of a development build', async () => {
+  const w = new World();
+  const lines: string[] = [];
+  const p = spotifyPlayer(w, { trace: (l) => lines.push(l) });
+  await p.play(SET);
+  expect(lines).not.toContain('link closed');
+  await p.stop(); await pass(1_000);
+  expect(lines.filter((l) => l === 'link closed')).toHaveLength(1);
+});
+
+describe('release: a link that was opened for no set (MB-896)', () => {
+  it('is closed, by a player that never played too', async () => {
+    const w = new World();
+    const p = spotifyPlayer(w);
+    expect(await p.connect!({ interactive: true })).toBe('connected');
+    p.release!();
+    await pass(1_000);
+    expect([w.linked, w.did]).toEqual([false, ['connect', 'close']]);
+  });
+
+  it('while it is still opening: it is closed once it is open', async () => {
+    const w = new World(); w.connectTakes = 15_000;
+    const p = spotifyPlayer(w);
+    void p.connect!({ interactive: true });
+    p.release!();
+    await pass(20_000);
+    expect([w.linked, w.did]).toEqual([false, ['connect', 'close']]);
+  });
+
+  it('a set that is on, or starts meanwhile, keeps it until its own end', async () => {
+    const { w, p } = await playing();
+    p.release!();
+    await pass(5_000);
+    expect([w.linked, w.paused]).toEqual([true, false]);
+    await p.stop(); await pass(1_000);
+    expect(w.linked).toBe(false);
+    p.release!();
+    const next = p.play(SET);
+    await pass(5_000);
+    expect([await next, w.linked, w.paused]).toEqual([true, true, false]);
+  });
+
+  it('a player that was left does not close it under the next one', async () => {
+    const { w, p } = await playing();
+    p.dispose!();
+    const next = spotifyPlayer(w).play(SET);
+    await pass(5_000);
+    p.release!();
+    await pass(5_000);
+    expect([await next, w.linked]).toEqual([true, true]);
+  });
 });

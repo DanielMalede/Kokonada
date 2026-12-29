@@ -30,8 +30,12 @@ export class FakePlayer implements PlayerPort {
     this.connects.push(o.interactive);
     if (this.connectGate) await this.connectGate;
     if (this.link === 'needs_sign_in' && o.interactive && this.signInCompletes) this.link = 'connected';
+    if (this.link === 'connected') this.up = true;
     return this.link;
   }
+  /** MB-896: whether a connect left the link open; let go of, it is closed unless a set plays. */
+  up = false;
+  release() { if (!this.playing) this.up = false; }
 
   /** RA-37: how long Spotify takes to be heard playing a started track (the adapter's wait, START_HEARD_MS at most). */
   heardDelayMs = 0;

@@ -649,6 +649,27 @@ describe('MB-479: "OPEN SPOTIFY" on a set Spotify did not start', () => {
     expect(env.s().set.phase).toBe('failed');
   });
 
+  it('MB-896: Spotify woke for a set the person left: the link is let go of, however it was left', async () => {
+    for (const leave of ['backToBoard', 'saveWithoutMusic', 'newSet'] as const) {
+      const env = await failed('needs_sign_in');
+      env.player.refuse = true; // Spotify is there now, and still does not start the song
+      await env.s().spotifyWake();
+      await flush();
+      expect([env.s().set.phase, env.player.up]).toEqual(['failed', true]);
+      void env.s()[leave]();
+      await flush();
+      expect([env.s().set.phase, env.player.up]).toEqual(['idle', false]);
+    }
+  });
+
+  it('MB-896: a failed set tried again keeps the link: only leaving it lets go', async () => {
+    const env = await failed('needs_sign_in');
+    const release = jest.spyOn(env.player, 'release');
+    await env.s().spotifyWake();
+    await flush();
+    expect([env.s().set.phase, release.mock.calls.length]).toEqual(['playing', 0]);
+  });
+
   it('A1: while Spotify wakes the press is pending, and a second press does nothing (one connect, one build)', async () => {
     const env = await failed('needs_sign_in');
     let open!: () => void;

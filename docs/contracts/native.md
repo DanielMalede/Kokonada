@@ -368,7 +368,9 @@ lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last
   the link once more, a change of songs only while the phone sounds. `stop` on a set that stood paused or was told closed opens it only
   while the phone sounds; on a set still counted as playing, whatever the phone hears. Both only pause, and after opening it only what
   is then seen to play and may be the set's (MB-890): a song of the person's that began while ours was not over is left alone; once
-  ours was due to end it cannot be told from Autoplay, and is paused. `stop` runs on "end set" and also with no press of the person,
+  ours was due to end it cannot be told from Autoplay, and is paused. When Spotify answers neither the first pause nor that question,
+  the second pause is sent only over a link that was heard before the press and has not ended since (MB-892). `stop` runs on "end
+  set" and also with no press of the person,
   as when the server ends or no longer knows the set. Silent
   while a song of ours plays: Spotify was closed, the note appears and nothing of ours opens it; a phone silent for more than 2 s
   before the link ended gets no note. Silent in a pause or before a start is heard: nothing; `phoneSoundChanged` asks again. Not
@@ -377,7 +379,10 @@ lastExit(): Promise<'system' | 'user' | 'crash' | null>;         // how the last
 - The link is kept for a set only (MB-889): when the set is over and no other one starts, the player calls `disconnect()`, after its
   pause was answered or failed and after shuffle and repeat were put back. That is no lost link, so nothing is told; the next start
   opens it again. A song asked for in vain keeps it 10 s more, so that a late start of it can still be paused.
-- `canPlayOnDemand` is Spotify's word on Premium.
+  A link opened with no set on is closed too (MB-896): after shuffle and repeat were given back at the app's opening, and when a set is
+  left before it played (`release()`). A failed set still on the screen keeps it. A link that opens after `connect()` was rejected for
+  its 20 s limit is closed at once by the Kotlin module (MB-897).
+- `canPlayOnDemand` is Spotify's word on Premium; with the link closed it is not known (MB-894).
   `switchToLocalDevice` moves the playback here. App Remote names neither the playing device nor the account: "another device" is
   concluded in `src/app/soundPlace.ts`, and "another account" (MB-598) is never told.
 - `getPlayOrder` (MB-755) reads Spotify's shuffle and repeat (`PlayerState.playbackOptions`). `src/app/playOrder.ts` keeps them when a
