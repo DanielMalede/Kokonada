@@ -1,6 +1,7 @@
 // Tile rows at large text (prototype :209 `.fsL .row:has(.gtile)`, `.fs2`): from 130% the pill goes under the words, as wide as the row and 48 high;
 // at 200% the tile goes over the words too (MG-493, UI-889). The rows of "חיבורים" on "אישי" are the real ones, over the stateful fakes.
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { flat, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PGProvider } from '../../../../design/pg/theme/PGProvider';
@@ -41,4 +42,21 @@ describe.each(['he', 'en'] as const)('a tile row of "אישי", %s', (lang) => {
   it('at 200% the tile is over the words too', async () => {
     expect((await rows(lang, 2)).head).toBe('column');
   });
+});
+
+// RA-8: the account block is 58 high at least, which at large text its two lines outgrow, so the first heading followed them with only its
+// own 6. From above 100% the list keeps its 20 of top room; at 100% it has none, and its scroll starts at 236 (pebbleTails.test.tsx).
+describe('the room between the account block and the list', () => {
+  async function listTop(fontScale: number) {
+    const h = await harness();
+    await h.s().loadDevice();
+    h.store.setState({ session: GOOGLE, screen: 'you' });
+    const r = await h.mount(<PGProvider theme="night" direction="rtl" fontScale={fontScale}><YouScreen /></PGProvider>);
+    await flush();
+    const list = r.root.findAll((n) => !!n.props.contentContainerStyle)[0];
+    return (StyleSheet.flatten(list.props.contentContainerStyle) as { paddingTop?: number }).paddingTop ?? 0;
+  }
+  it('200%: at least 20 under the account lines', async () => { expect(await listTop(2)).toBeGreaterThanOrEqual(20); });
+  it('just above 100% the lines can already outgrow the block: the room is there', async () => { expect(await listTop(1.15)).toBeGreaterThanOrEqual(20); });
+  it('100%: none, so nothing moves', async () => { expect(await listTop(1)).toBe(0); });
 });

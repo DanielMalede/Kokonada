@@ -58,8 +58,9 @@ export interface PlayerPort {
    * or a new one began. It opens nothing and asks nothing.
    */
   startRefusal?(): Exclude<PlayerLink, 'connected'> | null;
-  /** MB-896: lets go of a link that was opened for no set, or for one that was left before it played. A set that plays keeps it. */
-  release?(): void;
+  /** MB-896: lets go of a link that was opened for no set, or for one that was left before it played. A set that plays keeps it. `now`: the app went
+   *  behind another one (MB-1012): the late start of a song asked for in vain is not waited for, as a sleeping app's timers stand still. */
+  release?(opts?: { now?: boolean }): void;
   /** Moves the music from another device to this phone; false when it could not be moved. */
   playHere?(): Promise<boolean>;
   /** MB-595: what stopped the music `agoMs` ago, as far as the phone tells; null: not known. */

@@ -1,16 +1,16 @@
 // The frosted picture lies over the very part of the screen it shows, in both languages. React Native swaps left and right under a
-// right-to-left root, so behind a panel that does not stand in the centre the picture lay off to one side in Hebrew. Measured with the
-// lab's Yoga model, which lays a tree out by Android's own rules.
+// right-to-left root, so behind a panel that does not stand in the centre the picture lay off to one side in Hebrew. It stands in the
+// lab's tests for the lab's Yoga model, which lays a tree out by Android's own rules.
 import { act } from 'react-test-renderer';
 import React from 'react';
-import { mount, byTestId } from '../../__tests__/__fixtures__/render';
-import { frameOf, layoutRules } from '../../../lab/__tests__/__fixtures__/yogaRtl';
-import { BORDER_DP } from '../../components/metrics';
-import { FrostLayer } from '../FrostLayer';
+import { mount, byTestId } from '../../pg/__tests__/__fixtures__/render';
+import { frameOf, layoutRules } from './__fixtures__/yogaRtl';
+import { BORDER_DP } from '../../pg/components/metrics';
+import { FrostLayer } from '../../pg/glass/FrostLayer';
 
 const mockMakeFrost = jest.fn();
-jest.mock('@shopify/react-native-skia', () => ({ ...require('../../__tests__/__fixtures__/skiaMock').skiaMock(), makeImageFromView: async () => ({ dispose: () => undefined }) }));
-jest.mock('../frost', () => ({ ...jest.requireActual('../frost'), makeFrost: (...args: unknown[]) => mockMakeFrost(...args) }));
+jest.mock('@shopify/react-native-skia', () => ({ ...require('../../pg/__tests__/__fixtures__/skiaMock').skiaMock(), makeImageFromView: async () => ({ dispose: () => undefined }) }));
+jest.mock('../../pg/glass/frost', () => ({ ...jest.requireActual('../../pg/glass/frost'), makeFrost: (...args: unknown[]) => mockMakeFrost(...args) }));
 
 const SCREEN = { width: 390, height: 844 };
 /** Off centre: 20 from the left edge, 170 from the right one. */

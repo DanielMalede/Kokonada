@@ -6,6 +6,7 @@ import { AppState, I18nManager } from 'react-native';
 import { authSession } from '../auth/session';
 import { apiClient } from '../net/apiClient';
 import { createV3Socket } from '../net/socketFactory';
+import { keepLine } from '../net/lineKeeper';
 import { recoverV3Auth } from '../net/v3SocketAuth';
 import { SpotifyRemote } from '../../modules/spotify-remote/src';
 import { spotifyRemoteAdapter } from '../experience/player/spotifyRemoteAdapter';
@@ -211,6 +212,12 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
   raw.on('playlist_error', buildOver);
   raw.on('playlist_building', () => { if (buildSince !== null) buildSince = Date.now(); }); // MB-790: it still works
   raw.on('connect_error', () => { connected = false; });
+  // MB-1010: a set from its request until the server took its end: the line is looked for behind another app too.
+  let setOn = false;
+  raw.on('playlist_ready', () => { setOn = true; });
+  raw.on('set_ended', () => { setOn = false; });
+  raw.on('playlist_error', () => { setOn = false; });
+  const stopLine = keepLine(raw, { foreground, connectivity: onConnectivity, holdsSet: () => setOn });
   // RA-30: a refused token (auth_expired, a refused handshake) is refreshed and the socket connects again, only
   // while the session is still this account's; close() ends it.
   const recovery = recoverV3Auth(raw, {
@@ -219,8 +226,10 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
     holdMs: () => authSession.refreshHold(), // RA-30 residue: a hold after a 429 is waited out, never hammered
   }, {
     onActive: (cb) => {
-      const sub = AppState.addEventListener('change', (st) => { if (st === 'active') cb(); });
-      return () => sub?.remove(); // the test preset's AppState mock returns no subscription
+      const off = foreground((active) => { if (active) cb(); });
+      let online: boolean | null = null;
+      const offNet = onConnectivity((v) => { if (online === false && v) cb(); online = v; }); // MB-1010: a returned network is one try too
+      return () => { off(); offNet(); };
     },
     token: () => carried,
     quiet: () => acksOut === 0 && (buildSince === null || Date.now() - buildSince > BUILD_WATCHDOG_MS),
@@ -231,8 +240,11 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
     waitsFor: (event, answer) => {
       acksOut += 1;
       if (event === 'set_start') buildSince = Date.now();
+      if (event === 'set_start' || event === 'set_playing') setOn = true;
       const back = () => { acksOut -= 1; };
-      void Promise.resolve(answer).then(back, back);
+      // Any word of the server on an end is the end; a start refused or unanswered leaves no set to be reached for. A lost end is still owed.
+      const said = (a: unknown) => { back(); if (event === 'set_end' || (event === 'set_start' && (a as { ok?: unknown } | null)?.ok === false)) setOn = false; };
+      void Promise.resolve(answer).then(said, () => { back(); if (event === 'set_start') setOn = false; });
       return answer;
     },
   };
@@ -241,7 +253,7 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
   const socket = closed.socket;
   let stopHr = () => {};
   let stopOrder = () => {};
-  const close = () => { stopHr(); stopOrder(); recovery.stop(); closed.close(); stopLateDown(); };
+  const close = () => { stopHr(); stopOrder(); recovery.stop(); stopLine(); closed.close(); stopLateDown(); };
   closeSocket = close;
   const secure: SecureSource = opts.secure ?? (() => null);
   // SEC-378-17: a Health Connect disconnect turns this account's read switch off.

@@ -6,6 +6,7 @@ import { Animated, Image, PixelRatio, StyleSheet, View, type ViewStyle } from 'r
 import { AlphaType, ColorType, makeImageFromView, Skia, type SkImage } from '@shopify/react-native-skia';
 import { FROST_COPY_WAIT_MS, type Box, type WindowCopier } from './windowCopy';
 import { frostLayerPresent, frostLeaving, useFrostCopyAllowed, useWindowCopier } from './frostCopyPolicy';
+import { DRAWN_FRAMES } from '../motion/anim';
 import { frostLook } from '../components/glassStyle';
 import { BORDER_DP } from '../components/metrics';
 import { usePG } from '../theme/PGProvider';
@@ -54,7 +55,7 @@ function boxOf(source: React.ComponentRef<typeof View>): Promise<Box | null> {
   return new Promise((done) => { measure.call(source, (x, y, width, height) => done({ x, y, width, height })); });
 }
 
-/** What the copy came to: a picture, a refusal (the old walk then), or lateness (the solid fill stays). */
+/** What the copy came to: a picture, a refusal (the old walk then), or lateness (the walk once the layer stands). */
 type Copied = Shot | 'refused' | 'late';
 
 /**
@@ -65,7 +66,7 @@ function copied(source: React.ComponentRef<typeof View>, copier: WindowCopier, l
   let over = false;
   const ask = async (): Promise<Copied> => {
     const box = await boxOf(source);
-    // RA-A38: set off while it was measured: the window may hold the layer now, and its fill stays.
+    // RA-A38: set off while it was measured: the window may hold the layer now.
     if (over || !live() || !early()) return 'late';
     if (!box) return 'refused';
     const { cols, rows } = frostGrid(box.width, box.height);
@@ -81,18 +82,12 @@ function copied(source: React.ComponentRef<typeof View>, copier: WindowCopier, l
 }
 
 /**
- * Frames until the window no longer holds a layer that left: the one that takes it out of the tree, the one that draws the window
- * without it, and one more. They are the display's own (requestAnimationFrame comes from the UI thread), so a busy one is waited for.
- */
-const DRAWN_WITHOUT_FRAMES = 3;
-
-/**
- * T-1: a layer that opens as another goes used to walk the tree at once, 118 to 196 ms of the main thread on the phone. It waits those
- * frames and copies. A layer that is still falling at the next frame, or a lock or an account that changes, means the walk.
+ * T-1: a layer that opens as another goes used to walk the tree at once, 118 to 196 ms of the main thread on the phone. It waits until
+ * the window has been drawn without the one that left, counted from the commit that took that one out of the tree, and copies. A layer that is still falling at the next frame, or a lock or an account that changes, means the walk.
  */
 async function drawnWithout(may: () => 'now' | 'soon' | 'no', live: () => boolean, early: () => boolean): Promise<'copy' | 'walk' | 'late'> {
   let { leaves } = frostLeaving();
-  for (let frames = 0; frames < DRAWN_WITHOUT_FRAMES;) {
+  for (let frames = 0; frames < DRAWN_FRAMES;) {
     await new Promise((next) => { requestAnimationFrame(next); });
     // Set off, or closed, meanwhile: the window holds the layer itself now (RA-A38).
     if (!live() || !early()) return 'late';
@@ -104,26 +99,41 @@ async function drawnWithout(may: () => 'now' | 'soon' | 'no', live: () => boolea
   return 'copy';
 }
 
-type Way = 'copy' | 'walk' | 'none';
+type Way = 'copy' | 'walk' | 'late walk' | 'none';
 const trace = (way: Way, started: number) => {
   if (__DEV__) console.log(way === 'copy' ? `[koko-frost] copy ${Date.now() - started}ms` : `[koko-frost] ${way}`);
 };
 
 /**
  * The window copy where the phone has it and it may be asked for, else the old walk. Without the module, or when the copy may hold
- * the wrong thing, the walk starts at once, in the same turn as it always did. Only a refusal falls back to the walk; a late copy
- * leaves the solid fill (RA-A32). A layer that has closed asks for nothing more.
+ * the wrong thing, the walk starts at once, in the same turn as it always did. A refusal falls back to the walk. A copy that is late, or a
+ * layer that set off before it could be asked for, leaves the solid fill while the layer comes in: the window holds the layer now, and a
+ * walk would stall its rise (RA-A32). Once it stands, `restMs` later, the screen is walked and the frost fades in (RA-3), so no layer
+ * stays solid for as long as it is open. A layer that has closed asks for nothing more.
  */
-function capture(source: React.ComponentRef<typeof View>, live: () => boolean, copier: WindowCopier | null, early: () => boolean, may: () => 'now' | 'soon' | 'no'): Promise<Shot | null> {
+function capture(source: React.ComponentRef<typeof View>, live: () => boolean, copier: WindowCopier | null, early: () => boolean, may: () => 'now' | 'soon' | 'no', restMs: number): Promise<Shot | null> {
   const started = Date.now();
-  const walk = () => walked(source).then((shot) => { if (live()) trace(shot ? 'walk' : 'none', started); return shot; });
+  const walk = (way: Way = 'walk') => walked(source).then((shot) => { if (live()) trace(shot ? way : 'none', started); return shot; });
   const first = copier ? may() : 'no';
   if (!copier || first === 'no') return walk();
-  const ask = (): Promise<Copied> => copied(source, copier, live, early);
-  const asked = first === 'now' ? ask() : drawnWithout(may, live, early).then((way): Copied | Promise<Copied> => (way === 'copy' ? ask() : way === 'late' ? 'late' : 'refused'));
-  return asked.then((got) => {
+  const asked = async (): Promise<Copied> => {
+    let way = first === 'now' ? 'copy' : await drawnWithout(may, live, early);
+    while (way === 'copy') {
+      const { leaves } = frostLeaving();
+      const got = await copied(source, copier, live, early);
+      if (typeof got === 'string' || !live() || frostLeaving().leaves === leaves) return got;
+      // RA-4: another layer left while it was copied, so it may be in that picture: another one, without it.
+      got.image.dispose();
+      way = await drawnWithout(may, live, early);
+    }
+    return way === 'late' ? 'late' : 'refused';
+  };
+  return asked().then(async (got) => {
     if (got === 'refused') return live() ? walk() : null;
-    if (got === 'late') { if (live()) trace('none', started); return null; }
+    if (got === 'late') {
+      if (live()) await new Promise<void>((next) => { setTimeout(() => next(), restMs); });
+      return live() ? walk('late walk') : null;
+    }
     trace('copy', started);
     return got;
   });
@@ -140,6 +150,9 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
   const mayCopy = useRef<() => 'now' | 'soon' | 'no'>(() => 'no');
   // RA-A38: and only while the layer has not set off; once it has, the window holds the layer itself.
   mayCopy.current = () => (!gate || gate.waiting() ? copyAllowed(reducedMotion, dimmed) : 'no');
+  /** By when a layer that has set off stands still: the longest way in, a sheet's. */
+  const restMs = useRef(0);
+  restMs.current = motion.sheet.riseMs;
   const hold = useContext(FrostHoldContext);
   const gate = useContext(FrostGateContext);
   const last = hold?.leaving ? hold : null;
@@ -159,7 +172,7 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
   useEffect(() => {
     if (going) return undefined;
     let live = true;
-    capture(source, () => live, copier.current, () => !gate || gate.waiting(), () => mayCopy.current())
+    capture(source, () => live, copier.current, () => !gate || gate.waiting(), () => mayCopy.current(), restMs.current)
       .then((shot) => {
         if (!shot) { if (live) gate?.settle(); return; }
         const { image, size } = shot;

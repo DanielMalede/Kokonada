@@ -15,13 +15,35 @@ import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { pm } from '../../pageMetrics';
 import { useSpotifyLabel } from './spotifyLabel';
 
+// The official files scaled down to the densities they are drawn at (assets/brand/spotify/screen/, nothing else changed): React
+// Native decodes a bundled picture at its full size, and the official 3432 x 940 files held 13 MB each.
 const LOGO = {
-  night: require('../../../../assets/brand/spotify/Spotify_Full_Logo_RGB_White.png'),
-  day: require('../../../../assets/brand/spotify/Spotify_Full_Logo_RGB_Black.png'),
+  night: require('../../../../assets/brand/spotify/screen/Spotify_Full_Logo_RGB_White.png'),
+  day: require('../../../../assets/brand/spotify/screen/Spotify_Full_Logo_RGB_Black.png'),
 };
 /** Both logo files, for the app to have them decoded before a page asks (PictureCache). */
 export const SPOTIFY_LOGOS = [LOGO.night, LOGO.day];
-// The intrinsic proportions of the Full logo (3432 x 940); the height is a spacing step, the width follows.
+// Spotify's own icon (the 2024 icon pack), for a row that names Spotify: white by night, black by day.
+const ICON = {
+  night: require('../../../../assets/brand/spotify/screen/Spotify_Primary_Logo_RGB_White.png'),
+  day: require('../../../../assets/brand/spotify/screen/Spotify_Primary_Logo_RGB_Black.png'),
+};
+export const SPOTIFY_ICONS = [ICON.night, ICON.day];
+/** Spotify's rules: never under 21dp, with half its size clear on every side. */
+const ICON_DP = space.s24;
+/** The box it stands in, as wide as the other rows' tiles, with no edge and no fill: what it leaves around the icon and the row's
+ *  gap to the words are the clear space. Decoration: the row says "Spotify". */
+const ICON_BOX = 36;
+export function SpotifyIconTile() {
+  const { theme } = useUi();
+  return (
+    <View testID="spotify-icon-tile" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: ICON_BOX, height: ICON_BOX, alignItems: 'center', justifyContent: 'center' }}>
+      <Image testID="spotify-icon" source={theme === 'night' ? ICON.night : ICON.day} resizeMode="contain" fadeDuration={0} style={{ width: ICON_DP, height: ICON_DP }} />
+    </View>
+  );
+}
+
+// The proportions of the official Full logo file (3432 x 940); the height is a spacing step, the width follows.
 const LOGO_H = space.s24;
 /** Spotify's rule: the full logo is never under 70dp wide, so never under 20dp high (20 x 3432/940 = 73). */
 export const LOGO_MIN_H = space.s20;

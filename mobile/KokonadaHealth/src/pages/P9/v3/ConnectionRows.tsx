@@ -1,5 +1,5 @@
 // The connections group of "אישי" (V.you, prototype line 580): Spotify, Health Connect and the heart-rate strap, each a row
-// with its logo tile, its state in words and one glass pill at the end. The states and their words are the connect
+// with its tile (Spotify's own icon; a neutral glyph for the others), its state in words and one glass pill at the end. The states and their words are the connect
 // screen's (P6): one source of truth for what each connection says and does, drawn the way the prototype draws it here.
 // Garmin Connect has no row: the app has no Garmin link in its store yet (TASKS row UI-806).
 import React from 'react';
@@ -9,7 +9,8 @@ import { useApp, useActions, useT } from '../../../app/AppContext';
 import { space } from '../../../app/theme/pebble';
 import type { StrKey } from '../../../i18n/v3/t';
 import { isolated } from '../../../i18n/v3/format';
-import { Pill, Row, Tile } from './kit';
+import { HcTile, Pill, Row, Tile } from './kit';
+import { SpotifyIconTile } from '../../P3/v3/SpotifyMark';
 import { Glyph } from '../../../app/ui/primitives';
 import { useHealthCardStates } from './stateBridge';
 
@@ -22,7 +23,7 @@ export function SpotifyConnRow() {
   const pill = sp === 'connected'
     ? <Pill testID="you-spotify-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'spotoff' })} />
     : <Pill testID="you-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} onPress={() => a.spotifyOpen()} />;
-  return <Row testID="you-spotify-row" title="Spotify" sub={tr(sub)} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={pill} />;
+  return <Row testID="you-spotify-row" title="Spotify" sub={tr(sub)} lead={<SpotifyIconTile />} trailing={pill} />;
 }
 
 export function HealthConnectConnRow() {
@@ -31,7 +32,7 @@ export function HealthConnectConnRow() {
   const { av, grant, denied, denials, lost, pending } = useApp(useShallow((s) => ({
     av: s.device.hcAvailability, grant: s.device.hcGrant, denied: s.device.hcDenied, denials: s.device.hcDenials, lost: s.device.hcLost, pending: !!s.withdrawPending,
   })));
-  const lead = <Tile top={tr('you.logo')} bottom="HC" />;
+  const lead = <HcTile />;
   const title = 'Health Connect';
   const rowId = 'you-hc-row';
   const link = (label: StrKey) => <Pill testID="you-hc" label={tr(label)} onPress={() => { void a.hcLink(); }} />;
@@ -54,7 +55,7 @@ export function StrapConnRow() {
   const card = useHealthCardStates().strap;
   const title = tr('connect.strap');
   const rowId = 'you-strap-row';
-  const lead = <Tile solid><Glyph name="strap" sizeDp={18} testID="pulse-glyph" /></Tile>;
+  const lead = <Tile><Glyph name="strap" sizeDp={18} testID="pulse-glyph" /></Tile>;
   const off = <Pill testID="you-strap-off" label={tr('music.disconnect')} onPress={() => { void a.strapForget(); }} />;
   // Prototype L582: connected "מחוברת" + "ניתוק"; lost "הרצועה התנתקה" + "לחבר שוב"; no Bluetooth permission "אין הרשאת Bluetooth…" + "להגדרות".
   // A strap that is paired but not reading can still be let go, so "ניתוק" stands beside the mending pill (UI-1150).

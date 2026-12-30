@@ -316,7 +316,7 @@ describe('RA-3: a set left playing (an app kill mid-set) is never a dead end', (
     await flush();
     expect(a.srv.sets.get(setId)!.status).toBe('ended');
     expect(b.s().orphanSet).toBeNull();
-    expect(local.getItem(setKey('uA'))).toBeNull();
+    expect(local.getItem(setKey('uA'))).not.toBe(setId); // its mark is gone; the new set, built by itself now, may have left its own (MB-1010)
     await b.s().retryBuild();
     await flush();
     expect(b.s().set.phase).toBe('playing');

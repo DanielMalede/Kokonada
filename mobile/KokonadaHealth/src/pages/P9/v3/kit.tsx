@@ -15,7 +15,7 @@ import { HUGE_TEXT, LARGE_TEXT } from '../../../design/pg/components/metrics';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { layout, radius, rgba, space, spacing, stroke, type } from '../../../app/theme/pebble';
-import { PLAIN_BOTTOM, PLAIN_END_FADE, PLAIN_SIDE, SCROLL_TOP_CLEAR, SCROLL_TOP_FADE, CHIP_CAPTION_SIZE, DOT_RADIUS, DOT_SIZE, SWITCH_DIM, TILE_TEXT_LEADING, TILE_TEXT_SIZE } from './metrics';
+import { PLAIN_BOTTOM, PLAIN_END_FADE, PLAIN_SIDE, SCROLL_TOP_CLEAR, SCROLL_TOP_FADE, CHIP_CAPTION_SIZE, DOT_RADIUS, DOT_SIZE, SWITCH_DIM } from './metrics';
 import { Row as PGRow } from '../../../design/pg/components/Rows';
 import { SwitchTrack, toggleValueText } from '../../../design/pg/components/Toggle';
 import { useUi } from '../../../app/ui/primitives';
@@ -105,21 +105,19 @@ export function Pill({ label, onPress, testID, disabled }: { label: string; onPr
   return <SecondaryButton label={label} onPress={onPress} testID={testID} disabled={disabled} />;
 }
 
-/** The logo tile (`.gtile`): 36dp, a 1dp dashed edge at text.3, 9px two-line text. `children` replaces the text (the strap's icon). */
-export function Tile({ top, bottom, solid, children }: { top?: string; bottom?: string; solid?: boolean; children?: React.ReactNode }) {
+/** The tile at a row's start (`.gtile`): 36dp with a 1dp edge in text.3, a neutral line glyph in it (never a brand mark, never words). */
+export function Tile({ children }: { children: React.ReactNode }) {
   const { c } = useUi();
   return (
     <View testID="tile" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={{ width: 36, height: 36, borderRadius: PEBBLE.radius.genreTile, borderWidth: stroke.hairline, borderStyle: solid ? 'solid' : 'dashed', borderColor: rgba(c.text3), alignItems: 'center', justifyContent: 'center' }}>
-      {children ?? (
-        <>
-          <PGText step="caption" tone={3} style={{ fontSize: TILE_TEXT_SIZE, lineHeight: TILE_TEXT_LEADING, textAlign: 'center' }}>{top}</PGText>
-          <PGText step="caption" tone={3} style={{ fontSize: TILE_TEXT_SIZE, lineHeight: TILE_TEXT_LEADING, textAlign: 'center' }}>{bottom}</PGText>
-        </>
-      )}
+      style={{ width: 36, height: 36, borderRadius: PEBBLE.radius.genreTile, borderWidth: stroke.hairline, borderStyle: 'solid', borderColor: rgba(c.text3), alignItems: 'center', justifyContent: 'center' }}>
+      {children}
     </View>
   );
 }
+
+/** Health Connect's tile until its official asset is in the repo, drawn as the strap's tile is. */
+export const HcTile = () => <Tile><PGGlyph name="heart" sizeDp={18} testID="hc-glyph" /></Tile>;
 
 
 /**

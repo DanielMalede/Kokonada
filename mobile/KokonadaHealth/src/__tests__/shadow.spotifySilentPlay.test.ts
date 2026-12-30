@@ -57,7 +57,7 @@ describe('RA-27: play() is true only once Spotify is heard playing the track', (
     const p = player.play(URIS);
     await jest.advanceTimersByTimeAsync(10_000);
     expect(await p).toBe(false);
-    expect(remote.reads).toBe(1);
+    expect([remote.reads, remote.played.length]).toEqual([3, 3]); // MB-1011: two looks, each with the dropped play sent again; then the one that decides
     expect(seen.some((s) => s.playing)).toBe(false);
   });
 

@@ -18,6 +18,11 @@ export type Report = { trackUri: string | null; isPaused: boolean; positionMs?: 
 
 /** A song asked for by its place in the playlist is heard within this long, or the set goes on song by song. */
 export const CONTEXT_HEARD_MS = 5_000;
+/** MB-1011: a cold Spotify can take a play, answer ok, drop it and then tell that it stands paused. Still so this long after: the play is
+ *  sent once more. One that told nothing since its answer may only be slow, and a second play would make it start over. */
+export const RESEND_MS = 1_500;
+/** The resends of one start, also when it goes on by its URI. */
+export const RESENDS = 2;
 /** A pause this close to a song's end is its end. */
 const END_MS = 1_000;
 /** Spotify's own clock and this phone's may differ by this much at a song's end. */
@@ -42,6 +47,17 @@ type Start = {
   before: string | null;
   /** next()/previous() calls that end when this start ends (heard, failed or superseded). */
   waiters: number[];
+  /** Spotify answered ok. */
+  taken: boolean;
+  /** Spotify told after its answer that it stands paused. */
+  idle: boolean;
+  /** How often the play was sent again (MB-1011). */
+  resent: number;
+  /** Something played in Spotify since the play was sent, or right before it, or "pause" was pressed: how Spotify stands now may be the
+   *  person's own doing, and nothing is sent again. */
+  touched: boolean;
+  /** The other song Spotify stood at, paused, when the play was sent. */
+  stood: string | null;
 };
 
 /** `again`: the stop's pause failed once; the link is opened again and the pause is asked for a second and last time (MB-498).
@@ -93,8 +109,9 @@ export type MachineState = {
   context: string | null;
   /** The current song's clock at its last report, and when that was. */
   clock: { positionMs: number; durationMs: number; at: number; playing: boolean } | null;
-  /** The last track of any report. */
+  /** The last track of any report, and whether it played. */
   seen: string | null;
+  seenOn: boolean;
   /** The song this adapter's last start left, and when. */
   left: { uri: string; at: number } | null;
   /** The unknown URI Spotify played when the first try was by index: if the song asked by URI gives it again, it is that song. */
@@ -133,11 +150,14 @@ export type MachineEvent = { at?: number } & (
   | { type: 'dispose' }
   /** `first`: Spotify's first word after its link was lost. It may have been closed and opened since: paused, it is no song's end (MB-857). */
   | { type: 'report'; st: Report; first?: boolean }
-  /** The link opened (or not) for a start, for a resume, or for a stop's second pause. */
-  | { type: 'linked'; startId?: number; ref?: number; ok: boolean }
+  /** The link opened (or not) for a start, for a resume, or for a stop's second pause. `unheard`: Spotify said nothing over it yet, so
+   *  what was last reported is from an older link. */
+  | { type: 'linked'; startId?: number; ref?: number; ok: boolean; unheard?: boolean }
   /** A command's answer: playUri for a start, pause/resume for a call. */
   | { type: 'answer'; startId?: number; ref?: number; ok: boolean; error?: unknown }
   | { type: 'timeout'; startId: number }
+  /** How Spotify stands RESEND_MS after it took the play (`check`). */
+  | { type: 'stands'; startId: number; st: Report | null }
   /** The Spotify app was closed: while the set played and this phone fell silent, or while the set was paused. */
   | { type: 'gone' }
   | { type: 'elsewhere'; on: boolean }
@@ -157,6 +177,8 @@ export type Effect =
   | { kind: 'timer'; startId: number; ms: number }
   | { kind: 'clearTimer'; startId: number }
   | { kind: 'read'; startId: number }
+  /** One look at the player after `ms`, told as `stands`. */
+  | { kind: 'check'; startId: number; ms: number }
   | { kind: 'see'; ref: number }
   /** MB-849: the set ended and Spotify was not paused: it may play on. */
   | { kind: 'playsOn' }
@@ -168,7 +190,7 @@ export type Effect =
 export const initialState = (): MachineState => ({
   disposed: false, uris: [], index: -1, playing: false, msToTrackEnd: 0, actual: null, noTrack: false, start: null, lastStartId: 0,
   playRef: null, lastOutside: null, abandoned: null, stopping: null, lastEnd: 0, gone: false, away: false, elsewhere: false, ops: {},
-  context: null, clock: null, seen: null, left: null, saw: null, dropped: [], replaced: false, alone: true,
+  context: null, clock: null, seen: null, seenOn: false, left: null, saw: null, dropped: [], replaced: false, alone: true,
   ending: null, lastEnding: 0, theirs: false, held: false,
 });
 
@@ -275,9 +297,16 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
     s.lastStartId += 1;
     s.start = {
       id: s.lastStartId, i, uri: s.uris[i], from: s.actual, cause, phase: 'linking', byIndex: s.context !== null, before: s.seen,
-      waiters: ref !== undefined ? [ref] : [],
+      waiters: ref !== undefined ? [ref] : [], taken: false, idle: false, resent: 0, touched: false, stood: null,
     };
     fx.push({ kind: 'link', startId: s.lastStartId });
+  };
+
+  const sendPlay = (st: Start) =>
+    fx.push(st.byIndex ? { kind: 'playAt', context: s.context!, index: st.i, startId: st.id } : { kind: 'playUri', uri: st.uri, startId: st.id });
+
+  const lookAgain = (st: Start) => {
+    if (st.phase === 'sent' && st.idle && !st.touched && st.resent < RESENDS) fx.push({ kind: 'check', startId: st.id, ms: RESEND_MS });
   };
 
   const heard = (st: Report | null, start: Start) =>
@@ -305,7 +334,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       // The playlist did not give this song (not attached, an old copy, a refusal): the same song by its URI, and song by song on.
       s.context = null;
       s.lastStartId += 1;
-      s.start = { ...st, id: s.lastStartId, phase: 'sent', byIndex: false };
+      s.start = { ...st, id: s.lastStartId, phase: 'sent', byIndex: false, taken: false, idle: false };
       fx.push({ kind: 'playUri', uri: st.uri, startId: s.lastStartId }, { kind: 'timer', startId: s.lastStartId, ms: heardMs });
       return;
     }
@@ -378,6 +407,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       break;
     }
     case 'pause':
+      if (s.start) s.start.touched = true;
       s.ops[e.ref] = { kind: 'pause' };
       fx.push({ kind: 'pause', ref: e.ref });
       break;
@@ -445,10 +475,10 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       st.phase = 'sent';
       s.stopping = null; // only now: a start whose link never opened left the old song as it was
       st.before = s.seen;
+      if (!e.unheard) { st.touched = st.touched || s.seenOn; st.stood = s.seen; }
       if (s.context === null) st.byIndex = false; // the songs were changed while the link was opening
-      if (st.byIndex) {
-        fx.push({ kind: 'playAt', context: s.context!, index: st.i, startId: st.id }, { kind: 'timer', startId: st.id, ms: Math.min(heardMs, CONTEXT_HEARD_MS) });
-      } else fx.push({ kind: 'playUri', uri: st.uri, startId: st.id }, { kind: 'timer', startId: st.id, ms: heardMs });
+      sendPlay(st);
+      fx.push({ kind: 'timer', startId: st.id, ms: st.byIndex ? Math.min(heardMs, CONTEXT_HEARD_MS) : heardMs });
       break;
     }
     case 'answer': {
@@ -485,7 +515,20 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       // playUri's answer. RA-43: only the pending start's own; RA-42: an answer is never waited for, the wait decides.
       const st = s.start;
       if (!st || st.id !== e.startId) break;
-      if (!e.ok) fail();
+      if (!e.ok) { if (!st.taken) fail(); break; } // a resend alone refused: the first play was taken, and the wait decides
+      st.taken = true;
+      lookAgain(st);
+      break;
+    }
+    case 'stands': {
+      const st = s.start;
+      const r = e.st;
+      if (!st || st.id !== e.startId || st.phase !== 'sent' || !r) break;
+      if (!r.isPaused || st.touched || st.resent >= RESENDS) break; // another song that plays is the person's
+      if (r.trackUri && (r.trackUri === st.uri || (st.stood && r.trackUri !== st.stood))) break;
+      if (st.byIndex && s.context === null) break; // the songs were changed meanwhile: that place may hold another one
+      st.resent += 1;
+      sendPlay(st);
       break;
     }
     case 'timeout': {
@@ -543,7 +586,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
     case 'report': {
       const r = e.st;
       const at = e.at ?? 0;
-      s.seen = r.trackUri;
+      s.seen = r.trackUri; s.seenOn = !r.isPaused;
       /** Spotify is in the playlist, and goes on in it by itself. */
       const inList = !s.alone;
       const st = s.start;
@@ -551,6 +594,11 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
         // A start is pending: its track (or a relinked URI of this set, MB-499) unpaused is the start heard; anything
         // else is Spotify's state from before the start, never a boundary.
         if (heard(r, st)) { takeClock(r); succeed(r.trackUri!, at); keepClock(s, r, at); break; }
+        if (!r.isPaused) st.touched = true;
+        else {
+          if (!st.stood && r.trackUri !== st.uri) st.stood = r.trackUri;
+          if (st.taken && !st.idle) { st.idle = true; lookAgain(st); }
+        }
         // Another song of this set, of its old order or its old songs, plays in that place: Spotify's copy is not this set's.
         if (st.byIndex && r.trackUri && !r.isPaused && r.trackUri !== st.before && r.trackUri !== st.from
           && (s.uris.includes(r.trackUri) || s.dropped.includes(r.trackUri))) fail();

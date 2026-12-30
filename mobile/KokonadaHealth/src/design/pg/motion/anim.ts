@@ -20,6 +20,27 @@ export function run(value: Animated.Value, toValue: number, durationMs: number, 
   Animated.timing(value, { toValue, duration: durationMs, delay: delayMs, easing: easingOf(curve), useNativeDriver: true }).start(({ finished }) => done?.(finished));
 }
 
+/**
+ * Frames of the display until what a commit put on the screen, or took off it, has been drawn: the first may be the one before React
+ * Native mounts it, the second mounts and lays it out, and the third comes only when that one is done, however long it took. They are the
+ * UI thread's own frames, and in each of them mounting comes before this callback (ReactChoreographer), so it is no guess of a time.
+ */
+export const DRAWN_FRAMES = 3;
+
+/** Runs `go` once what this commit put on the screen has been drawn, so a motion's clock does not run while the screen stands still. */
+export function onceDrawn(go: () => void): () => void {
+  let left = DRAWN_FRAMES;
+  let over = false;
+  const frame = () => {
+    if (over) return;
+    left -= 1;
+    if (left === 0) go();
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  return () => { over = true; };
+}
+
 /** 0 to 1, once, from the moment the component mounts. */
 export function useMountProgress(durationMs: number, curve: Curve = EASE, delayMs = 0): Animated.Value {
   const p = useRef(new Animated.Value(durationMs === 0 ? 1 : 0)).current;

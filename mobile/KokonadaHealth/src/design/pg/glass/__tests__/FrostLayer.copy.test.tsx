@@ -1,7 +1,7 @@
 // MB-886: the screen's picture behind a sheet, a dialog or a toast comes from Android's copy of the window (PixelCopy), already as
 // small as the frost uses it, so nothing walks and redraws the view tree on the main thread. When the module refuses, or a phone
 // has none, the picture is taken as before (makeImageFromView). A copy that is late is still taken for FROST_COPY_WAIT_MS and
-// never starts the walk (RA-A32); after that the solid fill stays. The copy's image is released once read; a layer that closes
+// never starts the walk while the layer comes in (RA-A32); a layer still without a picture is walked once it stands (RA-3). The copy's image is released once read; a layer that closes
 // before its copy arrives makes nothing. The copy is not asked for when what is drawn may hold the wrong thing (RA-A33, SP-27).
 import React from 'react';
 import { act } from 'react-test-renderer';
@@ -12,6 +12,7 @@ import { FrostCopyHoldProvider, FROST_RECENT_MS } from '../frostCopyPolicy';
 import { FrostHoldContext } from '../FrostLayer';
 import { FrostGateContext, useFrostFirst, type FrostGate } from '../frostFirst';
 import { FROST_COPY_WAIT_MS } from '../windowCopy';
+import { motionPlan } from '../../motion/motion';
 
 const mockCapture = jest.fn();
 const mockMakeFrost = jest.fn();
@@ -41,6 +42,8 @@ const layer = (key: string, source = screen) => <FrostLayer key={key} source={so
 const toast = (key: string) => <FrostLayer key={key} source={screen} panel={PANEL} dimmed={false} corners={{}} />;
 const FROST = { uri: 'data:image/png;base64,AAAA', width: W, height: H, cols: 1, rows: 1, pixels: new Uint8Array([0, 0, 0, 255]) };
 const copyOf = () => ({ cols: COLS, rows: ROWS, rgba: new Uint8Array(COLS * ROWS * 4) });
+/** By when a layer that has set off stands still. */
+const AT_REST_MS = motionPlan(false).sheet.riseMs;
 /** Every layer here stands under the root's hold, which hands it the copier (MB-886: the design system never reaches src/native). */
 const P = (el: React.ReactElement) => <FrostCopyHoldProvider copier={mockCopier.current} held={false} stateKey="open|in:a1">{el}</FrostCopyHoldProvider>;
 const flush = () => act(async () => { for (let i = 0; i < 4; i += 1) await Promise.resolve(); });
@@ -128,7 +131,7 @@ describe('the picture from the window copy', () => {
     expect(mockMakeFrost).toHaveBeenCalledWith(expect.anything(), made[0], expect.objectContaining({ size: { width: W, height: H } }));
   });
 
-  it('a copy later than the wait: no walk, nothing made, the solid fill stays', async () => {
+  it('a copy later than the wait: nothing is made of it, no walk while the sheet comes in, and one walk once it stands', async () => {
     let arrive: (v: unknown) => void = () => undefined;
     mockCopier.current = jest.fn(() => new Promise((ok) => { arrive = ok; }));
     mount(P(layer('a')));
@@ -136,18 +139,20 @@ describe('the picture from the window copy', () => {
     await act(async () => { arrive(copyOf()); });
     await flush();
     expect(mockCapture).not.toHaveBeenCalled();
+    await wait(AT_REST_MS);
+    expect(mockCapture).toHaveBeenCalledTimes(1);
     expect(mockMakeImage).not.toHaveBeenCalled();
-    expect(mockMakeFrost).not.toHaveBeenCalled();
   });
 
   // RA-A37: the measurement is inside the same wait.
-  it('a measurement that never answers is given up within the wait, without a walk', async () => {
+  it('a measurement that never answers is given up within the wait: the walk once the sheet stands', async () => {
     const mute = { measureInWindow: () => undefined } as never;
     mount(P(layer('a', mute)));
     await wait(FROST_COPY_WAIT_MS + 60);
-    await flush();
-    expect(mockCopier.current).not.toHaveBeenCalled();
     expect(mockCapture).not.toHaveBeenCalled();
+    await wait(AT_REST_MS);
+    expect(mockCopier.current).not.toHaveBeenCalled();
+    expect(mockCapture).toHaveBeenCalledTimes(1);
   });
 
   // A Skia that throws at once, as a test mock without makeImageFromView does: the layer keeps its fill and the screen stands.
@@ -181,6 +186,7 @@ describe('the picture from the window copy', () => {
 describe('when the copy is not asked for', () => {
   const leaving = { kept: { frost: FROST as never, panel: PANEL }, leaving: true };
   const falling = <FrostHoldContext.Provider value={leaving}>{layer('old')}</FrostHoldContext.Provider>;
+  const pictures = (m: ReturnType<typeof mount>) => m.root.findAll((n) => n.props?.testID === 'glass.frost.picture' && typeof n.type === 'string').length;
   /** The display's frames, one at a time. */
   function steppedFrames() {
     let queued: ((t: number) => void)[] = [];
@@ -257,7 +263,8 @@ describe('when the copy is not asked for', () => {
     expect(mockCapture).toHaveBeenCalledTimes(1);
   });
 
-  it('a layer that set off while it waited keeps its fill: the window holds the layer now', async () => {
+  // RA-3: mounting B can take the 90 ms ceiling by itself. It used to stay solid for as long as it was open.
+  it('a layer that set off while it waited: never a copy, the window holds it now; the walk once it stands, and its frost comes', async () => {
     const m = mount(P(layer('a')));
     await flush();
     mockCopier.current!.mockClear();
@@ -267,9 +274,57 @@ describe('when the copy is not asked for', () => {
     rerender(m, P(<FrostGateContext.Provider value={gate}>{layer('b')}</FrostGateContext.Provider>));
     await frames.step(1);
     waiting = false;
+    mockCapture.mockResolvedValue({ dispose: jest.fn() });
     await frames.step(3);
     frames.restore();
+    expect(mockCapture).not.toHaveBeenCalled();
+    expect(pictures(m)).toBe(0);
+    await wait(AT_REST_MS + 40);
     expect(mockCopier.current).not.toHaveBeenCalled();
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+    expect(pictures(m)).toBe(1);
+  });
+
+  it('one that set off and closed before it stood asks for nothing more', async () => {
+    let waiting = true;
+    const gate: FrostGate = { expect: () => undefined, settle: () => undefined, waiting: () => waiting };
+    const m = mount(P(layer('a')));
+    await flush();
+    const frames = steppedFrames();
+    rerender(m, P(<FrostGateContext.Provider value={gate}>{layer('b')}</FrostGateContext.Provider>));
+    waiting = false;
+    await frames.step(1);
+    frames.restore();
+    rerender(m, P(<></>));
+    await wait(AT_REST_MS + 40);
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  // RA-4: B is there first and A goes a moment later, in a commit of its own: the copy B asked for at once holds A.
+  it('a layer that leaves while the copy is under way: that picture is let go, and another is taken without it', async () => {
+    const answers: ((v: unknown) => void)[] = [];
+    const m = mount(P(layer('a')));
+    await flush();
+    later();
+    mockMakeFrost.mockClear();
+    const images: { dispose: jest.Mock }[] = [];
+    mockMakeImage.mockImplementation(() => { const i = { dispose: jest.fn() }; images.push(i); return i; });
+    mockCopier.current!.mockReset().mockImplementation(() => new Promise((ok) => { answers.push(ok); }));
+    const frames = steppedFrames();
+    rerender(m, P(<>{layer('a')}{layer('b')}</>));
+    await flush();
+    expect(answers).toHaveLength(1);
+    rerender(m, P(<>{layer('b')}</>));
+    await act(async () => { answers[0](copyOf()); });
+    await flush();
+    expect(mockMakeFrost).not.toHaveBeenCalled();
+    expect(images.map((i) => i.dispose.mock.calls.length)).toEqual([1]);
+    await frames.step(3);
+    frames.restore();
+    expect(answers).toHaveLength(2);
+    await act(async () => { answers[1](copyOf()); });
+    await flush();
+    expect(mockMakeFrost).toHaveBeenCalledTimes(1);
     expect(mockCapture).not.toHaveBeenCalled();
   });
 
@@ -329,7 +384,7 @@ describe('when the copy is not asked for', () => {
     expect(mockCapture).toHaveBeenCalledTimes(1);
   });
 
-  it('RA-A38: a layer that sets off while it is measured gives the copy up and keeps its fill', async () => {
+  it('RA-A38: a layer that sets off while it is measured gives the copy up, and is walked once it stands', async () => {
     let waiting = true;
     const gate: FrostGate = { expect: () => undefined, settle: () => undefined, waiting: () => waiting };
     let answer: () => void = () => undefined;
@@ -339,8 +394,10 @@ describe('when the copy is not asked for', () => {
     waiting = false;
     await act(async () => { answer(); });
     await flush();
-    expect(mockCopier.current).not.toHaveBeenCalled();
     expect(mockCapture).not.toHaveBeenCalled();
+    await wait(AT_REST_MS + 40);
+    expect(mockCopier.current).not.toHaveBeenCalled();
+    expect(mockCapture).toHaveBeenCalledTimes(1);
   });
 
   // RA-A40: a toast that stands, or is leaving, is in the window when a sheet or a dialog opens; the toast itself may copy.

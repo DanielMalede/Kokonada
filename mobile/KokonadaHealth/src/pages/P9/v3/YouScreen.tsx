@@ -79,6 +79,9 @@ export function YouScreen() {
   const tr = useT();
   const a = useActions();
   const lock = useLockPrefs();
+  // Above 100% the account lines outgrow the block's 58 and the first heading would follow them at once: the list gets its own top room (RA-8).
+  const { fontScale } = usePG();
+  const listTop = fontScale > 1 ? space.s12 + space.s8 : 0;
   const field = useFieldPrefs();
   const sysLang = useSystemLang();
   const { lang, grantId, session, nextLen, notif, prefs, emailAccounts } = useApp(useShallow((s) => ({
@@ -104,7 +107,7 @@ export function YouScreen() {
         <AccountBlock email={email} name={shownName} kind={session?.kind ?? null} letter={letter} />
       </View>
       <GlassScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} fadeTop={SCROLL_TOP_FADE} fadeBottom={0} style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: layout.screenX, paddingBottom: space.s40, gap: space.s8 }}>
+        contentContainerStyle={{ paddingTop: listTop, paddingHorizontal: layout.screenX, paddingBottom: space.s40, gap: space.s8 }}>
         <SectionHead>{tr('you.connections')}</SectionHead>
         <Group testID="group-connections">
           <SpotifyConnRow />

@@ -11,10 +11,10 @@ import { GLYPH_NAMES, DIRECTION_NAMES } from '../../../../design/pg/components/P
 const items = (root: any) => root.findAll((n: any) => n.props.testID === 'picture-cache.item' && typeof n.type === 'string');
 const style = (n: any) => (StyleSheet.flatten(n.props.style) ?? {}) as { width?: number; height?: number; opacity?: number; position?: string };
 
-it('every glyph, every direction line and both logos are drawn, unseen, with a size the phone will decode them for and no fade', async () => {
+it('every glyph, every direction line, both logos and both icons are drawn, unseen, with a size the phone will decode them for and no fade', async () => {
   const h = await harness();
   const r = await h.mount(<PictureCache />);
-  expect(CACHED_PICTURES).toHaveLength(GLYPH_NAMES.length + DIRECTION_NAMES.length + 2);
+  expect(CACHED_PICTURES).toHaveLength(GLYPH_NAMES.length + DIRECTION_NAMES.length + 4);
   expect(items(r.root)).toHaveLength(CACHED_PICTURES.length);
   for (const n of items(r.root)) {
     expect(n.props.fadeDuration).toBe(0);

@@ -335,3 +335,27 @@ describe('an account that is left with no set on (MB-1001)', () => {
     expect([w.linked, closes(w)]).toEqual([false, 1]);
   });
 });
+
+describe('release at once: the app went behind another one (MB-1012)', () => {
+  it('a song asked for in vain does not keep the link: a sleeping app\'s timers stand still', async () => {
+    const w = new World(); w.silent = true;
+    const p = spotifyPlayer(w);
+    const play = p.play(SET);
+    await pass(9_000);
+    expect([await play, w.linked]).toEqual([false, true]);
+    p.release!({ now: true });
+    await pass(0);
+    expect(w.linked).toBe(false);
+    w.silent = false;
+    const next = p.play(SET);
+    await pass(LATE_START_MS + 5_000); // the older closing wakes up meanwhile, and leaves the new set's link alone
+    expect([await next, w.linked, w.paused]).toEqual([true, true, false]);
+  });
+
+  it('with no link of ours it asks Spotify for nothing', async () => {
+    const w = new World();
+    spotifyPlayer(w).release!({ now: true });
+    await pass(1_000);
+    expect(w.did).toEqual([]);
+  });
+});

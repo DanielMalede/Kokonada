@@ -131,6 +131,8 @@ export const LAB_B1_MODULES = Object.freeze({
     /^src\/app\/ports\/[^/]+\.ts$/,
     /^assets\/brand\/google\/google_signin_pill_(?:light|dark)(?:@[23]x)?\.png$/,
     /^assets\/brand\/spotify\/Spotify_Full_Logo_RGB_(?:White|Black)\.png$/,
+    // RA-3: the copies the pages draw, scaled per density, by exact name (the manifest's SPOTIFY_SCREEN_COPIES).
+    /^assets\/brand\/spotify\/screen\/Spotify_(?:Full|Primary)_Logo_RGB_(?:White|Black)(?:@[234]x)?\.png$/,
   ]),
 });
 

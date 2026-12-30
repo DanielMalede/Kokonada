@@ -12,7 +12,7 @@ import { LayerHeadingContext, useLayerFocus } from '../surface/layerFocus';
 import { QuietTextContext } from '../surface/quietText';
 import { useKeyboardLift } from './keyboard';
 import { useInkCover } from '../ink/inkSignals';
-import { popStyle, run } from '../motion/anim';
+import { onceDrawn, popStyle, run } from '../motion/anim';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PrimaryScope } from './Buttons';
@@ -366,8 +366,9 @@ function FallingSheet({ leaving, onGone }: { leaving: Leaving; onGone: () => voi
   const window = useWindowDimensions();
   const p = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    run(p, 0, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGone(); });
-    return () => p.stopAnimation();
+    // T-7: this picture is a tree of its own, and putting it on the screen takes the UI thread a tenth of a second and more: the clock waits.
+    const off = onceDrawn(() => run(p, 0, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGone(); }));
+    return () => { off(); p.stopAnimation(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one fall per picture
   }, []);
   return (
@@ -408,8 +409,8 @@ function GoingDialog({ leaving, onGone }: { leaving: Leaving; onGone: () => void
   const { motion } = usePG();
   const p = useRef(new Animated.Value(leaving.shown ?? 1)).current;
   useEffect(() => {
-    run(p, 0, motion.leaveMs, motion.dialog.easing, 0, (finished) => { if (finished) onGone(); });
-    return () => p.stopAnimation();
+    const off = onceDrawn(() => run(p, 0, motion.leaveMs, motion.dialog.easing, 0, (finished) => { if (finished) onGone(); }));
+    return () => { off(); p.stopAnimation(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- it goes once
   }, []);
   return (

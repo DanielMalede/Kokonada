@@ -31,7 +31,10 @@ const rng = (seed: number) => () => {
 type Pending =
   | { k: 'event'; e: MachineEvent }
   | { k: 'read'; startId: number }
+  | { k: 'check'; startId: number }
   | { k: 'late'; uri: string };
+
+let resends = 0;
 
 function runOrder(seed: number, length: number): void {
   const r = rng(seed);
@@ -55,6 +58,10 @@ function runOrder(seed: number, length: number): void {
   let failedSet: string[] | null = null; // the set of the last play that answered false, until the next play
   let currentSet: string[] = [];
 
+  /** MB-1011: the resends of the start that is out (a set's start goes on under a new id by its URI), and whether something played since. */
+  const again = new Map<number, number>();
+  let playedSince = false;
+
   const apply = (told: MachineEvent) => {
     const e: MachineEvent = { at: clock, ...told }; // as spotifyPlayer.ts stamps them
     log.push(JSON.stringify(e));
@@ -62,6 +69,7 @@ function runOrder(seed: number, length: number): void {
     const [next, fx] = step(s, e, HEARD_MS);
     s = next;
     let paused = false;
+    if (e.type === 'report' && !e.st.isPaused) playedSince = true;
     fx.forEach((f: Effect) => {
       if (wasDisposed && f.kind !== 'settle') fail(`an effect after dispose: ${f.kind}`);
       if (stopped && (f.kind === 'playUri' || f.kind === 'resume' || (f.kind === 'link' && f.startId !== undefined))) fail(`a ${f.kind} after a stop`);
@@ -75,6 +83,16 @@ function runOrder(seed: number, length: number): void {
       if (stopped && f.kind === 'playAt') fail('a playAt after a stop');
       // MB-857: a paused first word after a lost link may come from a Spotify that was closed: it starts no song.
       if (e.type === 'report' && e.first && e.st.isPaused && (f.kind === 'playUri' || f.kind === 'playAt' || f.kind === 'why' || (f.kind === 'link' && f.startId !== undefined))) fail(`a ${f.kind} for a paused first word`);
+      if (f.kind === 'playUri' || f.kind === 'playAt') {
+        if (e.type !== 'stands') playedSince = false;
+        else {
+          const n = (again.get(f.startId) ?? 0) + 1;
+          again.set(f.startId, n);
+          resends += 1;
+          if (n > 2) fail('a third resend');
+          if (playedSince || !e.st || !e.st.isPaused || e.st.trackUri === s.start?.uri) fail(`a resend over ${JSON.stringify(e.st)}, played since: ${playedSince}`);
+        }
+      }
       switch (f.kind) {
         case 'link':
           pending.push({ k: 'event', e: { type: 'linked', startId: f.startId, ref: f.ref, ok: r() < 0.9 } });
@@ -122,6 +140,9 @@ function runOrder(seed: number, length: number): void {
           break;
         case 'read':
           pending.push({ k: 'read', startId: f.startId });
+          break;
+        case 'check':
+          pending.push({ k: 'check', startId: f.startId });
           break;
         case 'see':
           pending.push({ k: 'event', e: { type: 'seen', ref: f.ref, st: r() < 0.9 ? { trackUri: world.current, isPaused: world.paused } : null, up: r() < 0.5 } });
@@ -199,6 +220,7 @@ function runOrder(seed: number, length: number): void {
     const i = Math.floor(r() * pending.length);
     const [p] = pending.splice(i, 1);
     if (p.k === 'event') apply(p.e);
+    else if (p.k === 'check') apply({ type: 'stands', startId: p.startId, st: r() < 0.9 ? { trackUri: world.current, isPaused: world.paused } : null });
     else if (p.k === 'read') apply({ type: 'read', startId: p.startId, st: r() < 0.9 ? { trackUri: world.current, isPaused: world.paused, positionMs: 0, durationMs: lengthOf(world.current) } : null });
     else { world.current = p.uri; world.paused = false; }
   };
@@ -226,6 +248,12 @@ function runOrder(seed: number, length: number): void {
 const SEEDS = Array.from({ length: 60 }, (_, i) => 1_000 + i * 7_919);
 
 describe('the Spotify player machine under random event orders', () => {
+  it('resends happen in these orders', () => { // or the invariants of a resend would hold for nothing
+    resends = 0;
+    for (let k = 0; k < 100; k++) runOrder(SEEDS[0] * 1_000 + k, 40);
+    expect(resends).toBeGreaterThan(0);
+  });
+
   it.each(SEEDS)('seed %i: 100 orders of 40 steps keep every invariant', (seed) => {
     for (let k = 0; k < 100; k++) runOrder(seed * 1_000 + k, 40);
   });

@@ -41,14 +41,55 @@ describe('v3 layer motion', () => {
     expect(timing).not.toHaveBeenCalled();
   });
 
+  // T-7 (phone, 30 Dec): a closed sheet's picture is a tree of its own, and putting it on the screen held the UI thread for 100 to 143 ms.
+  // The fall's clock ran meanwhile, so its first drawn frame stood 95 % down. It starts once the picture has been drawn.
+  describe.each([
+    ['sheet', 'sheet-leaving', () => <Sheet onClose={() => {}}><Text>a</Text></Sheet>],
+    ['dialog', 'dialog-leaving', () => <ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" onConfirm={() => {}} onCancel={() => {}} />],
+  ] as const)('the way out of a %s', (_kind, id, layer) => {
+    const shown = (r: ReactTestRenderer.ReactTestRenderer) => r.root.findAll((n) => n.props.testID === id && typeof n.type === 'string');
+    async function closing() {
+      const m = await mount(layer());
+      timing.mockClear();
+      let queued: ((t: number) => void)[] = [];
+      const frames = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => { queued.push(cb); return queued.length; });
+      await m.again(null);
+      return { ...m, frame: () => act(() => { const now = queued; queued = []; now.forEach((cb) => cb(0)); }), done: () => frames.mockRestore() };
+    }
+
+    it('waits for the display to draw it, however long that takes, then the scrim and the layer go on one value in .24 s', async () => {
+      const s = await closing();
+      await act(() => new Promise<void>((ok) => { setTimeout(() => ok(), 150); })); // the UI thread is busy: no frame of the display
+      expect(shown(s.r)).toHaveLength(1);
+      expect(timing).not.toHaveBeenCalled();
+      await s.frame();
+      await s.frame();
+      expect(timing).not.toHaveBeenCalled();
+      await s.frame();
+      s.done();
+      expect(durations()).toEqual([240]);
+    });
+
+    it('dropped before it was drawn (a lock, a new layer): it never starts', async () => {
+      const s = await closing();
+      await s.again(<Text>x</Text>);
+      await act(() => s.r.update(<UiProvider theme="night" lang="he"><LayerExitHost enabled={false} /></UiProvider>));
+      await s.frame();
+      await s.frame();
+      await s.frame();
+      s.done();
+      expect(timing).not.toHaveBeenCalled();
+    });
+  });
+
   it('a sheet the store has let go still falls: its last words, untouchable and unread, in .24 s', async () => {
     const { r, again } = await mount(<Sheet onClose={() => {}}><Text>הסט הבא</Text></Sheet>);
     timing.mockClear();
     await again(null);
     expect(leaving(r)).toHaveLength(1);
     expect(leaving(r)[0].props).toMatchObject({ pointerEvents: 'none', importantForAccessibility: 'no-hide-descendants' });
+    await act(() => new Promise<void>((ok) => { setTimeout(() => ok(), 500); }));
     expect(durations()).toEqual([240]);
-    await act(() => new Promise((ok) => setTimeout(ok, 400)));
     expect(leaving(r)).toHaveLength(0);
   });
 
@@ -59,8 +100,8 @@ describe('v3 layer motion', () => {
     const gone = () => r.root.findAll((n) => n.props.testID === 'dialog-leaving' && typeof n.type === 'string');
     expect(gone()).toHaveLength(1);
     expect(gone()[0].props).toMatchObject({ pointerEvents: 'none', importantForAccessibility: 'no-hide-descendants' });
+    await act(() => new Promise<void>((ok) => { setTimeout(() => ok(), 500); }));
     expect(durations()).toEqual([240]);
-    await act(() => new Promise((ok) => setTimeout(ok, 400)));
     expect(gone()).toHaveLength(0);
   });
 
@@ -85,7 +126,7 @@ describe('v3 layer motion', () => {
     timing.mockClear();
     await again(toast(true));
     expect(durations()).toEqual([240]);
-    await act(() => new Promise((ok) => setTimeout(ok, 400)));
+    await act(() => new Promise<void>((ok) => { setTimeout(() => ok(), 400); }));
     expect(onGone).toHaveBeenCalledTimes(1);
   });
 

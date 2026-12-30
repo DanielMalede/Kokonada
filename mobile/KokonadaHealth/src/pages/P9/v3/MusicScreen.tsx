@@ -15,7 +15,8 @@ import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { withSetLen } from '../../../state/v3/planDraft';
 import { SectionHead, ToggleRow, BackBar } from '../../../app/ui/primitives';
 import { stylesLine } from './GenresSheet';
-import { Group, PageScroll, Pill, Row, Tile } from './kit';
+import { Group, PageScroll, Pill, Row } from './kit';
+import { SpotifyIconTile } from '../../P3/v3/SpotifyMark';
 import { VarietyRow } from './VarietyRow';
 import { FirstRead } from '../../../app/ui/FirstRead';
 import { LoadingTiles } from './LoadingPage';
@@ -37,9 +38,9 @@ function ProviderRow() {
     : <Pill testID="music-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} onPress={() => a.spotifyOpen()} />;
   // :591: disconnected here, the server half still to go: the row says so and offers nothing (MB-807).
   if (owed) {
-    return <Row testID="music-spotify-row" title="Spotify" sub={tr('music.spotifyOwed')} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={<PGText step="label" tone={2}>{tr('music.spotifyWaits')}</PGText>} />;
+    return <Row testID="music-spotify-row" title="Spotify" sub={tr('music.spotifyOwed')} lead={<SpotifyIconTile />} trailing={<PGText step="label" tone={2}>{tr('music.spotifyWaits')}</PGText>} />;
   }
-  return <Row testID="music-spotify-row" title="Spotify" sub={tr(sub)} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={pill} />;
+  return <Row testID="music-spotify-row" title="Spotify" sub={tr(sub)} lead={<SpotifyIconTile />} trailing={pill} />;
 }
 
 /** "אורך הסט": a stacked row, the title and the three lengths in one glass segmented control (`.seg3`). */

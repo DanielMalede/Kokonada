@@ -24,6 +24,7 @@ import { useHealthCardStates } from '../../P9/v3/stateBridge';
 import { useLiveBpm } from './useLiveBpm';
 import { BackBar, EnterBlock, EntryFrame, GlassNote, GroupCard, GroupRow, HalfTurn, LINK_CENTER, RowTile, ScreenColumn, type IconName } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
+import { SpotifyIconTile } from '../../P3/v3/SpotifyMark';
 
 /** The label over a group (.lbl: 12.5 px, weight 500, text.3, 6 in from each side). */
 function Label({ children }: { children: string }) {
@@ -31,14 +32,14 @@ function Label({ children }: { children: string }) {
 }
 
 /** A row: the tile, the title and its 13 px line, and what the row offers at the end. */
-function Row({ icon, title, sub, first, children }: { icon: IconName; title: string; sub?: string; first?: boolean; children?: React.ReactNode }) {
+function Row({ icon, title, sub, first, children }: { icon: IconName | 'spotify'; title: string; sub?: string; first?: boolean; children?: React.ReactNode }) {
   const { fontScale } = usePG();
   const stacked = fontScale >= LARGE_TEXT;
   const huge = fontScale >= HUGE_TEXT;
   return (
     <GroupRow first={first} testID="connect-row" stacks>
       <View testID="connect-row.head" style={{ flex: stacked ? undefined : 1, flexDirection: huge ? 'column' : 'row', alignItems: huge ? 'flex-start' : 'center', gap: space.s12 }}>
-        <RowTile icon={icon} />
+        {icon === 'spotify' ? <SpotifyIconTile /> : <RowTile icon={icon} />}
         <View style={{ flex: huge ? undefined : 1 }}>
           <Txt v="body" style={{ fontWeight: '500' }}>{title}</Txt>
           {sub ? <Txt v="notice" tone={2} style={{ lineHeight: 13 * 1.4 }}>{sub}</Txt> : null}
@@ -79,7 +80,7 @@ function SpotifyRow() {
   const again = sp === 'expired' || sp === 'revoked';
   const sub = tr(sp === 'expired' ? 'connect.sp.expired' : sp === 'revoked' ? 'connect.sp.revoked' : 'connect.sp.sub');
   return (
-    <Row icon="music" first title="Spotify" sub={sub}>
+    <Row icon="spotify" first title="Spotify" sub={sub}>
       {connected ? (
         // The prototype's connected row is the word "✓ מחובר" and nothing else (L507); disconnecting is on "אישי" and "הגדרות מוזיקה" (L582, L591).
         <Txt v="label" tone={2}>{tr('connect.sp.on')}</Txt>

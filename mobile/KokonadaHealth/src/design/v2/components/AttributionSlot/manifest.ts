@@ -47,6 +47,36 @@ export const SPOTIFY_LOGO = {
   minMarkWidthDp: 70,
 } as const satisfies { readonly files: { readonly dark: LogoFile; readonly light: LogoFile }; readonly minMarkWidthDp: number };
 
+// Spotify's own icon, from its 2024 icon pack: the two files as the pack has them, in assets/brand/spotify/icon/. Their source is
+// https://developer.spotify.com/images/guidelines/design/2024-spotify-logo-icon.zip (a comment: the lane holds no address).
+export const SPOTIFY_ICON = {
+  files: {
+    dark: { file: 'icon/Spotify_Primary_Logo_RGB_White.png', sha256: '710e1b3e1525a0d36fc7cef4ad96fe0c16ea0b819e5b02183128aa7b6c176630' },
+    light: { file: 'icon/Spotify_Primary_Logo_RGB_Black.png', sha256: '14113bb619ec259ae51a713e4098038c2a51bc2e65ed5dd97da25aa72702d7a5' },
+  },
+} as const;
+
+/** React Native decodes a bundled picture at its full size, so the app's pages draw copies of the official files scaled down per
+ *  density (assets/brand/spotify/screen/): the same colour and transparency, no sharpening, the whole canvas with its margin. */
+export const SPOTIFY_SCREEN_COPIES: Readonly<Record<string, string>> = {
+  'Spotify_Full_Logo_RGB_Black.png': 'e32d4c2442f984860986cd7a28fbe7a6fe61971454027de9325b0bae20ca1004',
+  'Spotify_Full_Logo_RGB_Black@2x.png': 'd2bb36f4fff045b69fa6b00438a37bcf10e8599d320fbceb255fca3dd097798d',
+  'Spotify_Full_Logo_RGB_Black@3x.png': 'ccc770079b39f1e3db4baad4da05638884b10a8163a87da3c3e7c13720b9dbfa',
+  'Spotify_Full_Logo_RGB_Black@4x.png': 'f40a66cfc91de734c7f3365e70dd491b320e7f20c6df9d2b67e2e6bb61980151',
+  'Spotify_Full_Logo_RGB_White.png': '908e0e1fbe43b4c72ed62f89049c98e91eaca9b8fde8f90b78861cb304b7890d',
+  'Spotify_Full_Logo_RGB_White@2x.png': '4910de4f2df47e1884510bfdf21e2ec05f9a189567bcba47c0fc4b664fd50a5e',
+  'Spotify_Full_Logo_RGB_White@3x.png': 'e2b7cf0fd0e9bedee357fe3eb5ce65fe5f1ba42a75744297a1263a390376fb2f',
+  'Spotify_Full_Logo_RGB_White@4x.png': '243721ee5c88e5664bdc6c0e39054bee76d75787101cbc7dde146caa350bc0f5',
+  'Spotify_Primary_Logo_RGB_Black.png': '8163a69e17e72f7d6f4103310ce1dc32d9836de8c9431741f5006867d97f8cfa',
+  'Spotify_Primary_Logo_RGB_Black@2x.png': '1c81f7280d1a4c84e39ef0344d71c95bb43e1644607e6851908dd49fc298d7b6',
+  'Spotify_Primary_Logo_RGB_Black@3x.png': 'd6e0acdf8be5edb08c9f19c3d4fc46532387de57972e14a5cd3c610eed9528be',
+  'Spotify_Primary_Logo_RGB_Black@4x.png': 'd6f5537e8478e1bdc00f050031f86270023ae14ec2c4044df2d1ba009df99a82',
+  'Spotify_Primary_Logo_RGB_White.png': '13ebe15138a83e5088cc5736f9f9a8da5ddda45bb3d58318433ea6add595994f',
+  'Spotify_Primary_Logo_RGB_White@2x.png': 'b8d04a95cfeb613ebec74fe91e917e1885e9dd254c4baed179b6e15eb62436e6',
+  'Spotify_Primary_Logo_RGB_White@3x.png': 'c6d32d42c1faa53b02145b4de1198e2b40b1ad3238f4e53347ee19084926fbbc',
+  'Spotify_Primary_Logo_RGB_White@4x.png': '4e74ef89ee7c4e505d8625f65573eff8d7aa4a3d4c81f5d7dedac79e95d2826a',
+};
+
 /** The slot's two sizes: .s on the strip and in Up Next's row, .m on P3 and P4. */
 export type AttributionSize = 's' | 'm';
 

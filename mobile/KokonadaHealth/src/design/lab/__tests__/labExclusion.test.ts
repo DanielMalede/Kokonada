@@ -150,6 +150,9 @@ describe('F-4 for B1: each allowed class, each beside a planted denial', () => {
     ['the white Spotify manifest logo', 'assets/brand/spotify/Spotify_Full_Logo_RGB_White.png', 'assets/brand/spotify/Spotify_Icon_RGB_Green.png'],
     ['the black Spotify manifest logo', 'assets/brand/spotify/Spotify_Full_Logo_RGB_Black.png', 'assets/brand/spotify/Spotify_Full_Logo_RGB_Black@2x.png'],
     ['a Spotify manifest logo, never another brand folder', 'assets/brand/spotify/Spotify_Full_Logo_RGB_White.png', 'assets/brand/apple/Spotify_Full_Logo_RGB_White.png'],
+    // RA-3: the copies the pages draw, scaled per density, by exact name; the icon pack's own files stay out.
+    ['a scaled Spotify logo', 'assets/brand/spotify/screen/Spotify_Full_Logo_RGB_White@3x.png', 'assets/brand/spotify/screen/Spotify_Full_Logo_RGB_Green.png'],
+    ['a scaled Spotify icon', 'assets/brand/spotify/screen/Spotify_Primary_Logo_RGB_Black.png', 'assets/brand/spotify/icon/Spotify_Primary_Logo_RGB_Black.png'],
   ])('%s is allowed, and its planted neighbour is not', (_label, allowed, planted) => {
     expect(at([allowed])).toEqual([]);
     expect(at([allowed, planted])).toEqual([planted]);

@@ -3,9 +3,9 @@
 import React from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { PICTURE_SOURCES } from '../../../design/pg/components/PGGlyph';
-import { SPOTIFY_LOGOS } from './SpotifyMark';
+import { SPOTIFY_ICONS, SPOTIFY_LOGOS } from './SpotifyMark';
 
-export const CACHED_PICTURES = [...PICTURE_SOURCES, ...SPOTIFY_LOGOS];
+export const CACHED_PICTURES = [...PICTURE_SOURCES, ...SPOTIFY_LOGOS, ...SPOTIFY_ICONS];
 
 export function PictureCache() {
   return (

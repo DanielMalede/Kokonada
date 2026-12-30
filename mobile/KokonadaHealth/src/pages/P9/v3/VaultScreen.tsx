@@ -16,7 +16,7 @@ import { useSecureScreen } from '../../../native/secureScreen';
 import type { StrKey } from '../../../i18n/v3/t';
 import { isolated, whenText } from '../../../i18n/v3/format';
 import { space } from '../../../app/theme/pebble';
-import { Card, CardTitle, GlassCta, Group, LinkButton, Note, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip, Tile, TileRow } from './kit';
+import { Card, CardTitle, GlassCta, Group, HcTile, LinkButton, Note, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip, Tile, TileRow } from './kit';
 import { KEPT_VALUE_WIDTH } from './metrics';
 import { WithdrawConsentDialog } from './WithdrawConsent';
 import { AgeWithdrawDialog } from './AgeWithdraw';
@@ -104,10 +104,10 @@ function VaultBody({ loading }: { loading: boolean }) {
         </Card>
 
         <TileRow testID="vault-hc">
-          <Row testID="vault-hc-row" title="Health Connect" sub={tr(hcSub)} lead={<Tile top={tr('you.logo')} bottom="HC" />} chevron onPress={hc === 'withdrawing' ? undefined : () => { void a.hcLink(); }} />
+          <Row testID="vault-hc-row" title="Health Connect" sub={tr(hcSub)} lead={<HcTile />} chevron onPress={hc === 'withdrawing' ? undefined : () => { void a.hcLink(); }} />
         </TileRow>
         <TileRow testID="vault-strap">
-          <Row title={tr('connect.strap')} sub={tr(strapSub)} lead={<Tile solid><Glyph name="strap" sizeDp={18} testID="pulse-glyph" /></Tile>} minHeight={64} chevron onPress={() => a.go('you')} testID="vault-strap-row" />
+          <Row title={tr('connect.strap')} sub={tr(strapSub)} lead={<Tile><Glyph name="strap" sizeDp={18} testID="pulse-glyph" /></Tile>} minHeight={64} chevron onPress={() => a.go('you')} testID="vault-strap-row" />
         </TileRow>
 
         {session ? (

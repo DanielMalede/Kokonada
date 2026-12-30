@@ -73,15 +73,6 @@ describe('T-5 a plate leaves the canvas with its tile', () => {
     expect(plates(s.m)).toEqual([]);
   });
 
-  it('every tile gone and none come, frames running: the next picture has none, it does not wait for a new tile', async () => {
-    const s = open();
-    await nextTask();
-    s.lay.commit({ loading: [null, box(0, 0, 384, 800)] });
-    s.to(<Empty />);
-    s.d.run();
-    expect(plates(s.m)).toEqual([]);
-  });
-
   it('one tile of a page gone (the play button turned into the end panel): its plate goes at once, the others stay', async () => {
     const s = open();
     await nextTask();

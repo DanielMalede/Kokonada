@@ -3,8 +3,8 @@
 
 /**
  * How long a layer takes a copy that is late. The layer rises on its solid fill at the 90 ms ceiling (frostFirst.ts) and fades a
- * late picture in, so a copy within this wait still turns it to glass; after it, the solid fill stays. A late copy never starts the
- * old walk, which would put the main thread's long stall back where the copy was meant to take it away.
+ * late picture in, so a copy within this wait still turns it to glass. After it the old walk is taken, but only once the
+ * layer stands: during the rise it would put the main thread's long stall back where the copy was meant to take it away.
  */
 export const FROST_COPY_WAIT_MS = 500;
 

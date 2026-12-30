@@ -2118,7 +2118,7 @@ describe('round 9: the join closes BE-560, 567, 568, 571, 572, 573, 650 and 652;
     expect(lineSpan('backend/app/services/discovery/discoveryCache.js', 84)).toContain('...(art ? { art } : {}),');
     expect(lineSpan('backend/app/sockets/biometricHandler.js', 319)).toContain('art: artOf(t),');
     expect(lineSpan('backend/app/services/spotify.js', 755)).toContain('pickArtUrl(hit.album?.images)');
-    expect(lineSpan(`${MOBILE}src/pages/P3/v3/PlayingParts.tsx`, 88)).toContain('source={{ uri: art }}');
+    expect(lineSpan(`${MOBILE}src/pages/P3/v3/PlayingParts.tsx`, 89)).toContain('source={{ uri: art }}');
     expect(lineSpan(`${MOBILE}src/pages/P3/v3/PlayingSheets.tsx`, 44)).toContain('source={{ uri: artOf(t) as string }}');
     // Not in a moment, not in a learning row.
     expect(read('backend/app/models/MomentTracks.js')).not.toMatch(/\bart\b/);

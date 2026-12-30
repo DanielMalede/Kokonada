@@ -17,7 +17,7 @@ import { NO_ANSWER } from '../../app/spotifyPlayer';
 import { newId } from '../../app/ids';
 import { within } from '../../app/within';
 import {
-  BUILD_CEILING_MS, BUILD_WATCHDOG_MS, EXT_NOTE_MS, GEN_ASK_AGAIN_MS, GEN_BUSY_RETRY_MS, GEN_OFF_GRACE_MS, GEN_REPEAT_MS, GEN_SLOW_MS, GEN_STEP_2_MS,
+  BUILD_CEILING_MS, BUILD_WATCHDOG_MS, OTHER_SET_LOOK_MS, EXT_NOTE_MS, GEN_ASK_AGAIN_MS, GEN_BUSY_RETRY_MS, GEN_OFF_GRACE_MS, GEN_REPEAT_MS, GEN_SLOW_MS, GEN_STEP_2_MS,
   LATE_PAUSE_MS, PAUSE_ASK_AGAIN_MS, PAUSE_END_MIN, SET_PLAYING_RETRY_MS,
 } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
@@ -717,6 +717,7 @@ export function createAppStore(svc: AppServices): AppStore {
       if (late) void pauseOver();
       away = !active;
       if (active ? timer.back(after) : timer.left(after)) lockNow();
+      letGo();
       const covered = !active && on && !get().locked && (!svc.account || !!get().session);
       if (covered !== get().covered) rawSet({ covered });
       // MB-661: Spotify may have gone on through the set while this app slept.
@@ -817,6 +818,16 @@ export function createAppStore(svc: AppServices): AppStore {
     const unLeft = api.subscribe((s, was) => {
       if (s.set.phase === 'idle' && ['building', 'failed', 'ready'].includes(was.set.phase)) svc.player.release?.();
     });
+    /** MB-1012: behind another app no link is kept for a set that does not play: one that failed, waits for its press or is being built.
+     *  A song on its way owns the link until it is heard or fails, and Spotify's own sign-in, which covers this app, needs it. */
+    let loose = false;
+    const letGo = () => {
+      const { set: st, genReady, spotifyWaking } = get();
+      const was = loose;
+      loose = away && !spotifyWaking && st.phase !== 'playing' && (st.phase !== 'ready' || genReady);
+      if (loose && !was) svc.player.release?.({ now: true });
+    };
+    const unLetGo = api.subscribe(letGo);
     /** The phone's own word on the two sources, after the way back from its settings. */
     const readSources = async () => {
       const d = svc.device;
@@ -891,14 +902,38 @@ export function createAppStore(svc: AppServices): AppStore {
     const armBusy = () => {
       busyTimer = stopTimer(busyTimer);
       const st = get().set;
-      if (st.phase !== 'failed' || st.failure !== 'busy') return;
+      if (meetsOther() && get().orphanSet) { armOther(0); return; }
+      if (st.phase !== 'failed' || (st.failure !== 'busy' && st.failure !== 'already_playing')) return;
       const source = st.source;
       if (source) busyTimer = setTimeout(() => {
         busyTimer = null;
         if (seen().screen !== 'genesis') return;
+        if (meetsOther()) {
+          if (!reachable()) return; // asked when the line is back (lookAtOther)
+          if (get().orphanSet) { void lookAtOther(); return; }
+        }
         busyTries += 1;
         void startBuild(source);
       }, GEN_BUSY_RETRY_MS[busyTries]);
+    };
+    /** MB-1010: a build refused for a set still playing says the busy server's sentence ("we'll try again on our own"), so it is kept. */
+    const meetsOther = (): boolean => { const st = get().set; return st.phase === 'failed' && st.failure === 'already_playing' && !!st.source && seen().screen === 'genesis'; };
+    /** That set, when this phone knows it: only its state is read, at the busy waits and then every minute; the page stands still. */
+    const armOther = (looks: number) => {
+      busyTimer = stopTimer(busyTimer);
+      busyTimer = setTimeout(() => { busyTimer = null; void lookAtOther(looks + 1); }, looks === 0 ? GEN_BUSY_RETRY_MS[0] : OTHER_SET_LOOK_MS);
+    };
+    const lookAtOther = async (looks = 1) => {
+      if (disposed || !meetsOther() || !reachable()) return; // the line's return looks by itself
+      const { reqId } = get().set;
+      if (!away) await findOrphan();
+      if (disposed || !meetsOther() || get().set.reqId !== reqId || !reachable()) return;
+      if (away || get().orphanSet) armOther(looks); else otherOver();
+    };
+    /** The set in the way is over: the new one is built, for the person still on its page. */
+    const otherOver = () => {
+      const { source } = get().set;
+      if (source && meetsOther() && !get().orphanSet && reachable()) void startBuild(source);
     };
     /** RA-A3, RA-A5: which connection this is; it moves with every connect and disconnect. */
     let line = 0;
@@ -955,7 +990,7 @@ export function createAppStore(svc: AppServices): AppStore {
         armBusy();
         if (st.phase !== 'ready' && get().genReady) setS({ genReady: false });
         if (st.phase !== 'building') waits = waits && st.phase === 'ready';
-        if (st.phase !== 'building' && !(st.phase === 'failed' && st.failure === 'busy')) busyTries = 0;
+        if (st.phase !== 'building' && !(st.phase === 'failed' && (st.failure === 'busy' || st.failure === 'already_playing'))) busyTries = 0;
       }
     };
     const toast = (key: StrKey, vars?: Toast['vars']) => { toastSeq += 1; setS({ toast: { key, vars, id: toastSeq } }); };
@@ -1021,7 +1056,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const r = await svc.plan.set(left);
       if (disposed || markedSet() !== left) return;
       if (r.ok && r.data.status === 'playing') setS({ orphanSet: left });
-      else if (r.ok || r.status === 404) { rememberSet(null); if (r.ok) endExpired(left); }
+      else if (r.ok || r.status === 404) { rememberSet(null); if (r.ok) endExpired(left); if (get().orphanSet === left) setS({ orphanSet: null }); }
       else if (mayPass(r)) { missed.add('orphan'); noteWait(r); }
     };
     /** MB-600: this account left a set playing, and Android says how that run ended. The person's own close says nothing. */
@@ -1557,7 +1592,9 @@ export function createAppStore(svc: AppServices): AppStore {
     const buildFailed = (reqId: number, why: BuildFailure) => {
       if (get().set.reqId === reqId) clearWatchdog();
       // A busy server is asked again by itself (armBusy); past the last wait it is a plain failure.
-      const failure = why === 'busy' && busyTries >= GEN_BUSY_RETRY_MS.length ? 'server' : why;
+      // A set in the way that this phone does not know (another phone's) is asked about the same way (MB-1010).
+      const unknown = why === 'busy' || (why === 'already_playing' && !markedSet());
+      const failure = unknown && busyTries >= GEN_BUSY_RETRY_MS.length ? 'server' : why;
       dispatch({ type: 'build_failed', reqId, failure });
     };
 
@@ -2439,13 +2476,13 @@ export function createAppStore(svc: AppServices): AppStore {
       clear() { setS((s) => ({ taps: clearTaps(), saveBlocked: false, ...(s.taps.length ? { lastMood: meanOf(s.taps) } : null) })); },
       setContext(k) { setS({ contextKey: k }); },
 
-      setOnline(v) { setS({ online: v }); armOff(); lineMoved(); if (v) { buildAfterLoss(); void redoStart(); } },
+      setOnline(v) { setS({ online: v }); armOff(); lineMoved(); if (v) { buildAfterLoss(); void lookAtOther(); void redoStart(); } },
       setServerDown(v) {
         setS(v ? { serverDown: true } : { serverDown: false, startDown: 'no', downKind: 'server' });
         armOff();
         if (!v) clearStart();
         lineMoved();
-        if (!v) buildAfterLoss();
+        if (!v) { buildAfterLoss(); void lookAtOther(); }
       },
 
       canBuild() {
@@ -2463,6 +2500,7 @@ export function createAppStore(svc: AppServices): AppStore {
       },
 
       async retryBuild() {
+        if (get().set.phase === 'building') return; // the build that starts by itself came first: one press, one set
         const src = get().set.source ?? { kind: 'next' as const };
         setS({ screen: 'genesis' });
         await startBuild(src);
@@ -2641,6 +2679,7 @@ export function createAppStore(svc: AppServices): AppStore {
         unImport?.();
         unMaking();
         unLeft();
+        unLetGo();
         holdImport(false);
         unNet?.();
         clearStart();
@@ -2749,6 +2788,7 @@ export function createAppStore(svc: AppServices): AppStore {
         rememberSet(null);
         setS({ orphanSet: null, bgKilled: null });
         toast('play.endedOther');
+        otherOver();
       },
 
       volunteerFit() { dispatch({ type: 'fit_volunteer' }); },

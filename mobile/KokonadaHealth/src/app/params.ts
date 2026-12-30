@@ -45,6 +45,8 @@ export const GEN_ASK_AGAIN_MS = 5_000;
 export const GEN_REPEAT_MS = 35_000;
 /** The build a busy server refused is sent again after these waits, then it has failed. */
 export const GEN_BUSY_RETRY_MS: readonly number[] = [15_000, 45_000];
+/** MB-1010: a set in the way of a new one is looked at this often after the first look, while its page is in front. PROPOSED number. */
+export const OTHER_SET_LOOK_MS = 60_000;
 /** Socket ack deadline for the v3 set events (client side). */
 export const ACK_TIMEOUT_MS = 10_000;
 /** A-03: every hit box is at least this many dp. */

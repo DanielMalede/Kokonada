@@ -110,6 +110,8 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   const refs = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
   let lastRef = 0;
   const timers = new Map<number, ReturnType<typeof setTimeout>>();
+  /** The looks at a start that Spotify took (MB-1011). */
+  const checks = new Map<number, ReturnType<typeof setTimeout>>();
 
   // MB-478: the v3 app owns App Remote's link. The v1 boot connected it only when the server said "linked" at launch,
   // so a Spotify linked later in the app never had a link and every playUri was refused "not connected". The link is
@@ -208,6 +210,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       if (e.type === 'timeout' && b?.phase === 'reading' && a.phase === 'sent') opts.trace(`start wait over ${said}`);
       if (e.type === 'read' && e.startId === a.id) opts.trace(`start read ${said} track=${e.st ? track(e.st.trackUri) : 'no answer'} paused=${e.st?.isPaused ?? '?'}`);
     }
+    if (a && b?.id === a.id && b.resent > a.resent) opts.trace(`start resend index=${b.i} n=${b.resent} ms=${Date.now() - sentAt}`);
     if (a && b?.id !== a.id) {
       const itself = e.type === 'report' || e.type === 'read' || e.type === 'answer' || e.type === 'linked';
       const how = !itself ? 'left' : !b && is.playing ? 'heard' : b && a.byIndex && !b.byIndex && b.i === a.i ? 'again by uri' : 'failed';
@@ -249,11 +252,15 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   const over = () => !live(state) && !state.start && !Object.values(state.ops).some((o) => o.kind === 'stop' || o.kind === 'end') && !another();
   /** Each closing takes a number: an older one that still waits leaves the link to the newest (MB-895). */
   let closes = 0;
+  /** The next closing does not wait for a late start (MB-1012). */
+  let atOnce = false;
   const closeLink = async (): Promise<void> => {
     closes += 1;
     const mine = closes;
+    const wait = !atOnce;
+    atOnce = false;
     await Promise.all([given, within(paused, ANSWER_MS, () => undefined)]);
-    if (state.abandoned) await new Promise<void>((r) => { setTimeout(r, LATE_START_MS); });
+    if (wait && state.abandoned) await new Promise<void>((r) => { setTimeout(r, LATE_START_MS); });
     while (linking) await linking;
     if (!over()) { toClose = true; return; }
     await giveBack(); // again: with a lost link it could not be done before the stop opened it
@@ -268,7 +275,9 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
 
   /** MB-896: the link was opened for no set, or for one that was left before it played. A set that is on keeps it until its end;
    *  a player that was left closes it too, unless the next one has it by now (MB-1001). */
-  const release = () => {
+  const release = ({ now = false }: { now?: boolean } = {}) => {
+    if (now && !opened && !linking) return;
+    atOnce = now && over();
     if (!state.disposed) holders.set(remote, me);
     toClose = true;
     follow();
@@ -293,7 +302,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
         void link().then((r) => {
           if (r === 'connected') askOnDemand();
           else if (f.startId !== undefined && state.start?.id === f.startId) refusal = r;
-          dispatch({ type: 'linked', startId: f.startId, ref: f.ref, ok: r === 'connected' });
+          dispatch({ type: 'linked', startId: f.startId, ref: f.ref, ok: r === 'connected', unheard: first });
         });
         break;
       case 'playUri':
@@ -329,6 +338,18 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
         const t = timers.get(f.startId);
         if (t !== undefined) clearTimeout(t);
         timers.delete(f.startId);
+        const c = checks.get(f.startId);
+        if (c !== undefined) clearTimeout(c);
+        checks.delete(f.startId);
+        break;
+      }
+      case 'check': {
+        const id = f.startId;
+        checks.set(id, setTimeout(() => {
+          checks.delete(id);
+          const stands = remote.getPlayerState ? attemptRead() : Promise.resolve(null);
+          void stands.then((st) => dispatch({ type: 'stands', startId: id, st }));
+        }, f.ms));
         break;
       }
       case 'read': {
