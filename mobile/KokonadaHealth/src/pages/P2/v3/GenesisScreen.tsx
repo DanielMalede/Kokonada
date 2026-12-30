@@ -25,6 +25,7 @@ import { GEN_DOT_GAP, GEN_READY_Y, GEN_SLOW_GAP } from './boardMetrics';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { EASE } from '../../../design/pg/motion/motion';
 import { genFailOf } from '../../../state/v3/genesis';
+import { lastSetOf } from '../../../state/v3/boardHeader';
 import { useOnce } from '../../../app/ui/useOnce';
 import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
 
@@ -101,17 +102,17 @@ export function GenesisScreen() {
   // UI-1137: Spotify known to be missing: the button says "GET SPOTIFY FREE" and goes to the listing, there is nothing to wake.
   const spotifyMissing = useApp((s) => s.device.spotifyInstalled === false);
   const openLabel = useSpotifyLabel('open');
-  const { phase, failure, buildCode, firstRun, lastSetMomentId, orphanSet, waking, slow, waits, why, providerDown, needsSignIn } = useApp(useShallow((s) => ({
+  const { phase, failure, buildCode, firstRun, lastSet, orphanSet, waking, slow, waits, why, providerDown, needsSignIn } = useApp(useShallow((s) => ({
     slow: s.genSlow, waits: s.genReady, why: genFailOf(s)?.why ?? null,
     needsSignIn: s.set.phase === 'failed' && s.set.failure === 'no_provider' && !!s.set.setId && s.spotifySignIn === s.set.setId,
     phase: s.set.phase, failure: s.set.failure, buildCode: s.set.buildCode, firstRun: s.firstRun,
-    lastSetMomentId: s.lastSetMomentId, orphanSet: s.orphanSet, waking: s.spotifyWaking, providerDown: s.device.providerDown,
+    lastSet: lastSetOf(s), orphanSet: s.orphanSet, waking: s.spotifyWaking, providerDown: s.device.providerDown,
   })));
 
   useInkGenesis(phase !== 'failed');
 
   if (phase === 'failed') {
-    const [title, sub] = failureCopy(failure, !!lastSetMomentId);
+    const [title, sub] = failureCopy(failure, !!lastSet);
     return (
       // Its own key, so it enters as a new screen (prototype:534 .enter, 450 ms).
       <ScreenFrame key="failed" testID="genesis-failed">
@@ -130,7 +131,7 @@ export function GenesisScreen() {
           {failure === 'already_playing' && orphanSet ? <GlassButton size="cta" label={tr('play.endOther')} onPress={() => { void once.run(() => a.endOrphan()); }} /> : null}
           {needsSignIn ? <GlassButton size="cta" label={tr('common.tryAgain')} onPress={() => { void once.run(() => a.retryBuild()); }} />
             : failure === 'no_provider' ? <GlassButton size="cta" label={openLabel} onPress={() => { void (spotifyMissing ? a.spotifyOpenApp() : a.spotifyWake()); }} /> : null}
-          {lastSetMomentId && why === 'other' ? <GlassButton size="cta" label={tr('gen.playLast')} onPress={() => { void once.run(() => a.playLastSet()); }} /> : null}
+          {lastSet && why === 'other' ? <GlassButton size="cta" label={tr('gen.playLast')} onPress={() => { void once.run(() => a.playLastSet()); }} /> : null}
           <GlassButton size="cta" label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />
           <GlassButton size="cta" label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />
         </Pairs>

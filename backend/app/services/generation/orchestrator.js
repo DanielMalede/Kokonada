@@ -4,6 +4,8 @@ const { buildTargets } = require('./targetsBuilder');
 const { selectPlaylist, MIN_FILL } = require('../selection/pipeline');
 const ledger = require('../ledger/serveLedger');
 const { orderLine } = require('../set/lineOrder');
+const { ARTIST_CAP_SET, spaceArtists } = require('../selection/artistSpread');
+const { CAP } = require('../discovery/varietyPlan');
 const { canonicalKey, isServed } = require('../identity/trackIdentity');
 
 // THE serving path (Phase 7 sealed the flip — the legacy mixer and its rollback
@@ -104,7 +106,10 @@ async function generateV2({
   const { tracks: chosen, telemetry, gradients, reserve: held } = await _replayIfStarved({ result: refreshed, args: selectArgs, candidates, k });
 
   // planTrajectory lays the arc along measured energy; without features the songs know only their mood
-  const tracks = slope && telemetry?.featured === 0 ? orderLine(chosen, slope) : chosen;
+  const lined = slope && telemetry?.featured === 0 ? orderLine(chosen, slope) : chosen;
+  // The arc and the line lay songs blind to their artists, so a set is spaced last; replayed songs keep their oldest-first order.
+  const fresh = lined.length - (telemetry?.replayed ?? 0);
+  const tracks = variety == null ? lined : [...spaceArtists(lined.slice(0, fresh), { cap: Math.min(CAP[variety] ?? Infinity, ARTIST_CAP_SET) }), ...lined.slice(fresh)];
 
   return {
     familiar:  tracks.filter(t => !t.isDiscovery),

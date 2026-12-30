@@ -15,6 +15,7 @@
 
 const P = require('./params');
 const { CAP } = require('../discovery/varietyPlan');
+const { ARTIST_CAP_SET, spaceArtists } = require('../selection/artistSpread');
 const { neighbourOf } = require('../moodDescriptors');
 const { genresNameStyle } = require('../discovery/styleWords');
 
@@ -61,7 +62,7 @@ function pickLevel({ pool, size, order, from, shiftAt, heard }) {
   const n = order.length;
   const { fresh, again } = freeIndexes({ size, order, from, heard });
   const banned = excludedBy(pool);
-  const cap = CAP[pool.variety] ?? Infinity;
+  const cap = Math.min(CAP[pool.variety] ?? Infinity, ARTIST_CAP_SET);
   const lists = new Map();
   for (const s of [-1, 0, 1]) {
     const kept = [];
@@ -94,7 +95,10 @@ function pickLevel({ pool, size, order, from, shiftAt, heard }) {
     const s = [want, base].find((x) => lists.get(x).length > 0) ?? [0, dir, -dir].find((x) => lists.get(x).some((i) => i < n));
     out.push(s === undefined ? again.shift() ?? order[p] : takeFrom(lists.get(s), s === want || s === base ? null : n));
   }
-  return out;
+  // The sides are filled blind to artists, so what comes after `from` is spaced against what was already played
+  const at = new Map(out.slice(from).map((i) => [pool.tracks[i], i]));
+  const spaced = spaceArtists([...at.keys()], { before: out.slice(0, from).map((i) => pool.tracks[i]), cap });
+  return [...out.slice(0, from), ...spaced.map((t) => at.get(t))];
 }
 
 // The first index of a side's list, or its first built one (`below`), taken out of it.

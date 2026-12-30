@@ -70,7 +70,8 @@ describe('LateFade', () => {
 describe('Note', () => {
   it('rises 10 dp in .45 s with its glass', () => {
     const s = draw(<Note testID="card">x</Note>);
-    expect(mockRuns).toEqual([expect.objectContaining({ duration: 450, delay: 0 })]);
+    // T-6: its clock is held for the one frame that draws it first.
+    expect(mockRuns).toEqual([expect.objectContaining({ duration: 450, delay: 16 })]);
     expect(s.rect().enter!.fromTranslateYDp).toBe(10);
     expect(mockStyles[0]()).toMatchObject({ opacity: 0, transform: [{ translateY: 10 }] });
   });

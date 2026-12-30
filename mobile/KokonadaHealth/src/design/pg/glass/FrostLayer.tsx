@@ -5,7 +5,7 @@ import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, 
 import { Animated, Image, PixelRatio, StyleSheet, View, type ViewStyle } from 'react-native';
 import { AlphaType, ColorType, makeImageFromView, Skia, type SkImage } from '@shopify/react-native-skia';
 import { FROST_COPY_WAIT_MS, type Box, type WindowCopier } from './windowCopy';
-import { frostLayerPresent, useFrostCopyAllowed, useWindowCopier } from './frostCopyPolicy';
+import { frostLayerPresent, frostLeaving, useFrostCopyAllowed, useWindowCopier } from './frostCopyPolicy';
 import { frostLook } from '../components/glassStyle';
 import { BORDER_DP } from '../components/metrics';
 import { usePG } from '../theme/PGProvider';
@@ -80,6 +80,30 @@ function copied(source: React.ComponentRef<typeof View>, copier: WindowCopier, l
   return Promise.race([ask().catch((): Copied => 'refused'), late]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * Frames until the window no longer holds a layer that left: the one that takes it out of the tree, the one that draws the window
+ * without it, and one more. They are the display's own (requestAnimationFrame comes from the UI thread), so a busy one is waited for.
+ */
+const DRAWN_WITHOUT_FRAMES = 3;
+
+/**
+ * T-1: a layer that opens as another goes used to walk the tree at once, 118 to 196 ms of the main thread on the phone. It waits those
+ * frames and copies. A layer that is still falling at the next frame, or a lock or an account that changes, means the walk.
+ */
+async function drawnWithout(may: () => 'now' | 'soon' | 'no', live: () => boolean, early: () => boolean): Promise<'copy' | 'walk' | 'late'> {
+  let { leaves } = frostLeaving();
+  for (let frames = 0; frames < DRAWN_WITHOUT_FRAMES;) {
+    await new Promise((next) => { requestAnimationFrame(next); });
+    // Set off, or closed, meanwhile: the window holds the layer itself now (RA-A38).
+    if (!live() || !early()) return 'late';
+    const now = frostLeaving();
+    if (may() === 'no' || now.falling) return 'walk';
+    frames = now.leaves === leaves ? frames + 1 : 1;
+    leaves = now.leaves;
+  }
+  return 'copy';
+}
+
 type Way = 'copy' | 'walk' | 'none';
 const trace = (way: Way, started: number) => {
   if (__DEV__) console.log(way === 'copy' ? `[koko-frost] copy ${Date.now() - started}ms` : `[koko-frost] ${way}`);
@@ -90,11 +114,14 @@ const trace = (way: Way, started: number) => {
  * the wrong thing, the walk starts at once, in the same turn as it always did. Only a refusal falls back to the walk; a late copy
  * leaves the solid fill (RA-A32). A layer that has closed asks for nothing more.
  */
-function capture(source: React.ComponentRef<typeof View>, live: () => boolean, copier: WindowCopier | null, early: () => boolean): Promise<Shot | null> {
+function capture(source: React.ComponentRef<typeof View>, live: () => boolean, copier: WindowCopier | null, early: () => boolean, may: () => 'now' | 'soon' | 'no'): Promise<Shot | null> {
   const started = Date.now();
   const walk = () => walked(source).then((shot) => { if (live()) trace(shot ? 'walk' : 'none', started); return shot; });
-  if (!copier) return walk();
-  return copied(source, copier, live, early).then((got) => {
+  const first = copier ? may() : 'no';
+  if (!copier || first === 'no') return walk();
+  const ask = (): Promise<Copied> => copied(source, copier, live, early);
+  const asked = first === 'now' ? ask() : drawnWithout(may, live, early).then((way): Copied | Promise<Copied> => (way === 'copy' ? ask() : way === 'late' ? 'late' : 'refused'));
+  return asked.then((got) => {
     if (got === 'refused') return live() ? walk() : null;
     if (got === 'late') { if (live()) trace('none', started); return null; }
     trace('copy', started);
@@ -110,9 +137,9 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
   // RA-A43: read when the layer asks, so a new function from the root can never start a second picture.
   const copier = useRef<WindowCopier | null>(null);
   copier.current = useWindowCopier();
-  const mayCopy = useRef<() => boolean>(() => false);
+  const mayCopy = useRef<() => 'now' | 'soon' | 'no'>(() => 'no');
   // RA-A38: and only while the layer has not set off; once it has, the window holds the layer itself.
-  mayCopy.current = () => copyAllowed(reducedMotion, dimmed) && (!gate || gate.waiting());
+  mayCopy.current = () => (!gate || gate.waiting() ? copyAllowed(reducedMotion, dimmed) : 'no');
   const hold = useContext(FrostHoldContext);
   const gate = useContext(FrostGateContext);
   const last = hold?.leaving ? hold : null;
@@ -132,7 +159,7 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
   useEffect(() => {
     if (going) return undefined;
     let live = true;
-    capture(source, () => live, mayCopy.current() ? copier.current : null, () => !gate || gate.waiting())
+    capture(source, () => live, copier.current, () => !gate || gate.waiting(), () => mayCopy.current())
       .then((shot) => {
         if (!shot) { if (live) gate?.settle(); return; }
         const { image, size } = shot;
@@ -163,8 +190,9 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
     if (gate?.waiting()) { opacity.setValue(1); gate.settle(); return; }
     Animated.timing(opacity, { toValue: 1, duration: motion.scrimFadeMs * FADE_RATIO, useNativeDriver: true }).start();
   };
-  // The picture is the size of the screen; the overlay is a window on it. All four edges are given, and no width, because a
-  // right to left layout swaps left and right.
+  // The picture is the size of the screen; the overlay is a window on it. Its place is the screen's own, so what holds it is laid out
+  // left to right (styles.frost): under a right-to-left root React Native swaps left and right, and a panel off centre got another part
+  // of the screen.
   const window = {
     left: -(panel.x + BORDER_DP),
     top: -(panel.y + BORDER_DP),
@@ -172,11 +200,11 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
     bottom: -(frost.height - panel.y - panel.height + BORDER_DP),
   };
   return (
-    <Animated.View testID="glass.frost" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, { opacity }]}>
+    <Animated.View testID="glass.frost" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.frost, { opacity }]}>
       <Image testID="glass.frost.picture" source={{ uri: frost.uri }} fadeDuration={0} resizeMode="stretch" onLoad={show} style={[styles.picture, window]} />
       <View testID="glass.frost.fill" style={[StyleSheet.absoluteFill, corners, frostLook(t, scrim)]} />
     </Animated.View>
   );
 }
 
-const styles = StyleSheet.create({ picture: { position: 'absolute' } });
+const styles = StyleSheet.create({ frost: { direction: 'ltr' }, picture: { position: 'absolute' } });

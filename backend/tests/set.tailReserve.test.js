@@ -228,3 +228,21 @@ test('BE-901: a read of the account right after a boundary waits for the record 
   await S.drain();
   expect(recorded).toHaveBeenCalledTimes(1);
 });
+
+// A side's playlist that opens with one artist. The read is one page either way; what is kept puts that artist's songs past four behind the others.
+test('a side whose playlist opens with one artist: four of its songs, then the others', async () => {
+  const fake = axios.get.getMockImplementation();
+  axios.get.mockImplementation(async (url, cfg) => {
+    const r = await fake(url, cfg);
+    (r.data.items ?? []).slice(0, 30).forEach((x) => { x.item.artists = [{ id: 'one', name: 'one' }]; });
+    return r;
+  });
+  const userId = await linked();
+  const setId = await S.playing(userId);
+  await settled();
+  const softer = (await reserveOf(userId, setId)).filter((t) => t.side === -1);
+  expect(softer).toHaveLength(25);
+  // songs 30 to 39 are the other artists (the fixture's id for 30 is song 3's, so nine of them): the four of one artist and the nine come first
+  expect(softer.slice(0, 13).filter((t) => t.artist === 'one')).toHaveLength(4);
+  expect(asked).toHaveLength(4);
+});

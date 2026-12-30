@@ -15,6 +15,7 @@ const { neighbourOf } = require('../moodDescriptors');
 const { toDiscoveryQuery } = require('../discovery/discoveryQuery');
 const { poolTrack, isNative } = require('./tailPool');
 const { canonicalKey, isServed } = require('../identity/trackIdentity');
+const { ARTIST_CAP_SET } = require('../selection/artistSpread');
 
 const READ_LIMIT = 60; // the build's own page: one request either way
 
@@ -56,7 +57,8 @@ async function fetchSides({ uid, setId, pool, sides, signal, got }) {
     const [playlist] = await spotify.searchVibePlaylists(token, toDiscoveryQuery({ playlist_queries: [query] }).playlist_queries, { signal });
     if (!playlist) continue;
     if (!(await go())) return;
-    const found = await spotify.getVibePlaylistTracks(token, [playlist], { limit: READ_LIMIT, signal });
+    // The whole page: an artist's songs past the limit behind the others, so a side is not one artist's
+    const found = await spotify.getVibePlaylistTracks(token, [playlist], { limit: READ_LIMIT, signal, artistCap: ARTIST_CAP_SET });
     if (signal.aborted) return;
     const kept = [];
     for (const raw of found) {

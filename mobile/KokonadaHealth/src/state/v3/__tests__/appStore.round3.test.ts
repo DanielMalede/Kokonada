@@ -420,8 +420,9 @@ describe('O · the board\'s header (L431-L443, L521, L924)', () => {
   it('the last set is this run\'s, else the newest set of the archive, and it is what "continue" plays', async () => {
     const h = await harness();
     const id = await play(h); await h.s().endSet('user_stopped');
-    const b = await accountHarness({ local: h.local, signedIn: true, srv: h.srv });
-    expect(lastSetOf(b.s())).toBeNull();
+    const b = await accountHarness({ local: h.local, signedIn: true, srv: h.srv, boot: false });
+    expect(lastSetOf(b.s())).toBeNull(); // before the start has read the list
+    await b.s().boot();
     await b.s().loadMoments();
     expect(lastSetOf(b.s())).toBe(id);
     await b.s().playLastSet(); await tick();

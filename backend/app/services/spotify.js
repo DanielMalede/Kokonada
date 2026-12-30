@@ -2,7 +2,7 @@ const axios = require('axios');
 const { URLSearchParams } = require('url');
 const { withRetry, parseRetryAfterMs } = require('../utils/retry');
 const { toDiscoveryQuery } = require('./discovery/discoveryQuery');
-const { planFor, genreQuotas, shapePool, distinctCount } = require('./discovery/varietyPlan');
+const { planFor, genreQuotas, shapePool, distinctCount, artistKeyOf } = require('./discovery/varietyPlan');
 const { pickArtUrl } = require('../utils/trackArt');
 const User = require('../models/User');
 
@@ -815,6 +815,10 @@ async function getTrackById(accessToken, id, { signal = null } = {}) {
 // How many playlists to pull per mood query. A few per query, across 2–4 queries,
 // is plenty to over-fetch a deep candidate pool without hammering the API.
 const VIBE_PLAYLISTS_PER_QUERY = Number(process.env.VIBE_PLAYLISTS_PER_QUERY) || 3;
+// A set's limit per artist, and the split by it (services/selection/artistSpread.js).
+const { ARTIST_CAP_SET, splitByCap } = require('./selection/artistSpread');
+// The most reads a pass adds when what it read is mostly a few artists.
+const THIN_EXTRA_READS = 2;
 
 /**
  * Searches Spotify for playlists matching each vibe query and returns de-duplicated
@@ -878,14 +882,23 @@ function _skipped(skip, track) {
  * `skip` (BE-661) is a LOCAL predicate over a raw track: a track it names is not collected, so the pass goes on
  * into the next playlists and fills `limit` with tracks the caller does not already hold. It is never sent, and a
  * predicate that throws keeps the track (a local filter cannot cost the pass).
+ * `artistCap`: the list is thin when fewer than `enough(limit)` of its tracks are within the cap. The whole
+ * page of each read is collected; a thin answer reads up to THIN_EXTRA_READS more of the given playlists, and one that
+ * would be thin after the cut to `limit` has an artist's tracks past the cap moved behind the others first. Otherwise
+ * the answer is the first `limit` tracks, as without a cap.
  * @returns {Promise<SpotifyTrack[]>}
  */
-async function getVibePlaylistTracks(accessToken, playlistIds = [], { limit = 50, skip = null, signal = null, probe = null } = {}) {
-  const per  = Math.min(100, Math.max(1, limit)); // Spotify caps playlist-track page at 100
+async function getVibePlaylistTracks(accessToken, playlistIds = [], { limit = 50, skip = null, signal = null, probe = null, artistCap = null } = {}) {
+  const per  = artistCap ? 100 : Math.min(100, Math.max(1, limit)); // Spotify caps playlist-track page at 100
   const seen = new Set();
   const out  = [];
+  let extra = 0;
   for (const id of playlistIds) {
-    if (out.length >= limit || _aborted(signal)) break; // RA-102
+    if (_aborted(signal)) break; // RA-102
+    if (out.length >= limit) {
+      if (!artistCap || extra >= THIN_EXTRA_READS || underCap(out, artistCap) >= enough(limit)) break;
+      extra += 1;
+    }
     try {
       // BE-591: Get Playlist Items is /playlists/{id}/items since February 2026 (/tracks answers 403).
       const { data } = await probed(probe, () => axios.get(`${BASE_API}/playlists/${id}/items`, {
@@ -900,12 +913,22 @@ async function getVibePlaylistTracks(accessToken, playlistIds = [], { limit = 50
         seen.add(t.id);
         if (_skipped(skip, t)) continue;
         out.push(t);
-        if (out.length >= limit) break;
+        if (!artistCap && out.length >= limit) break;
       }
     } catch (err) { abortOnRateLimit(err, out); logRejectionOnce(err, 'GET /playlists/{id}/items'); /* skip this playlist */ }
   }
-  return out;
+  if (!artistCap) return out;
+  const head = out.slice(0, limit);
+  return underCap(head, artistCap) >= Math.min(head.length, enough(limit)) ? head : capFirst(out, artistCap).slice(0, limit);
 }
+
+// How many of the tracks are inside the cap, and the list with those in front. A list is thin for the cap when
+// that leaves fewer than it needs although there are more tracks: it is the artists that are few, not the songs.
+// `enough` is what a list of `n` places needs: five in six, so a set of 50 from a pool of 60 has its songs within the cap.
+const enough = (n) => Math.ceil((n * 5) / 6);
+const underCap = (list, cap) => splitByCap(list, cap, artistKeyOf).within.length;
+const capFirst = (list, cap) => { const { within, over } = splitByCap(list, cap, artistKeyOf); return [...within, ...over]; };
+const isThin = (list, places) => { const under = underCap(list, ARTIST_CAP_SET); return under < enough(places) && under < distinctCount([list]); };
 
 /**
  * Layer-1 discovery orchestrator. When VIBE_PLAYLIST_SOURCING is on (default) and a
@@ -949,29 +972,40 @@ async function readSlope(accessToken, query, plan, slope, { limit, skip, signal,
   const ends = [];
   const read = async (into, playlist) => {
     if (_aborted(signal)) return;
-    try { into.push(await getVibePlaylistTracks(accessToken, [playlist], { limit, skip, signal, probe })); } catch (err) { if (isRateLimitedAbort(err)) into.push(err.partial ?? []); throw err; }
+    try { into.push(await getVibePlaylistTracks(accessToken, [playlist], { limit, skip, signal, probe, artistCap: ARTIST_CAP_SET })); } catch (err) { if (isRateLimitedAbort(err)) into.push(err.partial ?? []); throw err; }
   };
   const search = async (words) => (_aborted(signal) ? [] : searchVibePlaylists(accessToken, words, { signal, probe }));
   let limited = false;
   try {
     let found = [];
-    for (const words of query.playlist_queries.slice(0, 1 + plan.retries)) if (!found.length) found = await search([words]);
-    for (const playlist of found.slice(0, plan.reads - 1)) await read(starts, playlist);
+    let endFound = [];
+    let requests = 0;
+    for (const words of query.playlist_queries.slice(0, 1 + plan.retries)) if (!found.length) { found = await search([words]); requests += 1; }
+    for (const playlist of found.slice(0, plan.reads - 1)) { await read(starts, playlist); requests += 1; }
     if (distinctCount(starts) > 0) {
-      const [playlist] = await search(toDiscoveryQuery({ playlist_queries: [slope.query] }).playlist_queries);
-      if (playlist) await read(ends, playlist);
+      endFound = await search(toDiscoveryQuery({ playlist_queries: [slope.query] }).playlist_queries);
+      requests += 1;
+      if (endFound[0]) { await read(ends, endFound[0]); requests += 1; }
     }
+    // A mood whose playlist is mostly one artist cannot fill its half of the pool; what the ceiling still has
+    // (one request at most, none at the widest step) reads that mood's next playlist, the thinner mood first.
+    const thin = [[starts, found[plan.reads - 1]], [ends, endFound[1]]]
+      .filter(([lists, next]) => next && isThin(lists.flat(), Math.ceil(limit / 2)))
+      .sort(([a], [b]) => underCap(a.flat(), ARTIST_CAP_SET) - underCap(b.flat(), ARTIST_CAP_SET));
+    for (const [lists, next] of thin.slice(0, Math.max(0, query.playlist_queries.length + 1 - requests))) await read(lists, next);
   } catch (err) {
     limited = isRateLimitedAbort(err); // CMP-590-2: a 429 ends the pass, the genre top-up included
     if (!limited) console.warn(`[spotify] vibe-playlist sourcing failed — falling back to genre search: ${err.message}`);
   }
   const start = shapePool(starts, plan, Infinity);
   const known = new Set(start.map((t) => t.id));
-  const end = ends.flat().filter((t) => !known.has(t.id)).map((t) => ({ ...t, side: slope.side, level: slope.level }));
+  // Capped over both of the end's reads, so the second read's artists stand before the first one's extras in the cut below
+  const end = capFirst(ends.flat(), plan.cap).filter((t) => !known.has(t.id)).map((t) => ({ ...t, side: slope.side, level: slope.level }));
   return { lists: end.length ? [start, end] : [start], limited };
 }
 
-async function fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip, signal, probe = null, slope = null }) {
+async function fetchVibeDiscoveryPlanned(accessToken, query, step, { limit, skip, signal, probe = null, slope = null }) {
+  const plan = { ...step, cap: Math.min(step.cap, ARTIST_CAP_SET) }; // No step gives an artist more than a set does
   const sourcingOn = process.env.VIBE_PLAYLIST_SOURCING !== 'false';
   let lists = [];
   if (sourcingOn && slope) {
@@ -986,10 +1020,13 @@ async function fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip
       for (const q of query.playlist_queries.slice(0, plan.searches)) groups.push(await searchVibePlaylists(accessToken, [q], { signal, probe }));
       const order = [];
       for (let i = 0; groups.some((g) => i < g.length); i++) for (const g of groups) if (i < g.length) order.push(g[i]);
-      const ids = [...new Set(plan.spread ? order : groups.flat())].slice(0, plan.reads);
+      const ids = [...new Set(plan.spread ? order : groups.flat())];
+      // While what was read is thin for the cap, more of the playlists already found are read, inside the ceiling.
+      const spare = Math.min(THIN_EXTRA_READS, Math.max(0, query.playlist_queries.length + 1 - groups.length - plan.reads));
       // Every read asks for the full page (one request either way); the spread takes the share, in turn.
       for (let i = 0; i < ids.length && !_aborted(signal); i++) {
-        lists.push(await getVibePlaylistTracks(accessToken, [ids[i]], { limit, skip, signal, probe }));
+        if (i >= plan.reads && (i >= plan.reads + spare || !isThin(lists.flat(), limit))) break;
+        lists.push(await getVibePlaylistTracks(accessToken, [ids[i]], { limit, skip, signal, probe, artistCap: ARTIST_CAP_SET }));
       }
     } catch (err) {
       // CMP-590-2: a 429 ends the pass, the genre top-up included.
@@ -1034,10 +1071,10 @@ async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10, ski
   let pool = [];
   try {
     const ids = await searchVibePlaylists(accessToken, queries, { signal, probe });
-    if (ids.length) pool = await getVibePlaylistTracks(accessToken, ids, { limit, skip, signal, probe });
+    if (ids.length) pool = await getVibePlaylistTracks(accessToken, ids, { limit, skip, signal, probe, artistCap: ARTIST_CAP_SET });
   } catch (err) {
     // CMP-590-2: a 429 ends the pass, the genre top-up included.
-    if (isRateLimitedAbort(err)) return mergeTracks(pool, err.partial, limit, skip);
+    if (isRateLimitedAbort(err)) return capFirst(mergeTracks(pool, err.partial, Infinity, skip), ARTIST_CAP_SET).slice(0, limit);
     console.warn(`[spotify] vibe-playlist sourcing failed — falling back to genre search: ${err.message}`);
   }
 
@@ -1053,7 +1090,7 @@ async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10, ski
     if (isRateLimitedAbort(err)) topUp = err.partial; // RA-5: keep what the 429 interrupted
     else console.warn(`[spotify] genre top-up failed: ${err.message}`);
   }
-  return mergeTracks(pool, topUp, limit, skip);
+  return capFirst(mergeTracks(pool, topUp, Infinity, skip), ARTIST_CAP_SET).slice(0, limit);
 }
 
 /**

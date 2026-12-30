@@ -146,7 +146,7 @@ function PlainPebble({ theme, width, height }: { theme: ThemeName; width: number
   return (
     <View testID="crash-pebble" accessible={false} importantForAccessibility="no-hide-descendants" pointerEvents="none"
       style={{
-        position: 'absolute', left: PEBBLE_AT.x * sx - r, top: PEBBLE_AT.y * sy - r, width: r * 2, height: r * 2, borderRadius: r,
+        direction: 'ltr', position: 'absolute', left: PEBBLE_AT.x * sx - r, top: PEBBLE_AT.y * sy - r, width: r * 2, height: r * 2, borderRadius: r,
         backgroundColor: rgbaString({ hex: c.ground }, theme === 'night' ? 0.92 : 0.7), borderWidth: PLAIN.rim, borderColor: rgbaString(ink, 0.32),
       }}>
       <View style={{ position: 'absolute', left: r * 0.42, top: r * 0.42, width: r * 0.5, height: r * 0.22, borderRadius: r, backgroundColor: rgbaString(ink, theme === 'night' ? 0.55 : 0.85), transform: [{ rotate: '-24deg' }] }} />

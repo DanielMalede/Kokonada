@@ -61,12 +61,13 @@ export function useFrostFirst(moves: boolean): FrostFirst {
   return { gate: moves ? first.gate : null, after: first.after, forget: first.forget };
 }
 
-/** 0 to 1, once, from the moment the layer's picture is there: a dialog's and a toast's pop. */
-export function usePopOnFrost(durationMs: number, curve: Curve = EASE): { p: Animated.Value; gate: FrostGate | null; forget(): void } {
+/** 0 to 1, once, from the moment the layer's picture is there: a dialog's and a toast's pop. `onSetOff`: what starts in the same turn (its scrim). */
+export function usePopOnFrost(durationMs: number, curve: Curve = EASE, onSetOff?: () => void): { p: Animated.Value; gate: FrostGate | null; forget(): void } {
   const { gate, after, forget } = useFrostFirst(durationMs > 0);
   const p = useRef(new Animated.Value(durationMs === 0 ? 1 : 0)).current;
   useEffect(() => {
-    if (durationMs > 0) after(() => run(p, 1, durationMs, curve));
+    if (durationMs > 0) after(() => { onSetOff?.(); run(p, 1, durationMs, curve); });
+    else onSetOff?.();
     return () => p.stopAnimation();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one pop per mount: a later change of the plan replays nothing
   }, []);

@@ -189,7 +189,9 @@ const styles = StyleSheet.create({
   band: { position: 'absolute', left: 0, top: 0, bottom: 0, direction: 'ltr' },
   skeleton: { borderWidth: BORDER_DP, overflow: 'hidden' },
   coach: { borderRadius: PEBBLE.radius.coach, borderWidth: BORDER_DP, paddingTop: SPACE.s12, paddingHorizontal: SPACE.s16, paddingBottom: COACH_FOOT_DP, gap: SPACE.s4, boxShadow: COACH_SHADOW },
-  arrow: { position: 'absolute', left: '50%', marginLeft: -ARROW_DP / 2, width: ARROW_DP, height: ARROW_DP, transform: [{ rotate: '45deg' }] },
+  // Which two edges are drawn is by physical side (:170-171), turned 45 degrees: never mirrored with the language. An
+  // absolute position and its margin resolve by the parent's direction, the borders by this node's.
+  arrow: { direction: 'ltr', position: 'absolute', left: '50%', marginLeft: -ARROW_DP / 2, width: ARROW_DP, height: ARROW_DP, transform: [{ rotate: '45deg' }] },
   arrowUp: { top: -ARROW_DP / 2, borderTopWidth: BORDER_DP, borderLeftWidth: BORDER_DP },
   arrowDown: { bottom: -ARROW_DP / 2, borderBottomWidth: BORDER_DP, borderRightWidth: BORDER_DP },
   start: { textAlign: 'left' },

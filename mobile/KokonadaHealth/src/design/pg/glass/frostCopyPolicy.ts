@@ -16,6 +16,7 @@ export const FROST_RECENT_MS = 250;
 let falling = 0;
 let toasts = 0;
 let leftAt = Number.NEGATIVE_INFINITY;
+let leaves = 0;
 let changedAt = Number.NEGATIVE_INFINITY;
 let rootLeftAt = Number.NEGATIVE_INFINITY;
 /** How long after a root went the next root's first key still counts as a change: it may take that long to come (RA-A44). */
@@ -35,6 +36,7 @@ export function frostLayerPresent(going: boolean, toast: boolean): () => void {
     if (going) falling -= 1;
     if (toast) toasts -= 1;
     leftAt = Date.now();
+    leaves += 1;
   };
 }
 
@@ -47,10 +49,19 @@ export function useWindowCopier(): WindowCopier | null {
   return useContext(HoldContext).copier;
 }
 
-/** True when the copy may be asked for now; `dimmed`: the asking layer has a scrim (a sheet, a dialog), and a toast stands in its way. */
-export function useFrostCopyAllowed(): (reducedMotion: boolean, dimmed: boolean) => boolean {
+/** Whether a layer is falling now, and how many have left so far: a layer that waits for the window to be drawn without them counts by it. */
+export const frostLeaving = () => ({ falling: falling > 0, leaves });
+
+/**
+ * Whether the copy may be asked for: 'now'; 'soon', when only another layer that is going stands in the way, which is over once the
+ * window has been drawn without it; or 'no'. `dimmed`: the asking layer has a scrim (a sheet, a dialog), and a toast stands in its way.
+ */
+export function useFrostCopyAllowed(): (reducedMotion: boolean, dimmed: boolean) => 'now' | 'soon' | 'no' {
   const { held } = useContext(HoldContext);
-  return (reducedMotion, dimmed) => !reducedMotion && !held && falling === 0 && !(dimmed && toasts > 0) && !recent(leftAt) && !recent(changedAt);
+  return (reducedMotion, dimmed) => {
+    if (reducedMotion || held || (dimmed && toasts > 0) || recent(changedAt)) return 'no';
+    return falling > 0 || recent(leftAt) ? 'soon' : 'now';
+  };
 }
 
 /**

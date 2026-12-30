@@ -6,7 +6,7 @@
 // bottom 110; the notice at bottom 34. The frame scrolls, and its footer is a bounded scroll of its own, so at a large font
 // the notice is never clipped (designer must-fix 11).
 import React, { useContext, useEffect, useRef } from 'react';
-import { Animated, Easing, View } from 'react-native';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
@@ -64,9 +64,13 @@ export function OnboardingScreen() {
   return (
     <EntryFrame testID="onboarding" overlayFirst
       overlay={(
-        <Pressable48 testID="onb-skip" onPress={() => a.onbFinish()} accessibilityLabel={tr('onb.skip')} style={{ position: 'absolute', zIndex: 1, top: Math.max(SKIP_TOP, statusBar + UNDER_STATUS_BAR), left: 22 }}>
-          <Txt v="label" tone={2}>{tr('onb.skip')}</Txt>
-        </Pressable48>
+        // Physically left in both languages (L455 left:22px): React Native swaps left and right unless what holds the button is
+        // left to right. The layer takes no touch of its own.
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 1, direction: 'ltr' }]}>
+          <Pressable48 testID="onb-skip" onPress={() => a.onbFinish()} accessibilityLabel={tr('onb.skip')} style={{ position: 'absolute', zIndex: 1, top: Math.max(SKIP_TOP, statusBar + UNDER_STATUS_BAR), left: 22 }}>
+            <Txt v="label" tone={2}>{tr('onb.skip')}</Txt>
+          </Pressable48>
+        </View>
       )}
       footer={(
         <>

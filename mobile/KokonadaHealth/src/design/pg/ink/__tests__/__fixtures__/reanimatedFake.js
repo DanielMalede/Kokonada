@@ -97,6 +97,7 @@ module.exports = {
   useFrameCallback,
   useAnimatedStyle: (fn) => fn(),
   withTiming: (v) => v,
+  withDelay: (_ms, v) => v,
   runOnJS: (fn) => fn,
   __frame(dtMs) {
     for (const entry of registry.values()) {

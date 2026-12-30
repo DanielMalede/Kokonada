@@ -410,7 +410,8 @@ type CoreState = {
   newSet(): void;
   offerShown(): Promise<void>;
   answerOffer(accept: boolean): Promise<void>;
-  loadMoments(): Promise<void>;
+  /** `quiet`: the start's own read, which shows neither that it is on its way nor that it failed. */
+  loadMoments(quiet?: true): Promise<void>;
   /** C-4: adds the next page of older moments to the list; nothing when there is none or one is being read. */
   loadMoreMoments(): Promise<void>;
   openMoment(momentId: string): Promise<void>;
@@ -502,12 +503,14 @@ const BUILD_FAILURE: Record<string, BuildFailure> = {
 /** MB-791: the refusals that say the server has no Spotify link it can use: only connecting again helps. */
 const LINK_LOST: Record<string, 'expired' | 'not_connected'> = { TOKEN_REFRESH_FAILED: 'expired', NO_PLAYABLE_PROVIDER: 'not_connected', NO_PROVIDER: 'not_connected' };
 const spotifyOff = (d: DeviceView): boolean => d.spotify === 'not_connected' || d.spotify === 'revoked' || d.spotify === 'expired';
-/** Where "חזרה" leads from each screen (the prototype's back:* targets). */
+/** Where "חזרה" leads from each screen (the prototype's back:* targets). "אישי" and the email form are not here: see `back`. */
 const PARENT: Partial<Record<Screen, Screen>> = {
-  learned: 'you', consent: 'you', about: 'you', you: 'session', archive: 'session', playing: 'session',
+  learned: 'music', consent: 'you', about: 'you', archive: 'session', playing: 'session',
   connect: 'session', music: 'you', notif: 'you', body: 'session', receipt: 'archive',
-  vault: 'you', doc: 'you', lock: 'you', signin: 'age', email: 'signin',
+  vault: 'you', doc: 'you', lock: 'you', signin: 'age',
 };
+/** The pages "אישי" goes back to when it was opened from them (prototype L720 youBack). */
+const YOU_FROM: readonly Screen[] = ['session', 'playing', 'body', 'archive', 'receipt'];
 /**
  * The gate screens (designer round 2, N1): the splash, onboarding, the age check and its block, the app lock, the remote end
  * of a session, the terms refusal and a pending deletion have no parent. Back never leaves them for the board; Android's
@@ -1020,7 +1023,7 @@ export function createAppStore(svc: AppServices): AppStore {
       if (!disposed && (why === 'system' || why === 'crash') && get().set.phase === 'idle') setS({ bgKilled: why });
     };
     /** What this start asked the server and got no answer to (P3): asked again when the server answers. */
-    const missed = new Set<'plan' | 'consent' | 'features' | 'spotify' | 'orphan'>();
+    const missed = new Set<'plan' | 'consent' | 'features' | 'spotify' | 'orphan' | 'moments'>();
     let redoing = false;
     let redoTimer: ReturnType<typeof setTimeout> | null = null;
     const stopRedo = () => { if (redoTimer) clearTimeout(redoTimer); redoTimer = null; };
@@ -1089,6 +1092,7 @@ export function createAppStore(svc: AppServices): AppStore {
           missed.has('plan') ? reloadPlan() : null,
           missed.has('consent') ? redoConsent() : null, missed.has('features') ? redoFeatures() : null,
           missed.has('spotify') ? get().loadDevice() : null, missed.has('orphan') ? findOrphan() : null,
+          missed.has('moments') ? get().loadMoments(true) : null,
         ]);
       } finally { redoing = false; }
       armRedo();
@@ -1614,7 +1618,7 @@ export function createAppStore(svc: AppServices): AppStore {
       // S-01: the moment this repeats is gone, so trying again cannot help: the board, and the prototype's words for it (L430).
       if (ack.code === 'NOT_FOUND' && source.kind === 'repeat' && get().set.reqId === reqId && get().set.phase === 'failed') {
         dispatch({ type: 'reset' });
-        setS((st) => ({ lastSetMomentId: st.lastSetMomentId === source.momentId ? null : st.lastSetMomentId, ...(st.screen === 'genesis' ? { screen: 'session' as const } : {}) }));
+        setS((st) => ({ lastSetMomentId: st.lastSetMomentId === source.momentId ? null : st.lastSetMomentId, moments: { ...st.moments, items: st.moments.items.filter((m) => m.momentId !== source.momentId) }, ...(st.screen === 'genesis' ? { screen: 'session' as const } : {}) }));
         toast('share.gone');
       }
       // The draft moved under us: re-read it, so the next try sends the current version (S-01).
@@ -2090,6 +2094,7 @@ export function createAppStore(svc: AppServices): AppStore {
 
     /** The read of the moments' list that counts: an answer to an older one is dropped. */
     let momentsRead = 0;
+    let youFrom: Screen = 'session';
     /** RA-A12: a moment deleted here never comes back with a list, sent or still waiting to be. */
     const erased = new Set<string>();
     const stillThere = (items: MomentSummary[]): MomentSummary[] => {
@@ -2297,6 +2302,7 @@ export function createAppStore(svc: AppServices): AppStore {
         void get().loadDevice();
         void tellCut();
         await findOrphan();
+        if (accountId()) void get().loadMoments(true); // the first screen is up: "continue the last set" and the archive have their list
         if (connects > connectsBefore) void redoStart(); else armRedo();
         // lateDeletes too: a phone closed within the minute after a deletion owes only its second one (MB-780).
         if (wd || get().pendingMoments.length || get().pendingDeletes.length || lateDeletes.length || get().pendingForgets.length || get().spotifyOwed || get().pendingReports.length) void get().flushPending();
@@ -2308,6 +2314,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const past: Screen = to === 'onb' && (svc.restored || svc.local?.getItem(ONB_SEEN_KEY)) ? 'session' : to;
         const screen: Screen = svc.signedOut && past === 'session' ? 'age' : past;
         if (screen !== 'session') cancelAfter();
+        if (screen === 'you' && YOU_FROM.includes(get().screen)) youFrom = get().screen;
         const open = seen().sheet; // the splash ending never takes away a dialog the person must answer
         setS({ screen, sheet: open && MUST_ANSWER.includes(open.kind) ? open : null });
         if (screen === 'connect' || screen === 'music' || screen === 'notif') void get().loadDevice();
@@ -2339,6 +2346,12 @@ export function createAppStore(svc: AppServices): AppStore {
         if (s.screen === 'consent' && s.consentFrom) { setS({ screen: s.consentFrom, consentFrom: null, consentIntent: null }); return; }
         if (s.screen === 'doc') { setS({ screen: s.doc.back }); return; }
         if (GATE_SCREENS.includes(s.screen)) return;
+        if (s.screen === 'email') { get().emailBack(); return; }
+        if (s.screen === 'you') {
+          const gone = (youFrom === 'playing' && !['playing', 'ready', 'ended'].includes(s.set.phase)) || (youFrom === 'receipt' && !s.receipt.momentId);
+          get().go(gone ? 'session' : youFrom);
+          return;
+        }
         const parent = PARENT[s.screen];
         // With an account and nobody signed in, the board is not a place to fall back to (N1).
         if (!parent && svc.account && !s.session) return;
@@ -2791,14 +2804,18 @@ export function createAppStore(svc: AppServices): AppStore {
         else toast(start ? 'offer.toast.startNo' : o.isLast ? 'offer.toast.noLast' : 'offer.toast.no');
       },
 
-      async loadMoments() {
+      async loadMoments(quiet) {
+        if (quiet && get().moments.state !== 'idle') { missed.delete('moments'); return; } // the archive has read it, or is reading it
+        if (quiet && !reachable()) { missed.add('moments'); return; }
         momentsRead += 1;
         const mine = momentsRead;
-        setS((st) => ({ moments: { ...st.moments, state: 'loading' }, momentsMore: 'idle' }));
+        if (!quiet) setS((st) => ({ moments: { ...st.moments, state: 'loading' }, momentsMore: 'idle' }));
         const clean = hrGate();
         const r = await svc.moments.list();
         if (mine !== momentsRead) return; // a newer read, or the person left
+        if (!r.ok && quiet) { noteWait(r); missed.add('moments'); armRedo(); return; }
         if (!r.ok) { setS((st) => ({ moments: { ...st.moments, state: 'error' } })); return; }
+        missed.delete('moments');
         const { next } = r.data;
         const first = r.data.items.map(clean);
         // C-4: the older pages already read stay, when the newest page still joins them; else a gap would be hidden.
@@ -3412,6 +3429,7 @@ export function createAppStore(svc: AppServices): AppStore {
           wordsBox = null;
           tailOn = null; // the names of its songs are this person's too
           momentsRead += 1;
+          youFrom = 'session';
           arrived.clear();
           forgetPrefs();
           forgetMarks();

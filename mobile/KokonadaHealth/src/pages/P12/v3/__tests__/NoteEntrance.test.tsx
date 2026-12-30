@@ -23,6 +23,9 @@ describe('a glass note', () => {
     const joined = await h.mount(<EnterView><GlassNote testID="n" text="שגיאה" /></EnterView>);
     expect(first(joined)).toMatchObject({ opacity: 1, transform: [{ translateY: 0 }] }); // it stands in the screen's own rise
     const alone = await h.mount(<GlassNote testID="n" text="שגיאה" />);
-    expect(first(alone).opacity).toBe(0); // alone it starts unseen, and comes in
+    // Alone it comes in by itself: its first frame is one frame into the curve (T-6), faint and still low.
+    expect(first(alone).opacity).toBeGreaterThan(0);
+    expect(first(alone).opacity).toBeLessThan(0.2);
+    expect(first(alone).transform[0].translateY).toBeGreaterThan(8);
   });
 });

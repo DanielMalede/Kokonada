@@ -30,6 +30,7 @@ const personalization = require('../../agents/runtime/learning/personalization')
 const personalWeightsRepo = require('../../repositories/personalWeightsRepo');
 const { disabled } = require('../../utils/envFlag');
 const { lambdaOrDefault } = require('./variety');
+const { ARTIST_CAP_SET, artistOf, splitByCap } = require('./artistSpread');
 const { CAP, artistKeyOf } = require('../discovery/varietyPlan');
 
 // S11: one flag for the whole trajectory feature, shared with the regulator that publishes the
@@ -51,6 +52,14 @@ const trajectoryDisabled = () => disabled(process.env[TRAJECTORY_DISABLED]);
 // value keeps meaning what it has always meant to anything reading it.
 
 const MIN_FILL = (k) => Math.min(k, 10);
+
+// A set's limit per artist: the step's own where it has a smaller one.
+const _artistCap = (variety) => Math.min(CAP[variety] ?? Infinity, ARTIST_CAP_SET);
+
+function _underArtistCap(scored, cap) {
+  const best = new Set(splitByCap([...scored].sort((a, b) => b.total - a.total), cap, (s) => artistOf(s.track)).within);
+  return { within: scored.filter((s) => best.has(s)), over: scored.filter((s) => !best.has(s)) };
+}
 
 // BE-930 (rehearsal R-7): an old song beats an error screen, and a set of one or two songs is worse than hearing a recent one. From the candidates only
 // the serve windows hold back: the ones older than the set just played first, served LONGEST ago first; when that gives fewer than `floor` songs with
@@ -333,10 +342,14 @@ async function selectPlaylist({
   t = Date.now();
   // A set (a step) also reads the artist of a track in Spotify's own shape; a null step is today's selection exactly.
   const pickSimilarity = variety != null ? similarityByArtistList : defaultSimilarity;
-  const picks = select(selectable, {
-    k, lambda: lambdaOrDefault(variety),
+  const mmr = {
+    lambda: lambdaOrDefault(variety),
     ...(chosenStyles.length ? { similarity: withoutChosenGenres(pickSimilarity, chosenStyles) } : variety != null ? { similarity: similarityByArtistList } : {}),
-  });
+  };
+  // In a set, an artist's songs past the limit (the best ones are within it) are picked only when the others do not fill it.
+  const { within, over } = variety != null ? _underArtistCap(selectable, _artistCap(variety)) : { within: selectable, over: [] };
+  const picks = select(within, { ...mmr, k });
+  if (picks.length < k && over.length) picks.push(...select(over, { ...mmr, k: k - picks.length }));
   mark('mmr', t);
 
   // Stage 6: trajectory sequencing (W4-008). MMR chose WHICH tracks; this chooses the ORDER,

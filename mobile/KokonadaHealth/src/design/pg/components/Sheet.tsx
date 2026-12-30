@@ -8,7 +8,7 @@ import { useBackToClose, useModalLayer } from '../surface/modalLayer';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
-import { RisingSheet, Scrim } from './layers';
+import { LayerSetOff, RisingSheet, Scrim } from './layers';
 
 export { dragDecision } from './layers';
 
@@ -45,11 +45,13 @@ export function Sheet({ visible, onClose, title, actionBar, busy = false, legal 
   const full = fullScreenOnSmall && (env.small || env.fontScale >= PEBBLE.typography.rules.reflow.decorationDroppedAtFontScale);
   return (
     <View style={styles.overlay} pointerEvents="box-none" accessibilityViewIsModal testID={testID}>
-      <Scrim testID={`${testID}.scrim`} onPress={busy ? undefined : onClose} />
-      <RisingSheet testID={testID} full={full} actions={actionBar} closing={!visible} onPull={close} onGone={() => setMounted(false)}
-        head={title ? <PGText step="voice.s" accessibilityRole="header">{title}</PGText> : null}>
-        {children}
-      </RisingSheet>
+      <LayerSetOff>
+        <Scrim testID={`${testID}.scrim`} onPress={busy ? undefined : onClose} />
+        <RisingSheet testID={testID} full={full} actions={actionBar} closing={!visible} onPull={close} onGone={() => setMounted(false)}
+          head={title ? <PGText step="voice.s" accessibilityRole="header">{title}</PGText> : null}>
+          {children}
+        </RisingSheet>
+      </LayerSetOff>
     </View>
   );
 }

@@ -45,9 +45,9 @@ it('moments that were read: not a first run, now and at the next start; an empty
   const h = await start(phone, 'uA');
   await note(h);
   const other = new FakeLocal(); // the same account on another phone
-  const g = await start(other, 'uA', h.srv);
-  expect(g.s().firstRun).toBe(true);
-  await g.s().loadMoments();
+  const g = await accountHarness({ local: other, srv: h.srv, signedIn: 'uA', boot: false });
+  expect(g.s().firstRun).toBe(true); // before the start has read the list
+  await g.s().boot(); await tick();
   expect([g.s().moments.state, g.s().firstRun]).toEqual(['list', false]);
   expect((await start(other, 'uA')).s().firstRun).toBe(false);
   const e = await start(new FakeLocal(), 'uC');

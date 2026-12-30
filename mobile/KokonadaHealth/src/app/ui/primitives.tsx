@@ -19,7 +19,7 @@ import { STRINGS } from '../../i18n/v3/strings';
 import { useKeyboardLift } from '../../design/pg/components/keyboard';
 import { navLift } from '../../design/pg/components/metrics';
 import type { GlyphName } from '../../design/pg/components/PGGlyph';
-import { LayerExitProvider, RisingSheet, Scrim, useLeaving, type Standing } from '../../design/pg/components/layers';
+import { LayerExitProvider, LayerSetOff, RisingSheet, Scrim, useLeaving, type Standing } from '../../design/pg/components/layers';
 import { SystemSheetBody, type SystemAction } from '../../design/pg/components/SystemSheet';
 import { BannerContext, useOverTabBar } from './surfaceScreen';
 import { EnterView } from '../../design/pg/motion/Enter';
@@ -193,8 +193,10 @@ export function Sheet({ onClose, children, testID, actions, title, closeLabel, b
   useBackToClose(!!onClose, close, busy);
   return (
     <View style={StyleSheet.absoluteFill} testID={testID} accessibilityViewIsModal>
-      <Scrim testID="scrim" onPress={close} />
-      <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} maxFraction={maxFraction} fadeBody={fadeBody} handle={handle} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
+      <LayerSetOff>
+        <Scrim testID="scrim" onPress={close} />
+        <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} maxFraction={maxFraction} fadeBody={fadeBody} handle={handle} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
+      </LayerSetOff>
     </View>
   );
 }
@@ -208,8 +210,10 @@ export function SystemSheet({ note, title, actions, children, onClose, testID }:
   useBackToClose(true, () => onClose?.(), !onClose);
   return (
     <View style={StyleSheet.absoluteFill} testID={testID} accessibilityViewIsModal>
-      <Scrim testID="scrim" onPress={onClose} />
-      <RisingSheet system onPull={() => onClose?.()} from={where}>{body}</RisingSheet>
+      <LayerSetOff>
+        <Scrim testID="scrim" onPress={onClose} />
+        <RisingSheet system onPull={() => onClose?.()} from={where}>{body}</RisingSheet>
+      </LayerSetOff>
     </View>
   );
 }

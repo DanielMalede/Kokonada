@@ -3,7 +3,7 @@
 // Erasure dialogs stay ErasureDialog (R-04); this Dialog is for everything else that is centred.
 import React, { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
-import { DialogCard, Scrim } from '../../design/pg/components/layers';
+import { DialogCard, LayerSetOff, Scrim } from '../../design/pg/components/layers';
 import { OFF_OPACITY } from '../../design/pg/components/metrics';
 import { useInRowGroup } from '../../design/pg/components/Rows';
 import { GlassPanel } from '../../design/pg/glass/GlassPanel';
@@ -30,8 +30,10 @@ export function Dialog({ children, onClose, locked, testID, actions }: { childre
   useBackToClose(!locked, shut);
   return (
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal testID={testID}>
-      <Scrim testID="scrim" onPress={shut} />
-      <DialogCard actions={actions}>{children}</DialogCard>
+      <LayerSetOff>
+        <Scrim testID="scrim" onPress={shut} />
+        <DialogCard actions={actions}>{children}</DialogCard>
+      </LayerSetOff>
     </View>
   );
 }

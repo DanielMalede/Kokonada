@@ -4,7 +4,7 @@ import React from 'react';
 import { Animated, Text, View } from 'react-native';
 import { act } from 'react-test-renderer';
 import { byTestId, mount, opacityOf, rerender } from '../../__tests__/__fixtures__/render';
-import { DialogCard, RisingSheet, Scrim } from '../../components/layers';
+import { DialogCard, LayerSetOff, RisingSheet, Scrim } from '../../components/layers';
 import { Toast } from '../../components/Toast';
 import { FROST_CEILING_MS } from '../frostFirst';
 import { GlassSinkContext, type GlassSink } from '../GlassPanel';
@@ -20,7 +20,7 @@ const FROST = { uri: 'data:image/png;base64,AAAA', width: 390, height: 844, cols
 const HEIGHT = 300;
 const FADE_MS = 150;
 const over = (el: React.ReactNode, by: GlassSink | null = sink) => <GlassSinkContext.Provider value={by}>{el}</GlassSinkContext.Provider>;
-const sheet = (props: Partial<React.ComponentProps<typeof RisingSheet>> = {}) => <><Scrim /><RisingSheet testID="s" onPull={() => undefined} {...props}><Text>א</Text></RisingSheet></>;
+const sheet = (props: Partial<React.ComponentProps<typeof RisingSheet>> = {}) => <LayerSetOff><Scrim /><RisingSheet testID="s" onPull={() => undefined} {...props}><Text>א</Text></RisingSheet></LayerSetOff>;
 const LAYERS = [
   ['sheet', 's.panel', 380, 0, (): React.ReactElement => sheet()],
   ['dialog', 'd', 300, 1, (): React.ReactElement => <DialogCard testID="d"><Text>א</Text></DialogCard>],
@@ -29,8 +29,6 @@ const LAYERS = [
 
 describe('the frosted picture comes before the rise', () => {
   let timing: jest.SpyInstance;
-  /** The value the scrim fades by. */
-  let scrim: unknown;
   let arrive: (shot: object | null) => void;
   let fail: (e: Error) => void;
   beforeEach(() => {
@@ -41,13 +39,11 @@ describe('the frosted picture comes before the rise', () => {
   });
   afterEach(() => { timing.mockRestore(); jest.useRealTimers(); });
 
-  /** The runs that bring the layer in: by where they go and how long they take. The scrim's own fade is told apart by its value. */
-  const runs = (ms: number, to: number) => timing.mock.calls.filter(([value, c]) => c.duration === ms && c.toValue === to && value !== scrim);
+  /** The runs that bring the layer in: by where they go and how long they take. The sheet's scrim (300 to 1) is no run of the sheet (380 to 0). */
+  const runs = (ms: number, to: number) => timing.mock.calls.filter(([, c]) => c.duration === ms && c.toValue === to);
   /** Open and laid out, with the picture still on its way. */
   function open(el: React.ReactElement, panel: string, env = {}, by: GlassSink | null = sink) {
     const m = mount(over(el, by), { blur: true, ...env });
-    // The scrim is the first of the sheet's runs, from its mount.
-    scrim = el.type === React.Fragment ? timing.mock.calls[0]?.[0] : undefined;
     const node = m.root.findAll((n) => n.props?.testID === panel && n.instance && typeof n.instance.measureLayout === 'function')[0];
     if (node) node.instance.measureLayout = (_to: unknown, place: (...box: number[]) => void) => place(0, 400, 390, HEIGHT);
     act(() => byTestId(m.root, panel).props.onLayout?.({ nativeEvent: { layout: { width: 390, height: HEIGHT } } }));
@@ -123,9 +119,31 @@ describe('the frosted picture comes before the rise', () => {
     });
   });
 
-  it('the scrim does not wait: a press is answered at once', () => {
+  // T-1 (phone, 30 Dec): the scrim used to set off at the mount and stood dark over the screen while the sheet waited. In the prototype
+  // the two start in one frame (:81, :82).
+  const both = [expect.objectContaining({ toValue: 1, duration: 300 }), expect.objectContaining({ toValue: 0, duration: 380 })];
+  const started = () => timing.mock.calls.map((c) => c[1]);
+  it('the scrim sets off with its sheet, not before it: at the picture', async () => {
+    const m = open(sheet(), 's.panel');
+    expect(started()).toEqual([]);
+    await act(async () => { arrive({ dispose: () => undefined }); });
+    expect(started()).toEqual([]);
+    act(() => byTestId(m.root, 'glass.frost.picture').props.onLoad());
+    expect(started()).toEqual(both);
+  });
+  it('the scrim sets off with its sheet: at the ceiling, or at once when no picture is coming', () => {
     open(sheet(), 's.panel');
-    expect(timing.mock.calls.map((c) => c[1])).toEqual([expect.objectContaining({ toValue: 1, duration: 300 })]);
+    act(() => { jest.advanceTimersByTime(FROST_CEILING_MS); });
+    expect(started()).toEqual(both);
+    timing.mockClear();
+    open(sheet(), 's.panel', { blur: false });
+    expect(started()).toEqual(both);
+  });
+  it('a sheet that closes before it set off has never darkened the screen', () => {
+    const m = open(sheet(), 's.panel');
+    rerender(m, over(sheet({ closing: true })), { blur: true });
+    act(() => { jest.advanceTimersByTime(FROST_CEILING_MS * 2); });
+    expect(runs(300, 1)).toHaveLength(0);
   });
 
   it('a sheet told to close while it waits only goes: no rise after it', () => {
@@ -154,7 +172,6 @@ describe('the frosted picture comes before the rise', () => {
 
   it("the drawing of Android's own sheet has no glass and does not wait", () => {
     const m = mount(over(<RisingSheet system onPull={() => undefined}><Text>א</Text></RisingSheet>), { blur: true });
-    scrim = undefined;
     act(() => byTestId(m.root, 'sheet-body').props.onLayout({ nativeEvent: { layout: { width: 390, height: HEIGHT } } }));
     expect(runs(380, 0)).toHaveLength(1);
   });

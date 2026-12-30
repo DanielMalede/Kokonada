@@ -12,7 +12,7 @@ import { GlassPanel } from '../glass/GlassPanel';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { glassLook } from './glassStyle';
-import { DialogCard, Scrim } from './layers';
+import { DialogCard, LayerSetOff, Scrim } from './layers';
 import { BusyBar } from './Moments';
 import { sizeSp } from '../type/typeScale';
 import { CTA_DP, NOTE_PAD_X_DP, OFF_OPACITY, PILL, SENTENCE_LINE, SPACE, VISUAL_PAD_Y, WEIGHT_MEDIUM } from './metrics';
@@ -105,30 +105,32 @@ export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, o
   ];
   return (
     <View style={styles.overlay} pointerEvents="box-none" accessibilityViewIsModal testID={id.root}>
-      <Scrim testID={id.scrim} onPress={() => { if (!busy) onCancel(); }} />
-      <DialogCard testID={id.panel} actionsTestID="erasure.actionBar" actions={waiting ? undefined : <EqualPair testID="erasure.actions" busy={busy} buttons={pair} />}>
-        <PGText step="voice.s" testID={id.title} accessibilityRole="header" style={styles.start}>{waiting ? busyLabel : lost ? failedTitle : title}</PGText>
-        {lost ? <PGText step="label" tone={2} accessibilityLiveRegion="assertive" accessibilityRole="alert" style={[styles.start, styles.sentence]}>{failedText}</PGText> : waiting ? (
-          <>
-            <PGText step="label" tone={2} accessibilityLiveRegion="polite" style={[styles.start, styles.sentence]}>{waitText}</PGText>
-            <BusyBar />
-          </>
-        ) : (
-          <>
-            <Consequences items={erasureRows(lines, cannotRestore).map((row) => (row.kind === 'cannotRestore' ? { text: row.text, strong: true, testID: id.cannotRestore } : { text: row.text, tone: row.kind === 'deleted' ? 1 : 2 }))} />
-            {note ? (
-              <GlassPanel usage="tiles" radius={PEBBLE.radius.note} testID={id.note} style={styles.note}>
-                <PGText step="label" accessibilityLiveRegion="polite" style={[styles.start, styles.noteText]}>{note}</PGText>
-              </GlassPanel>
-            ) : null}
-            {remarks.map((r) => (r.strong
-              ? <PGText key={r.text} step="label" accessibilityLiveRegion="polite" style={[styles.start, styles.noteText]}>{r.text}</PGText>
-              : <PGText key={r.text} step="caption" tone={2} style={styles.start}>{r.text}</PGText>))}
-            {children}
-            {failed && failedText ? <PGText step="label" accessibilityLiveRegion="assertive" accessibilityRole="alert" style={[styles.start, styles.sentence]}>{failedText}</PGText> : null}
-          </>
-        )}
-      </DialogCard>
+      <LayerSetOff>
+        <Scrim testID={id.scrim} onPress={() => { if (!busy) onCancel(); }} />
+        <DialogCard testID={id.panel} actionsTestID="erasure.actionBar" actions={waiting ? undefined : <EqualPair testID="erasure.actions" busy={busy} buttons={pair} />}>
+          <PGText step="voice.s" testID={id.title} accessibilityRole="header" style={styles.start}>{waiting ? busyLabel : lost ? failedTitle : title}</PGText>
+          {lost ? <PGText step="label" tone={2} accessibilityLiveRegion="assertive" accessibilityRole="alert" style={[styles.start, styles.sentence]}>{failedText}</PGText> : waiting ? (
+            <>
+              <PGText step="label" tone={2} accessibilityLiveRegion="polite" style={[styles.start, styles.sentence]}>{waitText}</PGText>
+              <BusyBar />
+            </>
+          ) : (
+            <>
+              <Consequences items={erasureRows(lines, cannotRestore).map((row) => (row.kind === 'cannotRestore' ? { text: row.text, strong: true, testID: id.cannotRestore } : { text: row.text, tone: row.kind === 'deleted' ? 1 : 2 }))} />
+              {note ? (
+                <GlassPanel usage="tiles" radius={PEBBLE.radius.note} testID={id.note} style={styles.note}>
+                  <PGText step="label" accessibilityLiveRegion="polite" style={[styles.start, styles.noteText]}>{note}</PGText>
+                </GlassPanel>
+              ) : null}
+              {remarks.map((r) => (r.strong
+                ? <PGText key={r.text} step="label" accessibilityLiveRegion="polite" style={[styles.start, styles.noteText]}>{r.text}</PGText>
+                : <PGText key={r.text} step="caption" tone={2} style={styles.start}>{r.text}</PGText>))}
+              {children}
+              {failed && failedText ? <PGText step="label" accessibilityLiveRegion="assertive" accessibilityRole="alert" style={[styles.start, styles.sentence]}>{failedText}</PGText> : null}
+            </>
+          )}
+        </DialogCard>
+      </LayerSetOff>
     </View>
   );
 }

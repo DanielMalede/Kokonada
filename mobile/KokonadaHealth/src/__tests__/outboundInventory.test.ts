@@ -124,8 +124,9 @@ export const OUTBOUND: Record<string, Entry> = {
   // missed.delete(...) on the in-memory Set of start reads still to ask again (orphan, consent twice, features, spotify; no request). The
   // 16th is onTheWay.delete(clientId) on the in-memory Set of notes being sent now (MB-737); the send itself is momentsApi's.
   // The 17th is missed.delete('plan') on that same Set (MB-802). The 18th is arrived.get(clientId) on the in-memory Map of the notes
-  // that went up in this run, client id to moment id (MB-820).
-  'src/state/v3/appStore.ts': C('C2', { verbCall: 18 }),
+  // that went up in this run, client id to moment id (MB-820). The 19th and 20th are missed.delete('moments') on that same Set: the start's
+  // own read of the archive's first page, made through MomentsApi.list like the archive's; no request, no body.
+  'src/state/v3/appStore.ts': C('C2', { verbCall: 20 }),
   // MB-515: files the AST scan found that the text scan could not. Each is read and recorded.
   'src/auth/authSession.ts': X('listeners.delete(listener) on a Set of in-memory session listeners; no request, no body', { verbCall: 1 }),
   'src/health/healthLane.ts': X('listeners.delete(l) on a Set of in-memory lane listeners; no request, no body', { verbCall: 1 }),

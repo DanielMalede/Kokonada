@@ -12,7 +12,7 @@ import { LayerHeadingContext, useLayerFocus } from '../surface/layerFocus';
 import { QuietTextContext } from '../surface/quietText';
 import { useKeyboardLift } from './keyboard';
 import { useInkCover } from '../ink/inkSignals';
-import { popStyle, run, useMountProgress } from '../motion/anim';
+import { popStyle, run } from '../motion/anim';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PrimaryScope } from './Buttons';
@@ -32,10 +32,37 @@ export function dragDecision(dy: number, vy: number): 'close' | 'stay' {
   return dy >= CLOSE_PULL_DP || vy >= CLOSE_FLICK_VY ? 'close' : 'stay';
 }
 
+type SetOff = { /** The scrim's fade: run when the layer sets off, or at once if it has. */ onGo(go: () => void): () => void; /** The layer sets off now. Only the first one counts. */ go(): void };
+const SetOffContext = createContext<SetOff | null>(null);
+
+/**
+ * Round a scrim and its layer: the two set off in one frame, as the prototype's do (:81, :82). The layer may wait a moment for its
+ * frost (frostFirst.ts); a scrim that did not wait with it stood dark over the screen with nothing on it (T-1).
+ */
+export function LayerSetOff({ children }: { children: React.ReactNode }) {
+  const setOff = useMemo<SetOff>(() => {
+    let gone = false;
+    const waiting = new Set<() => void>();
+    return {
+      onGo: (fn) => { if (gone) fn(); else waiting.add(fn); return () => { waiting.delete(fn); }; },
+      go: () => { if (gone) return; gone = true; waiting.forEach((fn) => fn()); waiting.clear(); },
+    };
+  }, []);
+  return <SetOffContext.Provider value={setOff}>{children}</SetOffContext.Provider>;
+}
+
 /** The veil between the screen and the layer. `onPress` undefined: a tap on it does nothing. */
 export function Scrim({ onPress, testID, opacity }: { onPress?: () => void; testID?: string; opacity?: Animated.Value }) {
   const { t, motion } = usePG();
-  const fade = useMountProgress(opacity ? 0 : motion.scrimFadeMs);
+  const setOff = useContext(SetOffContext);
+  const fadeMs = opacity ? 0 : motion.scrimFadeMs;
+  const fade = useRef(new Animated.Value(fadeMs === 0 ? 1 : 0)).current;
+  useEffect(() => {
+    const start = () => run(fade, 1, fadeMs);
+    const off = fadeMs === 0 ? undefined : setOff ? setOff.onGo(start) : start();
+    return () => { off?.(); fade.stopAnimation(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one fade per mount
+  }, []);
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { opacity: opacity ?? fade }]}>
       <Pressable testID={testID} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onPress={onPress} style={[StyleSheet.absoluteFill, { backgroundColor: rgbaString(t.scrim) }]} />
@@ -210,7 +237,9 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
 
   const frost = useFrostFirst(motion.sheet.riseMs > 0);
   if (from) from.current.unseen = () => frost.gate?.waiting() ?? false;
-  const rise = () => run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
+  const setOff = useContext(SetOffContext);
+  // One turn of JS: both runs reach the UI thread together and start in one frame.
+  const rise = () => { setOff?.go(); run(y, 0, motion.sheet.riseMs, motion.sheet.easing); };
   useEffect(() => {
     if (!closing) {
       drag.setValue(0);
@@ -362,7 +391,8 @@ type DialogFrameProps = { children?: React.ReactNode; actions?: React.ReactNode;
 /** The card in the middle: it pops in once, its body scrolls, its buttons stay on their bar; closed, it goes the way it came. */
 export function DialogCard(props: DialogFrameProps) {
   const { motion } = usePG();
-  const { p, gate } = usePopOnFrost(motion.dialog.popMs, motion.dialog.easing);
+  const setOff = useContext(SetOffContext);
+  const { p, gate } = usePopOnFrost(motion.dialog.popMs, motion.dialog.easing, setOff?.go);
   const last = useRef<{ frost?: KeptFrost | null }>({});
   const hold = useMemo(() => holdIn(last), []);
   const heading = useLayerFocus(true, upMs(motion.dialog.popMs));

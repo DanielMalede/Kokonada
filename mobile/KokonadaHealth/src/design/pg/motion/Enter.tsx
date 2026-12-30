@@ -8,6 +8,7 @@ import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withDelay,
 import { EnterMotionContext, GlassScrollNotifyContext, GlassSinkContext } from '../glass/GlassPanel';
 import type { GlassEnterLink } from '../glass/glassModel';
 import { usePG, type PGEnv } from '../theme/PGProvider';
+import { easingOf } from './anim';
 import { LINEAR, type Curve } from './motion';
 
 type EntranceProps = {
@@ -21,6 +22,9 @@ type EntranceProps = {
   /** The name shared by entrances that start and end together: the canvas draws one blur behind all of them. */
   together?: string;
 };
+
+/** One frame of a 60 Hz display, a hair short: a frame that comes a little early still ends the hold, and does not cost a second one. */
+const FRAME_MS = 16;
 
 /** The colour is told up to ten times a second while it changes (useMoodPalette): past this it has come to rest, or nearly. */
 const COLOUR_REST_MS = 300;
@@ -62,7 +66,9 @@ export function Entrance({ children, style, testID, covered = false, pointerEven
   const still = useRef(durationMs === 0 || (joins && around !== null)).current;
   const own = useId();
   const id = together ?? own;
-  const progress = useSharedValue(still ? 1 : 0);
+  // T-6: the frame that puts the page in the tree draws it, where the curve is one frame in. At 0 that frame was drawn empty, and stood
+  // for as long as the first frame with the page on it took (16 to 100 ms on the phone); now the page before it stands until this is ready.
+  const progress = useSharedValue(still ? 1 : delayMs > 0 ? 0 : easingOf(easing)(FRAME_MS / durationMs));
   const [entering, setEntering] = useState(!still);
   useEffect(() => {
     if (still) return;
@@ -75,7 +81,8 @@ export function Entrance({ children, style, testID, covered = false, pointerEven
       'worklet';
       if (finished) runOnJS(settled)();
     });
-    progress.value = delayMs > 0 ? withDelay(delayMs, run) : run;
+    // Held for that one frame: the run's clock starts at the first frame after it, however long that one took to draw.
+    progress.value = withDelay(delayMs > 0 ? delayMs : FRAME_MS, run);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one entrance per mount
   }, []);
   const moving = useAnimatedStyle(() => ({ opacity: progress.value, transform: [{ translateY: riseDp * (1 - progress.value) }] }));

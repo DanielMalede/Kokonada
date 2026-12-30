@@ -179,6 +179,18 @@ describe('the picture from the window copy', () => {
 // not asked for then; nor under reduced motion, where layers come and go without a fall. A dialog over a sheet that stays open
 // may use the copy: that sheet is what lies behind it.
 describe('when the copy is not asked for', () => {
+  const leaving = { kept: { frost: FROST as never, panel: PANEL }, leaving: true };
+  const falling = <FrostHoldContext.Provider value={leaving}>{layer('old')}</FrostHoldContext.Provider>;
+  /** The display's frames, one at a time. */
+  function steppedFrames() {
+    let queued: ((t: number) => void)[] = [];
+    const spy = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => { queued.push(cb); return queued.length; });
+    return {
+      step: async (n: number) => { for (let i = 0; i < n; i += 1) { const now = queued; queued = []; await act(async () => { now.forEach((cb) => cb(0)); }); await flush(); } },
+      restore: () => spy.mockRestore(),
+    };
+  }
+
   beforeEach(() => {
     later();
     mockCapture.mockReset().mockImplementation(() => new Promise(() => undefined));
@@ -187,23 +199,87 @@ describe('when the copy is not asked for', () => {
     mockCopier.current = jest.fn(async () => copyOf());
   });
 
-  it('one sheet replaced by another in the same commit: the new one walks', async () => {
+  // T-1: it used to walk the tree here (118 and 196 ms of the main thread on the phone). It waits for the window to be drawn without the
+  // layer that left, some three frames, and copies that.
+  it('one sheet replaced by another in the same commit: no copy of the frame that still holds the first, then the copy, and no walk', async () => {
     const m = mount(P(layer('a')));
     await flush();
     expect(mockCopier.current).toHaveBeenCalledTimes(1);
+    const frames = steppedFrames();
     rerender(m, P(layer('b')));
-    await flush();
+    await frames.step(2);
     expect(mockCopier.current).toHaveBeenCalledTimes(1);
+    await frames.step(1);
+    frames.restore();
+    expect(mockCopier.current).toHaveBeenCalledTimes(2);
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it('the falling picture of the last sheet is dropped as the new one opens: counted from then, the copy', async () => {
+    const m = mount(P(falling));
+    later();
+    const frames = steppedFrames();
+    rerender(m, P(<>{falling}{layer('b')}</>));
+    rerender(m, P(<><React.Fragment key="gone" />{layer('b')}</>));
+    await frames.step(3);
+    frames.restore();
+    expect(mockCopier.current).toHaveBeenCalledTimes(1);
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it('another layer leaves while it waits: the frames are counted again', async () => {
+    const m = mount(P(<>{layer('a')}{layer('c')}</>));
+    await flush();
+    mockCopier.current!.mockClear();
+    const frames = steppedFrames();
+    rerender(m, P(<>{layer('c')}{layer('b')}</>));
+    await frames.step(2);
+    rerender(m, P(<>{layer('b')}</>));
+    await frames.step(2);
+    expect(mockCopier.current).not.toHaveBeenCalled();
+    await frames.step(2);
+    frames.restore();
+    expect(mockCopier.current).toHaveBeenCalledTimes(1);
+  });
+
+  it('the account changes while it waits: the walk', async () => {
+    const root = (key: string, el: React.ReactNode) => <FrostCopyHoldProvider copier={mockCopier.current} held={false} stateKey={key}>{el}</FrostCopyHoldProvider>;
+    const m = mount(root('open|in:a1', layer('a')));
+    await flush();
+    mockCopier.current!.mockClear();
+    const frames = steppedFrames();
+    rerender(m, root('open|in:a1', layer('b')));
+    await frames.step(1);
+    rerender(m, root('open|in:b2', layer('b')));
+    await frames.step(4);
+    frames.restore();
+    expect(mockCopier.current).not.toHaveBeenCalled();
     expect(mockCapture).toHaveBeenCalledTimes(1);
   });
 
-  it('opened while another layer is still falling: it walks', async () => {
-    const leaving = { kept: { frost: FROST as never, panel: PANEL }, leaving: true };
-    const falling = <FrostHoldContext.Provider value={leaving}>{layer('old')}</FrostHoldContext.Provider>;
+  it('a layer that set off while it waited keeps its fill: the window holds the layer now', async () => {
+    const m = mount(P(layer('a')));
+    await flush();
+    mockCopier.current!.mockClear();
+    let waiting = true;
+    const gate: FrostGate = { expect: () => undefined, settle: () => undefined, waiting: () => waiting };
+    const frames = steppedFrames();
+    rerender(m, P(<FrostGateContext.Provider value={gate}>{layer('b')}</FrostGateContext.Provider>));
+    await frames.step(1);
+    waiting = false;
+    await frames.step(3);
+    frames.restore();
+    expect(mockCopier.current).not.toHaveBeenCalled();
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it('opened while another layer goes on falling: it walks, from the next frame', async () => {
     const m = mount(P(falling));
     later();
+    const frames = steppedFrames();
     rerender(m, P(<>{falling}{layer('toast')}</>));
-    await flush();
+    await frames.step(1);
+    frames.restore();
     expect(mockCopier.current).not.toHaveBeenCalled();
     expect(mockCapture).toHaveBeenCalledTimes(1);
   });

@@ -7,7 +7,7 @@
 // 20 below it, the lines and glass fields (16 radius, 64 high at least), the one primary 50 high, text links under it. The
 // pebble sits at its small scene at the top (52, 98, r 30). A field the server refused carries a 2 dp edge and a "!" hint.
 import React, { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { BackHandler, View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { Glyph, LateFade, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
@@ -59,6 +59,8 @@ export function EmailScreen() {
   useDraftEnds();
   const [mailApp, setMailApp] = useState(false);
   const entry = useApp((s) => s.emailEntry);
+  const inside = useApp((s) => !!s.emailEntry.lockEmail || !!s.session);
+  const sheetOpen = useApp((s) => s.sheet !== null);
   const [mode, setMode] = useState<EmailMode>(entry.mode);
   const [step, setStep] = useState<Step>(entry.step);
   useEffect(() => {
@@ -152,6 +154,19 @@ export function EmailScreen() {
     if (r.code.startsWith('CODE_')) { setNewPw(''); setStep('form'); } // what the code allowed ran out: the form sends a new one
   });
 
+  // The bar and Android's back are one (prototype :503, :992): a code goes back to its form and "forgot" to the log-in; a form that was opened
+  // with its address, or from inside the app, is left at once.
+  const goBack = () => {
+    if (inside) a.emailBack();
+    else if (step === 'code') { a.emailForget(); setStep('form'); setCode(''); setErr(null); }
+    else if (mode === 'reset') toMode('login');
+    else a.emailBack();
+  };
+  const onKey = useRef<() => boolean>(() => false);
+  // Under a sheet, or with a request out, the store answers the key (:986, :987).
+  onKey.current = () => { if (busy || sheetOpen) return false; goBack(); return true; };
+  useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', () => onKey.current()); return () => sub.remove(); }, []);
+
   const title: StrKey = step === 'code' ? (mode === 'reset' ? 'e.code.resetTitle' : 'e.code.title')
     : step === 'newpw' ? 'e.newpw.title'
       : mode === 'login' ? (entry.relog ? 'e.relog.title' : 'e.login.title') : mode === 'signup' ? 'e.signup.title' : 'e.reset.title';
@@ -189,7 +204,7 @@ export function EmailScreen() {
       <ScreenColumn>
         {/* .efade>*: the content is held 450 ms and fades in over 350 (:102); a step or a mode of the form begins it again. */}
         <LateFade key={`${mode}-${step}`} style={FORM_COLUMN}>
-        <BackBar label={tr('common.back')} onPress={() => { if (step === 'code') { a.emailForget(); setStep('form'); setCode(''); setErr(null); } else a.emailBack(); }} />
+        <BackBar label={tr('common.back')} onPress={goBack} />
         <Txt v="voiceM" style={{ marginTop: space.s20 }} testID="email-title">{tr(title)}</Txt>
 
         {step === 'form' ? (
