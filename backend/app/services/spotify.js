@@ -824,10 +824,13 @@ const P = require('./set/params');
 // The reads past a pass's own share widen a pool already in hand, so they may never cost it: they share one short deadline and the
 // first that fails ends them. Such a read is not stamped on the caller's probe, so its failure or its cut is neither a stall nor a
 // failed request of the build. A 429 is a 429: the caller's abortOnRateLimit reads it like any other.
-function extraReads() {
+// `until` is the epoch ms at which the pass's own time ends (null: not known): the reads are started only while the whole of their
+// deadline and the tagging after it still fit in it. `off`: none at all, as for a refresh (`skip`, BE-661).
+function extraReads({ until = null, off = false } = {}) {
   let deadline = null;
   let ended = false;
-  const open = () => !ended && (deadline === null || Date.now() < deadline);
+  const room = () => until === null || until - Date.now() >= P.DISCOVERY_EXTRA_READ_MS + P.DISCOVERY_TAGGING_MARGIN_MS;
+  const open = () => !off && !ended && (deadline === null ? room() : Date.now() < deadline);
   async function run(call) {
     deadline ??= Date.now() + P.DISCOVERY_EXTRA_READ_MS;
     const left = Math.max(1, deadline - Date.now()); // the request's own timeout ends its socket; the race ends the wait
@@ -913,7 +916,7 @@ async function getVibePlaylistTracks(accessToken, playlistIds = [], { limit = 50
   const per  = artistCap ? 100 : Math.min(100, Math.max(1, limit)); // Spotify caps playlist-track page at 100
   const seen = new Set();
   const out  = [];
-  const bonus = extras ?? extraReads();
+  const bonus = extras ?? extraReads({ off: !!skip });
   let past = 0;
   for (const id of playlistIds) {
     if (_aborted(signal)) break; // RA-102
@@ -992,10 +995,10 @@ function mergeTracks(base, extra, limit, skip = null) {
 // or a field: every request is one this function already makes, with the query's own lists. Null and middle never reach here.
 // BE-815: the two moods of a sloped set, the start's (the query's own words) and the end's. The end is asked for only when the start
 // brought songs, so its songs never open a set; its songs carry its side and level, in process only. Its words go through the allow-list.
-async function readSlope(accessToken, query, plan, slope, { limit, skip, signal, probe }) {
+async function readSlope(accessToken, query, plan, slope, { limit, skip, signal, probe, deadlineAt }) {
   const starts = [];
   const ends = [];
-  const extras = extraReads();
+  const extras = extraReads({ until: deadlineAt, off: !!skip });
   const read = async (into, playlist, extra = false) => {
     if (_aborted(signal)) return;
     try { into.push(await getVibePlaylistTracks(accessToken, [playlist], { limit, skip, signal, probe, artistCap: ARTIST_CAP_SET, extras, extra })); } catch (err) { if (isRateLimitedAbort(err)) into.push(err.partial ?? []); throw err; }
@@ -1019,7 +1022,7 @@ async function readSlope(accessToken, query, plan, slope, { limit, skip, signal,
       .filter(([lists, next]) => next && isThin(lists.flat(), Math.ceil(limit / 2)))
       .sort(([a], [b]) => underCap(a.flat(), ARTIST_CAP_SET) - underCap(b.flat(), ARTIST_CAP_SET));
     const spare = Math.min(query.playlist_queries.length + 1, P.DISCOVERY_REQUEST_CEILING) - requests;
-    for (const [lists, next] of thin.slice(0, Math.max(0, spare))) await read(lists, next, true);
+    for (const [lists, next] of thin.slice(0, Math.max(0, spare))) if (extras.open()) await read(lists, next, true);
   } catch (err) {
     limited = isRateLimitedAbort(err); // CMP-590-2: a 429 ends the pass, the genre top-up included
     if (!limited) console.warn(`[spotify] vibe-playlist sourcing failed — falling back to genre search: ${err.message}`);
@@ -1031,12 +1034,12 @@ async function readSlope(accessToken, query, plan, slope, { limit, skip, signal,
   return { lists: end.length ? [start, end] : [start], limited };
 }
 
-async function fetchVibeDiscoveryPlanned(accessToken, query, step, { limit, skip, signal, probe = null, slope = null }) {
+async function fetchVibeDiscoveryPlanned(accessToken, query, step, { limit, skip, signal, probe = null, slope = null, deadlineAt = null }) {
   const plan = { ...step, cap: Math.min(step.cap, ARTIST_CAP_SET) }; // No step gives an artist more than a set does
   const sourcingOn = process.env.VIBE_PLAYLIST_SOURCING !== 'false';
   let lists = [];
   if (sourcingOn && slope) {
-    const got = await readSlope(accessToken, query, plan, slope, { limit, skip, signal, probe });
+    const got = await readSlope(accessToken, query, plan, slope, { limit, skip, signal, probe, deadlineAt });
     if (got.limited) return shapePool(got.lists, plan, limit);
     lists = got.lists;
   } else if (sourcingOn && plan.reads > 0) {
@@ -1050,7 +1053,7 @@ async function fetchVibeDiscoveryPlanned(accessToken, query, step, { limit, skip
       const ids = [...new Set(plan.spread ? order : groups.flat())];
       // While what was read is thin for the cap, more of the playlists already found are read, inside the ceiling.
       const spare = Math.min(THIN_EXTRA_READS, Math.max(0, Math.min(query.playlist_queries.length + 1, P.DISCOVERY_REQUEST_CEILING) - groups.length - plan.reads));
-      const extras = extraReads();
+      const extras = extraReads({ until: deadlineAt, off: !!skip });
       // Every read asks for the full page (one request either way); the spread takes the share, in turn.
       for (let i = 0; i < ids.length && !_aborted(signal); i++) {
         const extra = i >= plan.reads;
@@ -1081,11 +1084,11 @@ async function fetchVibeDiscoveryPlanned(accessToken, query, step, { limit, skip
   return shapePool([pool, topUp], { ...plan, spread: false }, limit);
 }
 
-async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10, skip = null, signal = null, probe = null, variety = null, slope = null } = {}) {
+async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10, skip = null, signal = null, probe = null, variety = null, slope = null, deadlineAt = null } = {}) {
   const query       = toDiscoveryQuery(discoveryQuery);
   const sloped      = slope && query.playlist_queries.length > 0 ? slope : null;
   const plan        = planFor(variety, query, { slope: !!sloped });
-  if (plan && !_aborted(signal)) return fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip, signal, probe, slope: sloped });
+  if (plan && !_aborted(signal)) return fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip, signal, probe, slope: sloped, deadlineAt });
   const queries     = query.playlist_queries;
   const sourcingOn  = process.env.VIBE_PLAYLIST_SOURCING !== 'false';
   const genreSearch = (n) => getRecommendations(accessToken, { seed_genres: query.seed_genres, mood_keywords: query.mood_keywords, limit: n, skip, signal, probe });
@@ -1111,7 +1114,7 @@ async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10, ski
       ids = await searchVibePlaylists(accessToken, words, { signal, probe });
     }
     if (!skip) ids = ids.slice(0, Math.max(0, P.DISCOVERY_REQUEST_CEILING - searches));
-    if (ids.length) pool = await getVibePlaylistTracks(accessToken, ids, { limit, skip, signal, probe, artistCap: ARTIST_CAP_SET });
+    if (ids.length) pool = await getVibePlaylistTracks(accessToken, ids, { limit, skip, signal, probe, artistCap: ARTIST_CAP_SET, extras: extraReads({ until: deadlineAt, off: !!skip }) });
   } catch (err) {
     // CMP-590-2: a 429 ends the pass, the genre top-up included.
     if (isRateLimitedAbort(err)) return capFirst(mergeTracks(pool, err.partial, Infinity, skip), ARTIST_CAP_SET).slice(0, limit);

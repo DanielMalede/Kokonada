@@ -487,7 +487,7 @@ async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, excl
     },
   } : null;
   try {
-    const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}), ...(slope ? { slope } : {}) });
+    const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}), ...(slope ? { slope } : {}), ...(run?.deadlineAt ? { deadlineAt: run.deadlineAt } : {}) });
     if (signal?.aborted) return []; // the pass was cut: what it gathered is not tagged, and nothing more is asked
     stamp(Date.now()); // the genre tagging is the pass's last request
     const tagged = await tagSpotifyDiscovery(accessToken, raw, slope || (variety && variety !== 'middle') ? ARTIST_IDS_PER_REQUEST : null);
@@ -1572,7 +1572,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // may be short (a test, or a tuned deployment, sets it to a few hundred ms to cut a hung model quickly) and a search of 1 to 4 s must not inherit
       // that. A warming-up profile's 180 s ceiling is the phone's own give-up time, and a hung Spotify must not be allowed to run to it. The wall
       // clock still wins: the earlier of the two ends the build.
-      const deadlineAt = Math.min(Date.now() + MOOD_BUDGET_MS, startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - MOOD_BUILD_RESERVE_MS);
+      const deadlineAt = (discoveryRun.deadlineAt = Math.min(Date.now() + MOOD_BUDGET_MS, startedAt + (profileWarmingUp ? WARMUP_CEILING_MS : GENERATION_TIMEOUT_MS) - MOOD_BUILD_RESERVE_MS)); // extra reads fit inside it
       console.warn(`[generate] model step failed — building from the mood's own parameters, ${Math.max(0, Math.round((deadlineAt - Date.now()) / 1000))}s left reqId=${reqId}`);
       let tracks;
       try {
@@ -1584,7 +1584,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       } catch { return null; } // cut at its budget: the pause helper has said what it proves
       return tracks.length ? { aiResult: { params, query, tracks }, deadlineAt } : null;
     };
-    let discoveryDeadlineAt = aiStartedAt + AI_BUDGET_MS;
+    let discoveryDeadlineAt = (discoveryRun.deadlineAt = aiStartedAt + AI_BUDGET_MS); // when this pass is cut: extra reads fit inside it
     try {
       // DEC-208 / DEC-215: Groq receives the taps, the chosen context and the styles, and nothing else: no
       // note, no heart rate, no stored vitals. A set started by set_start carries its frozen plan's styles.

@@ -2017,7 +2017,7 @@ describe('vibe pipeline wiring (Spotify)', () => {
     const result = await captured({ ...AI_PARAMS, target_bpm: 151, mood_keywords: ['heavy'], playlist_queries: ['beast mode'] }, query);
 
     expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);
-    expect(spotify.fetchVibeDiscovery).toHaveBeenCalledWith('spotify-access-token', query, { limit: 60, signal: expect.any(AbortSignal), probe: { start: expect.any(Function), end: expect.any(Function) } });
+    expect(spotify.fetchVibeDiscovery).toHaveBeenCalledWith('spotify-access-token', query, { limit: 60, signal: expect.any(AbortSignal), probe: { start: expect.any(Function), end: expect.any(Function) }, deadlineAt: expect.any(Number) });
     expect(spotify.fetchVibeDiscovery.mock.calls[0][1]).toBe(query);
     expect(playlistMixer.personalizeWhitelist).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ id: 'r1', genres: ['afrobeat'] })]),
@@ -2078,7 +2078,7 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
     const [token, query, opts] = spotify.fetchVibeDiscovery.mock.calls[0];
     expect(token).toBe('spotify-access-token');
     expect(query).toBe(QUERY); // what Spotify is sent is the engine's health-free query and nothing else
-    expect(Object.keys(opts).sort()).toEqual(['limit', 'probe', 'signal', 'skip']);
+    expect(Object.keys(opts).sort()).toEqual(['deadlineAt', 'limit', 'probe', 'signal', 'skip']); // deadlineAt (RA-7): a server clock value, in no request
     expect(opts.limit).toBe(60);
     // RA-206: the probe is two local stamping functions, nothing of a person (Spotify never receives it either: the structural suite)
     expect(Object.keys(opts.probe).sort()).toEqual(['end', 'start']);
@@ -2099,6 +2099,7 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
     expect(skip({ id: 'b', name: 'Halo', artists: [{ id: 'ar2', name: 'Texas' }], provider: 'spotify' })).toBe(false);
   });
 
+  // RA-7: the pass's deadline travels beside them, for the adapter's extra reads alone; it is in no request.
   it('the first fetch is unchanged but for the run\'s stop signal and the stall probe: no skip, { limit: 60, signal, probe }', async () => {
     const { captured } = await run();
     spotify.fetchVibeDiscovery.mockClear();
@@ -2106,7 +2107,7 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
 
     await captured(AI_PARAMS, QUERY);
 
-    expect(spotify.fetchVibeDiscovery.mock.calls[0][2]).toEqual({ limit: 60, signal: expect.any(AbortSignal), probe: { start: expect.any(Function), end: expect.any(Function) } });
+    expect(spotify.fetchVibeDiscovery.mock.calls[0][2]).toEqual({ limit: 60, signal: expect.any(AbortSignal), probe: { start: expect.any(Function), end: expect.any(Function) }, deadlineAt: expect.any(Number) });
     expect(spotify.fetchVibeDiscovery.mock.calls[0][2].skip).toBeUndefined();
   });
 
@@ -2914,7 +2915,7 @@ describe('variety on the Spotify path ("כמה גיוון", VECTOR_DISCOVERY off
     expect(calls).toHaveLength(1);
     const [token, query, opts] = calls[0];
     expect(token).toBe('spotify-access-token');
-    expect(opts).toEqual({ limit: 60, signal: expect.any(AbortSignal), probe: { start: expect.any(Function), end: expect.any(Function) }, variety: 'very_varied' });
+    expect(opts).toEqual({ limit: 60, signal: expect.any(AbortSignal), probe: { start: expect.any(Function), end: expect.any(Function) }, variety: 'very_varied', deadlineAt: expect.any(Number) });
     expect([...query.seed_genres]).toEqual(['ambient', 'chill', 'piano', 'downtempo', 'classical']); // 'lo-fi' is excluded by the mood
     expect([...query.playlist_queries]).toEqual([...QUERY.playlist_queries]);
     expect([...query.mood_keywords]).toEqual([...QUERY.mood_keywords]);
@@ -2958,7 +2959,7 @@ describe('variety on the Spotify path ("כמה גיוון", VECTOR_DISCOVERY off
   it('request_playlist (no set) sends exactly what it sent before: the query, the limit, the signal, no step', async () => {
     const [[, query, opts]] = await run(undefined);
     expect(query).toBe(QUERY);
-    expect(opts).toEqual({ limit: 60, signal: expect.any(AbortSignal), probe: { start: expect.any(Function), end: expect.any(Function) } });
+    expect(opts).toEqual({ limit: 60, signal: expect.any(AbortSignal), probe: { start: expect.any(Function), end: expect.any(Function) }, deadlineAt: expect.any(Number) });
     expect(Object.keys(opts)).not.toContain('variety');
   });
 

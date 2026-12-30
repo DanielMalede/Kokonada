@@ -4,7 +4,7 @@ const { buildTargets } = require('./targetsBuilder');
 const { selectPlaylist, MIN_FILL } = require('../selection/pipeline');
 const ledger = require('../ledger/serveLedger');
 const { orderLine } = require('../set/lineOrder');
-const { ARTIST_CAP_SET, spaceArtists } = require('../selection/artistSpread');
+const { ARTIST_CAP_SET, spaceArtists, clearOfLast } = require('../selection/artistSpread');
 const { CAP } = require('../discovery/varietyPlan');
 const { canonicalKey, isServed } = require('../identity/trackIdentity');
 
@@ -71,10 +71,12 @@ async function _replayIfStarved({ result, args, candidates, k }) {
 
 // The arc and the line lay songs blind to their artists, so a set is spaced last: the songs nobody has heard first, then the replayed ones behind
 // them, the joint included. The given order (oldest served first, among the replayed) stands among songs the limits treat alike.
-function _spaced(lined, replayed, cap) {
+// `closing` (BE-930: the song served last, the one playing now) stays last whatever the limits would rather.
+function _spaced(lined, replayed, cap, closing) {
   const old = new Set(replayed);
   const fresh = spaceArtists(lined.filter((t) => !old.has(t)), { cap });
-  return [...fresh, ...spaceArtists(lined.filter((t) => old.has(t)), { before: fresh, cap })];
+  const rest = spaceArtists(lined.filter((t) => old.has(t) && t !== closing), { before: fresh, cap });
+  return closing ? [...fresh, ...clearOfLast(rest, closing, fresh), closing] : [...fresh, ...rest];
 }
 
 // RA-329/330: the cap on the ledger's wait for the account's running writes, handed down only when the caller has a wall clock to keep. It is ONE
@@ -111,11 +113,11 @@ async function generateV2({
   const first = await selectPlaylist(selectArgs);
   const candidates = [...discoveryTracks];
   const refreshed = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now, candidates });
-  const { tracks: chosen, telemetry, gradients, reserve: held } = await _replayIfStarved({ result: refreshed, args: selectArgs, candidates, k });
+  const { tracks: chosen, telemetry, gradients, reserve: held, closing = null } = await _replayIfStarved({ result: refreshed, args: selectArgs, candidates, k });
 
   // planTrajectory lays the arc along measured energy; without features the songs know only their mood
   const lined = slope && telemetry?.featured === 0 ? orderLine(chosen, slope) : chosen;
-  const tracks = variety == null ? lined : _spaced(lined, chosen.slice(chosen.length - (telemetry?.replayed ?? 0)), Math.min(CAP[variety] ?? Infinity, ARTIST_CAP_SET));
+  const tracks = variety == null ? lined : _spaced(lined, chosen.slice(chosen.length - (telemetry?.replayed ?? 0)), Math.min(CAP[variety] ?? Infinity, ARTIST_CAP_SET), closing);
 
   return {
     familiar:  tracks.filter(t => !t.isDiscovery),

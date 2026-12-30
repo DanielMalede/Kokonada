@@ -67,9 +67,10 @@ function _underArtistCap(scored, cap) {
 // the song now playing comes last of all. The step's per-artist cap holds (P-36): an older artist's extras go to the tail, and the fill takes none past
 // the cap, even if that leaves fewer than the floor. In a set (`setCap`), an artist past the set's limit goes to the tail too, and the fill takes two of
 // an artist, then up to the set's limit, then up to the step's cap, only as long as it is under the floor. A candidate with no serve row (held by an
-// older key form) counts as the oldest.
+// older key form) counts as the oldest. `closing` is the one song served after every other of those replayed (the song playing now, when it is
+// among them), or null when several share the latest moment: a set keeps it last however it is spaced.
 async function _replayOldest({ userId, held, aliases, picked, cap, setCap = cap, count, floor, now }) {
-  if (!(count > 0)) return [];
+  if (!(count > 0)) return { songs: [], closing: null };
   const { at, lastSetFrom } = await ledger.lastServed(userId, now);
   const when = (tr) => Math.max(at.get(tr.canonicalKey) ?? 0, at.get(aliases.get(tr.canonicalKey)) ?? 0);
   const oldestFirst = [...held].sort((a, b) => when(a) - when(b));
@@ -93,7 +94,10 @@ async function _replayOldest({ userId, held, aliases, picked, cap, setCap = cap,
     }
   }
   out.push(...lastSet.filter((tr) => fill.has(tr))); // longest ago first, whichever pass took it
-  return out.slice(0, count);
+  const songs = out.slice(0, count);
+  const latest = Math.max(...songs.map(when));
+  const newest = songs.filter((tr) => when(tr) === latest);
+  return { songs, closing: newest.length === 1 ? newest[0] : null };
 }
 
 async function selectPlaylist({
@@ -374,14 +378,15 @@ async function selectPlaylist({
   mark('trajectory', t);
 
   // The replayed songs follow the ones nobody has heard, oldest first: the arc is laid over the fresh part only.
-  const replay = replayServed && held.length
+  const { songs: replay, closing } = replayServed && held.length
     ? await _replayOldest({ userId, held, aliases, picked: ordered.map((p) => p.track), cap: CAP[variety] ?? Infinity, ...(variety != null ? { setCap: _artistCap(variety) } : {}), count: k - ordered.length, floor: MIN_FILL(k), now })
-    : [];
+    : { songs: [], closing: null };
   if (replay.length) relaxLevel = 5;
 
   stageMs.total = Date.now() - t0;
   return {
     tracks: [...ordered.map(p => p.track), ...replay],
+    ...(closing ? { closing } : {}),
     ...(reserve > 0 ? { reserve: _unpicked(scored, picks, reserve) } : {}),
     // W4-013 (B7) · the serve-time half of the write lane. NULL unless the overlay is switched
     // on — the same posture as the novelty telemetry, so a deployment that has not opted in sees

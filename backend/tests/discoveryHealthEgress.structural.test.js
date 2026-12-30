@@ -143,7 +143,8 @@ function handlerSpotifyClosure(src) {
 // "כמה גיוון": the other key is the plan's closed step name (very_close .. very_varied), set only for a set; it picks WHICH of the
 // query's own requests are made and how the answers are ordered, and is never a request field.
 // BE-815: `slope` is { side, level, query } from slopeOf (the plan's direction and styles, the set's mood); only `query` is sent.
-const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}), ...(slope ? { slope } : {}) })';
+// `deadlineAt` is the pass's own end on this server's clock: the adapter reads it to decide whether to start an extra read; it is in no request.
+const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}), ...(slope ? { slope } : {}), ...(run?.deadlineAt ? { deadlineAt: run.deadlineAt } : {}) })';
 // RA-206 / RA-301: the probe object the send builds: its own keys and its text, which may name no person's data
 const probeBlock = (sendSrc) => /const probe = run \? \{[\s\S]*?\n  \} : null;/.exec(sendSrc ?? '')?.[0] ?? '';
 const probeKeys = (sendSrc) => [...probeBlock(sendSrc).matchAll(/^ {4}(\w+):/gm)].map((m) => m[1]);

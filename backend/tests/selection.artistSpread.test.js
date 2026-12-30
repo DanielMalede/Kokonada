@@ -192,6 +192,16 @@ describe('the source: what the pool holds of one artist', () => {
     expect(countOf(pool, 'one')).toBeLessThanOrEqual(4);
   });
 
+  test.each([
+    ['a set that stays', {}, [...Q.map((q) => `search ${q}`), 'read deep_focus~0']],
+    ['a close set', { variety: 'close' }, [`search ${Q[0]}`, 'read deep_focus~0']],
+    ['a softer set', { slope: END }, [`search ${Q[0]}`, 'read deep_focus~0', 'search ambient chill', 'read ambient_chill~0']],
+  ])('a refresh of %s with a thin playlist reads no extra one: it asks what it asked before the limits', async (_name, over, requests) => {
+    playlists = { 'deep_focus~0': allOne('deep_focus~0') };
+    await fetch({ skip: () => false, ...over });
+    expect(asked).toEqual(requests);
+  });
+
   test('the whole page of the same request is used: forty songs of one artist at the head give four of them', async () => {
     playlists = { 'deep_focus~0': [...allOne('deep_focus~0').slice(0, 40), ...distinct('deep_focus~0').slice(40)] };
     const pool = await fetch();
@@ -287,6 +297,36 @@ describe('the extra reads', () => {
     // the caller's stall clock and tally never see the extra read
     expect(probe.start.mock.calls.length).toBe(probe.end.mock.calls.length);
     expect(probe.end.mock.calls.every(([err]) => err === null)).toBe(true);
+  });
+
+  /** The ordinary requests take their time: 2 s a search, 1 s a read. */
+  const slow = () => {
+    const real = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url, cfg) => new Promise((resolve, reject) => {
+      setTimeout(() => real(url, cfg).then(resolve, reject), url.includes('/playlists/') ? 1000 : 2000);
+    }));
+  };
+
+  // A mood-only build after a hung model has about 9 s. The pool is in hand at 7 s, or 6 s; an extra read would outlive the pass.
+  test.each([
+    ['a set that stays', {}, 1, 7000],
+    ['a softer set', { slope: END }, 2, 6000],
+  ])('%s with 9 s for the pass: no extra read is started when less than its time and the tagging remains', async (_name, over, nth, spent) => {
+    slow();
+    for (let i = nth + 1; i < nth + 4; i += 1) answer[i] = HANG;
+    const { out, at } = await pass({ deadlineAt: Date.now() + 9000, ...over });
+    expect(out).toHaveLength(60);
+    expect(at).toBeLessThanOrEqual(spent + 100);
+    expect(reads).toHaveLength(nth);
+  });
+
+  test('with the time to spare the extra read is made as before', async () => {
+    slow();
+    answer[2] = HANG;
+    const { out, at } = await pass({ deadlineAt: Date.now() + 18_000 });
+    expect(out).toHaveLength(60);
+    expect(reads).toHaveLength(2);
+    expect(at).toBeLessThanOrEqual(10_600);
   });
 
   test('two extra reads share the one deadline', async () => {

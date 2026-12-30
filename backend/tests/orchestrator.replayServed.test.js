@@ -140,8 +140,8 @@ test('the step\'s per-artist cap holds: the extras of one artist go to the tail'
   await served([song('last')], 'set-3', 1);
   const out = await build({ discoveryTracks: [...same, ...others, song('last')], variety: 'very_varied' }); // two per artist
   // the older ones first (the extras of the band at their tail), then, being eight, the set just played fills in; the band's own are not
-  // back to back while others are left (RA-4: replayed songs are spaced too)
-  expect(ids(out)).toEqual(['s0', 'o0', 's1', 'o1', 'o2', 'o3', 'last', 's2', 's3']);
+  // back to back while others are left (RA-4: replayed songs are spaced too); the song served last stays last (RA-9)
+  expect(ids(out)).toEqual(['s0', 'o0', 's1', 'o1', 'o2', 'o3', 's2', 's3', 'last']);
 });
 
 // The limits of a set hold for the replayed songs too; "served longest ago" stays the order among songs the limits treat alike.
@@ -185,6 +185,23 @@ test('the first replayed song does not repeat the artist of the last fresh one',
   const fresh = song('f1', { artist: 'One Band' });
   const out = (await build({ discoveryTracks: [fresh, song('r1', { artist: 'One Band' }), song('r2')], variety: 'middle' })).merged;
   expect(out.map((t) => t.id)).toEqual(['f1', 'r2', 'r1']);
+});
+
+// BE-930: the song now playing comes last of all. It is the one served after every other.
+const bandA = (id) => song(id, { artist: 'Band A' });
+
+test('the song served last stays last, though it is the only one that would part the artist the fresh songs end with', async () => {
+  await served([bandA('a1'), bandA('a2')], 'set-1', 7);
+  await served([song('b')], 'set-2', 1);
+  const out = (await build({ discoveryTracks: [bandA('f'), bandA('a1'), bandA('a2'), song('b')], variety: 'middle' })).merged;
+  expect(out.map((t) => t.id)).toEqual(['f', 'a1', 'a2', 'b']);
+});
+
+test('the song served last is by an artist another replayed song shares: the two are still not back to back while another can part them', async () => {
+  await served([song('x'), bandA('a1')], 'set-1', 7);
+  await served([bandA('a2')], 'set-2', 1);
+  const out = (await build({ discoveryTracks: [song('f'), song('x'), bandA('a1'), bandA('a2')], variety: 'middle' })).merged;
+  expect(out.map((t) => t.id)).toEqual(['f', 'a1', 'x', 'a2']);
 });
 
 test('ten or more unserved candidates: nothing is replayed', async () => {

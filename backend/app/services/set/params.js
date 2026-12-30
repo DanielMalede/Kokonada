@@ -94,6 +94,8 @@ const P = Object.freeze({
   // reads past the pass's own share share: they widen a pool already in hand and may never cost it (PROPOSED).
   DISCOVERY_REQUEST_CEILING: 5,
   DISCOVERY_EXTRA_READ_MS: 2500,
+  // What a pass still needs after its reads, for the artists' tags: an extra read is started only while both fit (PROPOSED).
+  DISCOVERY_TAGGING_MARGIN_MS: 1500,
 });
 
 module.exports = P;

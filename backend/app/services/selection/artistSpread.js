@@ -72,4 +72,21 @@ function spaceArtists(tracks, { before = [], cap = ARTIST_CAP_SET } = {}) {
   return out;
 }
 
-module.exports = { ARTIST_CAP_SET, ARTIST_CAP_FIRST, FIRST, artistOf, splitByCap, spaceArtists };
+/**
+ * `rest` with a song that holds the last place behind it: when the two would be back to back by one artist, the song before it
+ * goes to the latest earlier place where it meets neither. `before` are the songs ahead of `rest`.
+ */
+function clearOfLast(rest, last, before = []) {
+  const a = artistOf(last);
+  const end = rest[rest.length - 1];
+  if (!end || a === null || artistOf(end) !== a) return rest;
+  const others = rest.slice(0, -1);
+  if (!others.length || artistOf(others[others.length - 1]) === a) return rest;
+  for (let at = others.length - 1; at >= 0; at -= 1) {
+    const previous = at > 0 ? others[at - 1] : before[before.length - 1];
+    if (artistOf(previous) !== a && artistOf(others[at]) !== a) return [...others.slice(0, at), end, ...others.slice(at)];
+  }
+  return rest;
+}
+
+module.exports = { ARTIST_CAP_SET, ARTIST_CAP_FIRST, FIRST, artistOf, splitByCap, spaceArtists, clearOfLast };

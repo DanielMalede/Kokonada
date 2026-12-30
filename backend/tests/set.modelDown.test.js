@@ -197,6 +197,25 @@ test('the hung model answers late: it sends Spotify nothing (one build, one set 
 
 // RA-328: an ordinary error AFTER discovery began is Spotify's, not the model's: no second search starts from the mood's own words (it would repeat
 // the same failure and double P-36's count). The model answers, the one Spotify discovery call fails with a 500, and it was called once.
+// The adapter is told when its pass ends, so an extra read is never started too late to be of use.
+test.each([
+  ['the model\'s own search', 'ok', {}, 18_000],
+  ['the mood-only search of a model that failed', '500', {}, 18_000],
+  ['the mood-only search after a hung model on a short clock', 'never', { GENERATION_AI_BUDGET_MS: '300', GENERATION_TIMEOUT_MS: '8000' }, 5_000],
+])('%s is handed the time its pass has left', async (_name, answers, env, most) => {
+  model = answers;
+  Object.assign(process.env, env);
+  const real = spotify.fetchVibeDiscovery;
+  const left = [];
+  jest.spyOn(spotify, 'fetchVibeDiscovery').mockImplementation((token, query, opts) => { left.push(opts.deadlineAt - Date.now()); return real(token, query, opts); });
+  await buildSet({ settled: true });
+  expect(left.length).toBeGreaterThan(0);
+  for (const ms of left) {
+    expect(ms).toBeLessThanOrEqual(most);
+    expect(ms).toBeGreaterThan(most - 3000);
+  }
+});
+
 test('the model answers and Spotify fails: one discovery call, no second search from the mood\'s own words', async () => {
   model = 'ok';
   const send = jest.spyOn(spotify, 'fetchVibeDiscovery').mockRejectedValue(httpError(500));

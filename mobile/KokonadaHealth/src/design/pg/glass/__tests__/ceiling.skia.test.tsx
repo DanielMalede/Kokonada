@@ -4,7 +4,7 @@
 // Headless Skia has no runtime shader image filter (the phone's has), so here the layer blurs alone and the same shader is run
 // over its picture as the second step it is; InkCanvas.test.tsx holds how the layer hands that shader to the filter.
 import React from 'react';
-import { Fill, FilterMode, MipmapMode, Rect, Skia, TileMode, type SkImage, type SkRuntimeEffect } from '@shopify/react-native-skia';
+import { Fill, FilterMode, Image, MipmapMode, Rect, Skia, TileMode, type SkImage, type SkRuntimeEffect } from '@shopify/react-native-skia';
 import { rgbaString, srgbToHex } from '../../color/colour';
 import { BODY_WORDS, MOOD_ANCHORS, neutralPalette, type Theme } from '../../color/mood';
 import { InkField } from '../../ink/InkField';
@@ -36,24 +36,35 @@ const fillOf = (theme: Theme, look: LookName) => (look === 'blur' ? PEBBLE.theme
 
 const ceiling = Skia.RuntimeEffect.Make(CEILING_SKSL) as SkRuntimeEffect;
 
-/** The picture of the scene, and with a `look` what its ceiling makes of it (as the canvas does inside the tiles). */
-async function draw(theme: Theme, children: React.ReactNode, look: LookName | null = null): Promise<(x: number, y: number) => [number, number, number]> {
+/** A scene over the theme's ground, as a picture of the whole canvas. Whoever asks for it releases it. */
+async function picture(theme: Theme, children: React.ReactNode): Promise<SkImage> {
   const root = new SkiaSGRoot(Skia);
   await root.render(<><Fill color={rgbaString(PEBBLE.themes[theme].ground)} />{children}</>);
   const surface = Skia.Surface.MakeOffscreen(W, H)!;
   root.drawOnCanvas(surface.getCanvas());
   surface.flush();
-  let image: SkImage = surface.makeImageSnapshot();
+  const image = surface.makeImageSnapshot();
   root.unmount();
+  surface.dispose();
+  return image;
+}
+
+/** The pixels of the scene, and with a `look` what its ceiling makes of it. The ceiling is run inside the tile alone, as the canvas does: nothing is read outside it. */
+async function draw(theme: Theme, children: React.ReactNode, look: LookName | null = null): Promise<(x: number, y: number) => [number, number, number]> {
+  let image = await picture(theme, children);
   if (look) {
     const held = Skia.Surface.MakeOffscreen(W, H)!;
     const paint = Skia.Paint();
     paint.setShader(ceiling.makeShaderWithChildren([ceilingEdge(theme, look), theme === 'day' ? 1 : 0, look === 'blur' ? PEBBLE.elevation.glassBlur.saturate : 1], [image.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Nearest, MipmapMode.None)]));
-    held.getCanvas().drawPaint(paint);
+    held.getCanvas().drawRect(Skia.XYWHRect(TILE.x, TILE.y, TILE.width, TILE.height), paint);
     held.flush();
+    const scene = image;
     image = held.makeImageSnapshot();
+    scene.dispose();
+    held.dispose();
   }
   const px = image.readPixels(0, 0, { width: W, height: H, colorType: 4, alphaType: 1 }) as Uint8Array;
+  image.dispose();
   return (x, y) => [0, 1, 2].map((i) => px[4 * (y * W + x) + i] / 255) as [number, number, number];
 }
 
@@ -90,25 +101,28 @@ it('the shader compiles, and reads its three numbers by the names GlassLayer giv
   expect([0, 1, 2].map((i) => ceiling.getUniformName(i))).toEqual(['edge', 'day', 'vivid']);
 });
 
+/** The worst text over the ink of `l`, for each look and each of `scenes` drawn over it. The field is the slow part and the same under them all, so it is drawn once. */
+async function worstOver(theme: Theme, l: InkLive, scenes: Record<string, React.ReactNode>): Promise<Record<string, number>> {
+  const ink = await picture(theme, inkField(theme, l));
+  const worst: Record<string, number> = {};
+  for (const look of LOOKS) for (const [name, over] of Object.entries(scenes)) {
+    worst[`${look} ${name}`] = worstText(theme, look, await draw(theme, <><Image image={ink} x={0} y={0} width={W} height={H} fit="fill" />{over}<GlassLayer tiles={[TILE]} theme={theme} blur={look === 'blur'} /></>, look));
+  }
+  ink.dispose();
+  return worst;
+}
+const under = (worst: Record<string, number>) => Object.entries(worst).filter(([, c]) => !(c >= LEAST));
+
+// One palette to a test: all of them together outlast a slow runner's minute.
 describe.each(THEMES)('%s: text on a tile over the ink', (theme) => {
-  it.each(LOOKS)('%s: 4.5:1 for every text level, every palette and half way through every change', async (look) => {
-    const worst: Record<string, number> = {};
-    for (const [name, rgb] of PALETTES) {
-      const l = live(rgb(theme === 'day'), NO_PEBBLE);
-      worst[name] = worstText(theme, look, await draw(theme, <>{inkField(theme, l)}<GlassLayer tiles={[TILE]} theme={theme} blur={look === 'blur'} /></>, look));
-    }
-    expect(Object.entries(worst).filter(([, c]) => c < LEAST)).toEqual([]);
+  it.each(PALETTES)('4.5:1 for every text level, with blur and without: %s', async (_name, rgb) => {
+    expect(under(await worstOver(theme, live(rgb(theme === 'day'), NO_PEBBLE), { ink: null }))).toEqual([]);
   }, 60000);
 
-  it.each(LOOKS)('%s: 4.5:1 over the lit pebble too, at every mood, at rest and at its genesis glow', async (look) => {
-    const worst: Record<string, number> = {};
-    for (const m of MOOD_ANCHORS) {
-      for (const glow of [1, 1.8]) {
-        const l = live(livePalette(mood(m.valence, m.arousal), -1, theme === 'day'), { x: 195, y: 420, r: 124, ink: 1 }, glow);
-        worst[`${m.valence},${m.arousal} ${glow}`] = worstText(theme, look, await draw(theme, <>{inkField(theme, l)}<LivePebble live={l} theme={theme} through={() => null} /><GlassLayer tiles={[TILE]} theme={theme} blur={look === 'blur'} /></>, look));
-      }
-    }
-    expect(Object.entries(worst).filter(([, c]) => c < LEAST)).toEqual([]);
+  it.each(MOOD_ANCHORS.map((m) => [`${m.valence},${m.arousal}`, m] as const))('4.5:1 over the lit pebble too, with blur and without, at rest and at its genesis glow: mood %s', async (_name, m) => {
+    const lit = (glow: number) => live(livePalette(mood(m.valence, m.arousal), -1, theme === 'day'), { x: 195, y: 420, r: 124, ink: 1 }, glow);
+    const pebble = (glow: number) => <LivePebble live={lit(glow)} theme={theme} through={() => null} />;
+    expect(under(await worstOver(theme, lit(1), { 'at rest': pebble(1), 'at its glow': pebble(1.8) }))).toEqual([]);
   }, 60000);
 
   it('the pebble really is a danger: without the ceiling its light side takes the text under 4.5:1 at night', async () => {
