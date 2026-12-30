@@ -24,6 +24,8 @@ type EntranceProps = {
 
 /** The colour is told up to ten times a second while it changes (useMoodPalette): past this it has come to rest, or nearly. */
 const COLOUR_REST_MS = 300;
+/** The longest a measurement is held back while the colour goes on (UI-1177). */
+const HELD_AT_MOST_MS = 1000;
 /** Whether nothing but the mood colour is new: it moves nothing on the screen. */
 const onlyColour = (was: PGEnv, now: PGEnv): boolean => was !== now && (Object.keys(now) as (keyof PGEnv)[]).every((k) => k === 'palette' || k === 'mk' || was[k] === now[k]);
 
@@ -34,16 +36,26 @@ export function Entrance({ children, style, testID, covered = false, pointerEven
   const env = usePG();
   const drawn = useRef<{ env: PGEnv; children: React.ReactNode } | null>(null);
   const rest = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heldSince = useRef<number | null>(null);
   // Every screen stands in an entrance: whenever one is drawn again, a part of it may have come, gone or changed its size. A step of the
-  // colour is not that; but a step that also brought new children may hide a change in them, so the tiles measure once when it rests.
+  // colour is not that; but a step that also brought new children may hide a change in them, so the tiles measure once when it rests,
+  // and once a second while it does not.
   useLayoutEffect(() => {
     const was = drawn.current;
     drawn.current = { env, children };
     const colour = was !== null && onlyColour(was.env, env);
     if (colour && was.children === children) return;
     if (rest.current !== null) clearTimeout(rest.current);
-    rest.current = colour ? setTimeout(() => { rest.current = null; sink?.moved?.(); }, COLOUR_REST_MS) : null;
-    if (!colour) sink?.moved?.(true);
+    if (!colour) {
+      rest.current = null;
+      heldSince.current = null;
+      sink?.moved?.(true);
+      return;
+    }
+    const now = Date.now();
+    heldSince.current ??= now;
+    const left = Math.max(0, heldSince.current + HELD_AT_MOST_MS - now);
+    rest.current = setTimeout(() => { rest.current = null; heldSince.current = null; sink?.moved?.(); }, Math.min(COLOUR_REST_MS, left));
   });
   useEffect(() => () => { if (rest.current !== null) clearTimeout(rest.current); }, []);
   const around = useContext(EnterMotionContext);

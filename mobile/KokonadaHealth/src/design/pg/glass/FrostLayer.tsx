@@ -107,7 +107,9 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
   // Asked when the layer asks, after every layout effect of its commit; not a reason to ask again: a lock that comes up later does
   // not picture an open sheet anew.
   const copyAllowed = useFrostCopyAllowed();
-  const copier = useWindowCopier();
+  // RA-A43: read when the layer asks, so a new function from the root can never start a second picture.
+  const copier = useRef<WindowCopier | null>(null);
+  copier.current = useWindowCopier();
   const mayCopy = useRef<() => boolean>(() => false);
   // RA-A38: and only while the layer has not set off; once it has, the window holds the layer itself.
   mayCopy.current = () => copyAllowed(reducedMotion, dimmed) && (!gate || gate.waiting());
@@ -130,7 +132,7 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
   useEffect(() => {
     if (going) return undefined;
     let live = true;
-    capture(source, () => live, mayCopy.current() ? copier : null, () => !gate || gate.waiting())
+    capture(source, () => live, mayCopy.current() ? copier.current : null, () => !gate || gate.waiting())
       .then((shot) => {
         if (!shot) { if (live) gate?.settle(); return; }
         const { image, size } = shot;
@@ -147,7 +149,7 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
       // A phone that cannot picture the screen keeps the solid fill, which is a finished look of its own.
       .catch(() => { if (live) { setFrost(null); gate?.settle(); } });
     return () => { live = false; };
-  }, [source, t, dimmed, going, gate, copier]);
+  }, [source, t, dimmed, going, gate]);
 
   const scrim = useMemo(() => (frost && panel ? frostScrim(t, extremeUnder(frost, panel, theme)) : null), [frost, panel, t, theme]);
   if (!frost || !panel || !scrim) return null;

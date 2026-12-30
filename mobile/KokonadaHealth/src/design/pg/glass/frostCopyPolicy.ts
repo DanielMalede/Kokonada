@@ -17,8 +17,12 @@ let falling = 0;
 let toasts = 0;
 let leftAt = Number.NEGATIVE_INFINITY;
 let changedAt = Number.NEGATIVE_INFINITY;
+let rootLeftAt = Number.NEGATIVE_INFINITY;
+/** How long after a root went the next root's first key still counts as a change: it may take that long to come (RA-A44). */
+export const FROST_ROOT_GAP_MS = 2000;
 /** A clock that moved back (the phone's time was set) never makes something "just now" (RA-A41). */
-const recent = (at: number) => { const d = Date.now() - at; return d >= 0 && d < FROST_RECENT_MS; };
+const within = (at: number, ms: number) => { const d = Date.now() - at; return d >= 0 && d < ms; };
+const recent = (at: number) => within(at, FROST_RECENT_MS);
 
 /**
  * Said by every FrostLayer in a layout effect, so a layer that left in a commit is counted before a layer of the same commit asks
@@ -58,10 +62,12 @@ export function FrostCopyHoldProvider({ copier, held, stateKey, children }: { co
   const seen = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (seen.current !== null && seen.current !== stateKey) changedAt = Date.now();
+    // The first key of a root that came after another went (the next account, PebbleApp), even a second or two later.
+    if (seen.current === null && within(rootLeftAt, FROST_ROOT_GAP_MS)) changedAt = Date.now();
     seen.current = stateKey;
   }, [stateKey]);
   // A root that goes (the next account comes with its own, PebbleApp) is a change too: its last frame may still stand in the window.
-  useLayoutEffect(() => () => { changedAt = Date.now(); }, []);
+  useLayoutEffect(() => () => { changedAt = Date.now(); rootLeftAt = Date.now(); }, []);
   const value = React.useMemo(() => ({ held, copier }), [held, copier]);
   return React.createElement(HoldContext.Provider, { value }, children);
 }

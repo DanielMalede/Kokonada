@@ -332,4 +332,32 @@ describe('when the copy is not asked for', () => {
     await flush();
     expect(mockCopier.current).toHaveBeenCalledTimes(1);
   });
+
+  // RA-A44: the next root can take longer than a few frames to come (PebbleApp draws a plain ground, then builds the store); the
+  // last root's going still counts for its first layers.
+  it('RA-A44: a new root a second after the last one went: the walk', async () => {
+    const root = (id: string, child: React.ReactNode) => <FrostCopyHoldProvider key={id} copier={mockCopier.current} held={false} stateKey={`open|in:${id}`}>{child}</FrostCopyHoldProvider>;
+    const m = mount(root('a1', null));
+    later();
+    rerender(m, <></>);
+    clock += 1000;
+    rerender(m, root('a2', toast('t')));
+    await flush();
+    expect(mockCopier.current).not.toHaveBeenCalled();
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+  });
+
+  // RA-A43: the copier is read when the layer asks; a new function from the root never starts a second picture.
+  it('RA-A43: a new copier on a rerender of an open layer asks for nothing', async () => {
+    const m = mount(P(layer('a')));
+    await flush();
+    const first = mockCopier.current!;
+    expect(first).toHaveBeenCalledTimes(1);
+    mockCopier.current = jest.fn(async () => copyOf());
+    rerender(m, P(layer('a')));
+    await flush();
+    expect(mockCopier.current).not.toHaveBeenCalled();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
 });

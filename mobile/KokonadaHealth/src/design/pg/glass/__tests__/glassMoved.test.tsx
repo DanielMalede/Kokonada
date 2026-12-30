@@ -196,7 +196,7 @@ describe('UI-1175 a change of colour alone does not measure the tiles', () => {
   };
   const later = async (ms: number) => { await act(async () => { await new Promise<void>((ok) => { setTimeout(() => ok(), ms); }); }); };
 
-  const open = () => {
+  const open = (reads = true) => {
     const d = display();
     const c = clock();
     const seen = { renders: 0, tall: false };
@@ -208,13 +208,13 @@ describe('UI-1175 a change of colour alone does not measure the tiles', () => {
       seen.renders += 1;
       return <EnterView><View testID="over">{tall ? <View /> : null}</View><View testID="row"><Tile id="a" /></View></EnterView>;
     }
-    const page = <Page />;
+    const page = reads ? <Page /> : <EnterView><View testID="over" /><View testID="row"><Tile id="a" /></View></EnterView>;
     const on = (mood?: SurfaceMood) => <ScreenSurface screen="session" mood={mood} frame={d.frame} ticker={c.ticker}>{page}</ScreenSurface>;
     const m = mount(on(), env);
     const lay = layoutOf(m);
     lay(AT);
     d.run();
-    return { m, d, c, lay, seen, colour: () => rerender(m, on(COLOUR), env), grow: () => act(() => grow()) };
+    return { m, d, c, lay, seen, colour: (mood: SurfaceMood | undefined = COLOUR) => rerender(m, on(mood), env), grow: () => act(() => grow()) };
   };
 
   it('no tile is measured while the colour goes, and once when it has come to rest', async () => {
@@ -237,6 +237,48 @@ describe('UI-1175 a change of colour alone does not measure the tiles', () => {
     await later(400);
     s.d.run();
     expect(plates(s.m)[0]).toMatchObject({ y: 160 });
+  });
+
+  // UI-1177: the pass that was held back waits for the colour to rest, but no longer than a second.
+  describe('a colour that goes on and on', () => {
+    beforeEach(() => { jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] }); });
+    afterEach(() => { jest.useRealTimers(); });
+    const OTHER: SurfaceMood = { point: { valence: -0.75, arousal: -0.6 }, recency: 1 };
+    type Opened = ReturnType<typeof open>;
+    /** One step of the colour each 100 ms; the mood turns every half second, so it never rests. */
+    const run = (s: Opened, from: number, steps: number) => {
+      for (let i = from; i < from + steps; i++) {
+        if (i % 5 === 0) s.colour(i % 10 === 0 ? COLOUR : OTHER);
+        s.c.step();
+        act(() => { jest.advanceTimersByTime(100); });
+        s.d.run();
+      }
+    };
+
+    it('a change that came with a colour step is measured within a second, and then once a second at most', () => {
+      const s = open();
+      const measured = s.lay.measured();
+      s.colour();
+      s.lay.commit({ ...AT, over: [null, box(20, 40, 344, 80)], row: [null, box(20, 160, 344, 60)] });
+      act(() => { s.c.step(); s.grow(); });
+      run(s, 0, 8);
+      expect(s.lay.measured()).toBe(measured);
+      run(s, 8, 3);
+      expect(plates(s.m)[0]).toMatchObject({ y: 160 });
+      expect(s.lay.measured()).toBe(measured + 1);
+      run(s, 11, 20);
+      expect(s.lay.measured() - measured).toBeGreaterThanOrEqual(2);
+      expect(s.lay.measured() - measured).toBeLessThanOrEqual(3);
+    });
+
+    it('12 steps of colour alone, with nothing drawn anew in the entrance, measure nothing at any time', () => {
+      const s = open(false);
+      const measured = s.lay.measured();
+      run(s, 0, 12);
+      act(() => { jest.advanceTimersByTime(2000); });
+      s.d.run();
+      expect(s.lay.measured()).toBe(measured);
+    });
   });
 
   it('a page that changes for itself in the middle of it is measured at once', async () => {
