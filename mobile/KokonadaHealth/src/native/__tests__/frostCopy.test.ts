@@ -2,7 +2,8 @@
 // small as the frost uses it, off the main thread. The facade gives the copy as RGBA bytes, or null on anything else, at once
 // when there is no module, so the caller pictures the screen as before.
 import { NativeModules, Platform } from 'react-native';
-import { FROST_COPY_WAIT_MS, windowCopier } from '../frostCopy';
+import { windowCopier } from '../frostCopy';
+import { FROST_COPY_WAIT_MS } from '../../design/pg/glass/windowCopy';
 
 // RA-A32, RA-A37: the wait covers the measurement and the copy together, so it is the layer's (FrostLayer.copy.test.tsx); the
 // facade answers what the module answered, and a late answer is never a refusal.

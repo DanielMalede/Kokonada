@@ -10,7 +10,8 @@ import { FrostLayer } from '../FrostLayer';
 import { FROST_CELL_DP } from '../frost';
 import { FrostCopyHoldProvider, FROST_RECENT_MS } from '../frostCopyPolicy';
 import { FrostHoldContext } from '../FrostLayer';
-import { FROST_COPY_WAIT_MS } from '../../../../native/frostCopy';
+import { FrostGateContext, useFrostFirst, type FrostGate } from '../frostFirst';
+import { FROST_COPY_WAIT_MS } from '../windowCopy';
 
 const mockCapture = jest.fn();
 const mockMakeFrost = jest.fn();
@@ -28,7 +29,6 @@ jest.mock('@shopify/react-native-skia', () => {
   };
 });
 jest.mock('../frost', () => ({ ...jest.requireActual('../frost'), makeFrost: (...args: unknown[]) => mockMakeFrost(...args) }));
-jest.mock('../../../../native/frostCopy', () => ({ ...jest.requireActual('../../../../native/frostCopy'), windowCopier: () => mockCopier.current }));
 
 const W = 390;
 const H = 844;
@@ -37,8 +37,12 @@ const ROWS = Math.round(H / FROST_CELL_DP);
 const PANEL = { x: 22, y: 200, width: 346, height: 300 };
 const screen = { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 0, W, H) } as never;
 const layer = (key: string, source = screen) => <FrostLayer key={key} source={source} panel={PANEL} dimmed corners={{}} />;
+/** A toast: a layer with no scrim under it. */
+const toast = (key: string) => <FrostLayer key={key} source={screen} panel={PANEL} dimmed={false} corners={{}} />;
 const FROST = { uri: 'data:image/png;base64,AAAA', width: W, height: H, cols: 1, rows: 1, pixels: new Uint8Array([0, 0, 0, 255]) };
 const copyOf = () => ({ cols: COLS, rows: ROWS, rgba: new Uint8Array(COLS * ROWS * 4) });
+/** Every layer here stands under the root's hold, which hands it the copier (MB-886: the design system never reaches src/native). */
+const P = (el: React.ReactElement) => <FrostCopyHoldProvider copier={mockCopier.current} held={false} stateKey="open|in:a1">{el}</FrostCopyHoldProvider>;
 const flush = () => act(async () => { for (let i = 0; i < 4; i += 1) await Promise.resolve(); });
 
 let clock = 1_000_000;
@@ -60,7 +64,7 @@ describe('the picture from the window copy', () => {
   });
 
   it('asks for the source\'s box and the frost\'s grid, makes the picture from the bytes, and never walks the view tree', async () => {
-    mount(layer('a'));
+    mount(P(layer('a')));
     await flush();
     expect(mockCopier.current).toHaveBeenCalledWith({ x: 0, y: 0, width: W, height: H }, COLS, ROWS);
     expect(mockCapture).not.toHaveBeenCalled();
@@ -72,14 +76,14 @@ describe('the picture from the window copy', () => {
 
   it('no copy: the screen is pictured as before', async () => {
     mockCopier.current = jest.fn(async () => null);
-    mount(layer('a'));
+    mount(P(layer('a')));
     await flush();
     expect(mockCapture).toHaveBeenCalledTimes(1);
     expect(mockMakeImage).not.toHaveBeenCalled();
   });
 
   it('a source that cannot say where it is: as before', async () => {
-    mount(layer('a', {} as never));
+    mount(P(layer('a', {} as never)));
     await flush();
     expect(mockCopier.current).not.toHaveBeenCalled();
     expect(mockCapture).toHaveBeenCalledTimes(1);
@@ -87,15 +91,15 @@ describe('the picture from the window copy', () => {
 
   it('no module: the screen is pictured at once, in the same turn as today', () => {
     mockCopier.current = null;
-    mount(layer('a'));
+    mount(P(layer('a')));
     expect(mockCapture).toHaveBeenCalledTimes(1);
   });
 
   it('closed before the copy arrives: nothing is made from it, and nothing else is pictured', async () => {
     let arrive: (v: unknown) => void = () => undefined;
     mockCopier.current = jest.fn(() => new Promise((ok) => { arrive = ok; }));
-    const m = mount(layer('a'));
-    rerender(m, <></>);
+    const m = mount(P(layer('a')));
+    rerender(m, P(<></>));
     await act(async () => { arrive(copyOf()); });
     await flush();
     expect(mockMakeImage).not.toHaveBeenCalled();
@@ -104,10 +108,10 @@ describe('the picture from the window copy', () => {
   });
 
   it('fifty openings and closings: every picture made is released', async () => {
-    const m = mount(<></>);
+    const m = mount(P(<></>));
     for (let i = 1; i <= 50; i += 1) {
-      rerender(m, layer(`k${i}`)); await flush();
-      rerender(m, <></>); later(); await flush();
+      rerender(m, P(layer(`k${i}`))); await flush();
+      rerender(m, P(<></>)); later(); await flush();
     }
     expect(made.length).toBe(50);
     expect(made.filter((x) => x.dispose.mock.calls.length !== 1)).toEqual([]);
@@ -116,7 +120,7 @@ describe('the picture from the window copy', () => {
   // RA-A32: lateness alone never starts the walk; a copy that comes within the wait is the picture.
   it('a copy that answers after 200 ms: no walk, and the frost is made from the copy', async () => {
     mockCopier.current = jest.fn(() => new Promise((ok) => { setTimeout(() => ok(copyOf()), 200); }));
-    mount(layer('a'));
+    mount(P(layer('a')));
     await wait(260);
     await flush();
     expect(mockCapture).not.toHaveBeenCalled();
@@ -127,7 +131,7 @@ describe('the picture from the window copy', () => {
   it('a copy later than the wait: no walk, nothing made, the solid fill stays', async () => {
     let arrive: (v: unknown) => void = () => undefined;
     mockCopier.current = jest.fn(() => new Promise((ok) => { arrive = ok; }));
-    mount(layer('a'));
+    mount(P(layer('a')));
     await wait(FROST_COPY_WAIT_MS + 60);
     await act(async () => { arrive(copyOf()); });
     await flush();
@@ -139,7 +143,7 @@ describe('the picture from the window copy', () => {
   // RA-A37: the measurement is inside the same wait.
   it('a measurement that never answers is given up within the wait, without a walk', async () => {
     const mute = { measureInWindow: () => undefined } as never;
-    mount(layer('a', mute));
+    mount(P(layer('a', mute)));
     await wait(FROST_COPY_WAIT_MS + 60);
     await flush();
     expect(mockCopier.current).not.toHaveBeenCalled();
@@ -150,21 +154,21 @@ describe('the picture from the window copy', () => {
   it('a walk that throws at once is a failed picture, not a thrown effect', async () => {
     mockCopier.current = null;
     mockCapture.mockImplementation(() => { throw new TypeError('not a function'); });
-    expect(() => mount(layer('a'))).not.toThrow();
+    expect(() => mount(P(layer('a')))).not.toThrow();
     await flush();
     expect(mockMakeFrost).not.toHaveBeenCalled();
   });
 
   it('the module refuses: the walk, as before', async () => {
     mockCopier.current = jest.fn(async () => { throw new Error('no surface'); });
-    mount(layer('a'));
+    mount(P(layer('a')));
     await flush();
     expect(mockCapture).toHaveBeenCalledTimes(1);
   });
 
   it('in a development build, each opening says how it was pictured and how long the copy took', async () => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    mount(layer('a'));
+    mount(P(layer('a')));
     await flush();
     expect(log.mock.calls.filter((c) => /^\[koko-frost\] copy \d+ms$/.test(String(c[0])))).toHaveLength(1);
     log.mockRestore();
@@ -184,10 +188,10 @@ describe('when the copy is not asked for', () => {
   });
 
   it('one sheet replaced by another in the same commit: the new one walks', async () => {
-    const m = mount(layer('a'));
+    const m = mount(P(layer('a')));
     await flush();
     expect(mockCopier.current).toHaveBeenCalledTimes(1);
-    rerender(m, layer('b'));
+    rerender(m, P(layer('b')));
     await flush();
     expect(mockCopier.current).toHaveBeenCalledTimes(1);
     expect(mockCapture).toHaveBeenCalledTimes(1);
@@ -196,48 +200,135 @@ describe('when the copy is not asked for', () => {
   it('opened while another layer is still falling: it walks', async () => {
     const leaving = { kept: { frost: FROST as never, panel: PANEL }, leaving: true };
     const falling = <FrostHoldContext.Provider value={leaving}>{layer('old')}</FrostHoldContext.Provider>;
-    const m = mount(falling);
+    const m = mount(P(falling));
     later();
-    rerender(m, <>{falling}{layer('toast')}</>);
+    rerender(m, P(<>{falling}{layer('toast')}</>));
     await flush();
     expect(mockCopier.current).not.toHaveBeenCalled();
     expect(mockCapture).toHaveBeenCalledTimes(1);
   });
 
   it('a dialog over a sheet that stays open: the copy', async () => {
-    const m = mount(<>{layer('sheet')}</>);
+    const m = mount(P(<>{layer('sheet')}</>));
     await flush();
     later();
-    rerender(m, <>{layer('sheet')}{layer('dialog')}</>);
+    rerender(m, P(<>{layer('sheet')}{layer('dialog')}</>));
     await flush();
     expect(mockCopier.current).toHaveBeenCalledTimes(2);
     expect(mockCapture).not.toHaveBeenCalled();
   });
 
   it('reduced motion: the walk from the start', async () => {
-    mount(layer('a'), { reducedMotion: true });
+    mount(P(layer('a')), { reducedMotion: true });
     await flush();
     expect(mockCopier.current).not.toHaveBeenCalled();
     expect(mockCapture).toHaveBeenCalledTimes(1);
   });
 
+  // RA-A38: once the layer has set off (the 90 ms ceiling passed, or it is already drawn), the window holds the layer itself.
+  // RA-A42: the real gate, as a sheet's first opening has it: expected in the layer's layout effect, still waiting when it asks.
+  it('a first opening behind the real gate copies and never walks', async () => {
+    function Gated({ children }: { children: React.ReactNode }) {
+      const { gate } = useFrostFirst(true);
+      return <FrostGateContext.Provider value={gate}>{children}</FrostGateContext.Provider>;
+    }
+    mount(P(<Gated>{layer('a')}</Gated>));
+    await flush();
+    expect(mockCopier.current).toHaveBeenCalledTimes(1);
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it('no root hold (the lab, a bare mount): no copier, the old way', async () => {
+    mount(layer('a'));
+    await flush();
+    expect(mockCopier.current).not.toHaveBeenCalled();
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it('RA-A38: a layer that has already set off walks', async () => {
+    const gate: FrostGate = { expect: () => undefined, settle: () => undefined, waiting: () => false };
+    mount(P(<FrostGateContext.Provider value={gate}>{layer('a')}</FrostGateContext.Provider>));
+    await flush();
+    expect(mockCopier.current).not.toHaveBeenCalled();
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it('RA-A38: a layer that sets off while it is measured gives the copy up and keeps its fill', async () => {
+    let waiting = true;
+    const gate: FrostGate = { expect: () => undefined, settle: () => undefined, waiting: () => waiting };
+    let answer: () => void = () => undefined;
+    const slow = { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => { answer = () => cb(0, 0, W, H); } } as never;
+    mount(P(<FrostGateContext.Provider value={gate}>{layer('a', slow)}</FrostGateContext.Provider>));
+    await flush();
+    waiting = false;
+    await act(async () => { answer(); });
+    await flush();
+    expect(mockCopier.current).not.toHaveBeenCalled();
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  // RA-A40: a toast that stands, or is leaving, is in the window when a sheet or a dialog opens; the toast itself may copy.
+  it('RA-A40: a toast standing, then a sheet: the sheet does not copy', async () => {
+    const m = mount(P(<>{toast('t')}</>));
+    await flush();
+    expect(mockCopier.current).toHaveBeenCalledTimes(1);
+    later();
+    rerender(m, P(<>{toast('t')}{layer('sheet')}</>));
+    await flush();
+    expect(mockCopier.current).toHaveBeenCalledTimes(1);
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it('RA-A40: a toast on its own copies: it does not block its own copy', async () => {
+    mount(P(<>{toast('t')}</>));
+    await flush();
+    expect(mockCopier.current).toHaveBeenCalledTimes(1);
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  // RA-A41: a clock that moved back (the phone's time was set) never makes a long-gone layer "just left".
+  it('RA-A41: a clock that moved back is not "just now"', async () => {
+    const m = mount(P(layer('a')));
+    await flush();
+    rerender(m, P(<></>));
+    clock -= FROST_RECENT_MS * 40;
+    rerender(m, P(layer('b')));
+    await flush();
+    expect(mockCopier.current).toHaveBeenCalledTimes(2);
+  });
+
   // SP-27, MB-1004: never while the app is locked, nor just after the lock or the account changed.
   it('locked: the copier is not called', async () => {
-    mount(<FrostCopyHoldProvider held stateKey="in|locked">{layer('a')}</FrostCopyHoldProvider>);
+    mount(<FrostCopyHoldProvider copier={mockCopier.current} held stateKey="in|locked">{layer('a')}</FrostCopyHoldProvider>);
     await flush();
     expect(mockCopier.current).not.toHaveBeenCalled();
     expect(mockCapture).toHaveBeenCalledTimes(1);
   });
 
   it('a toast just after the lock or the account changed: the walk; a while later, the copy', async () => {
-    const m = mount(<FrostCopyHoldProvider held={false} stateKey="in|open">{null}</FrostCopyHoldProvider>);
+    const m = mount(<FrostCopyHoldProvider copier={mockCopier.current} held={false} stateKey="in|open">{null}</FrostCopyHoldProvider>);
     later();
-    rerender(m, <FrostCopyHoldProvider held={false} stateKey="out|open">{layer('toast')}</FrostCopyHoldProvider>);
+    rerender(m, <FrostCopyHoldProvider copier={mockCopier.current} held={false} stateKey="out|open">{layer('toast')}</FrostCopyHoldProvider>);
     await flush();
     expect(mockCopier.current).not.toHaveBeenCalled();
-    rerender(m, <FrostCopyHoldProvider held={false} stateKey="out|open">{null}</FrostCopyHoldProvider>);
+    rerender(m, <FrostCopyHoldProvider copier={mockCopier.current} held={false} stateKey="out|open">{null}</FrostCopyHoldProvider>);
     later();
-    rerender(m, <FrostCopyHoldProvider held={false} stateKey="out|open">{layer('toast2')}</FrostCopyHoldProvider>);
+    rerender(m, <FrostCopyHoldProvider copier={mockCopier.current} held={false} stateKey="out|open">{layer('toast2')}</FrostCopyHoldProvider>);
+    await flush();
+    expect(mockCopier.current).toHaveBeenCalledTimes(1);
+  });
+
+  // The app's root is keyed by the account's store (PebbleApp): the next account comes with a new root, whose first key it is.
+  it('MB-1008: a new root in place of the last one (another account): the walk; a while later, the copy', async () => {
+    const root = (id: string, child: React.ReactNode) => <FrostCopyHoldProvider key={id} copier={mockCopier.current} held={false} stateKey={`open|in:${id}`}>{child}</FrostCopyHoldProvider>;
+    const m = mount(root('a1', null));
+    later();
+    rerender(m, root('a2', layer('toast')));
+    await flush();
+    expect(mockCopier.current).not.toHaveBeenCalled();
+    rerender(m, root('a2', null));
+    later();
+    rerender(m, root('a2', layer('toast2')));
     await flush();
     expect(mockCopier.current).toHaveBeenCalledTimes(1);
   });

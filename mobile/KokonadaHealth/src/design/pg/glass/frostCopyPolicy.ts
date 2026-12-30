@@ -3,50 +3,74 @@
 // support to rights to delete, a moment to its share, a toast after a closing sheet) (RA-A33); and the lock screen, or the screen
 // of an account that just changed (SP-27, MB-1004). Then, and under reduced motion, where layers come and go without a fall, the
 // glass pictures the screen the old way, which draws the tree as it now stands. A dialog over a sheet that stays open may use the
-// copy: that sheet is what lies behind it.
-import React, { createContext, useContext, useLayoutEffect } from 'react';
+// copy: that sheet is what lies behind it. A toast that stands or is leaving is in the window too, so a layer with a scrim (a sheet,
+// a dialog) does not copy while one is there (RA-A40); a toast does not count itself. Android's illustrated sheets (SystemSheet)
+// have no FrostLayer and are not counted: the app's build always has the native dialogs (deviceServices: systemDialogs 'native'),
+// so they are drawn only in tests and the lab.
+import React, { createContext, useContext, useLayoutEffect, useRef } from 'react';
+import type { WindowCopier } from './windowCopy';
 
 /** How long after a layer left, or after the lock or the account changed, the last drawn frame may still show it: a few frames. */
 export const FROST_RECENT_MS = 250;
 
 let falling = 0;
+let toasts = 0;
 let leftAt = Number.NEGATIVE_INFINITY;
 let changedAt = Number.NEGATIVE_INFINITY;
-const recent = (at: number) => Date.now() - at < FROST_RECENT_MS;
+/** A clock that moved back (the phone's time was set) never makes something "just now" (RA-A41). */
+const recent = (at: number) => { const d = Date.now() - at; return d >= 0 && d < FROST_RECENT_MS; };
 
 /**
  * Said by every FrostLayer in a layout effect, so a layer that left in a commit is counted before a layer of the same commit asks
  * (the passive effects, where it asks, run after every layout effect). Gives back what its cleanup says.
  */
-export function frostLayerPresent(going: boolean): () => void {
+export function frostLayerPresent(going: boolean, toast: boolean): () => void {
   if (going) falling += 1;
+  if (toast) toasts += 1;
   return () => {
     if (going) falling -= 1;
+    if (toast) toasts -= 1;
     leftAt = Date.now();
   };
 }
 
-type Hold = { held: boolean };
-const HoldContext = createContext<Hold>({ held: false });
+type Hold = { held: boolean; copier: WindowCopier | null };
+/** Without the root's hold (the lab, a bare mount) there is no copier, and the glass pictures the screen the old way. */
+const HoldContext = createContext<Hold>({ held: false, copier: null });
 
-/** True when the copy may be asked for now. */
-export function useFrostCopyAllowed(): (reducedMotion: boolean) => boolean {
+/** The copier the root handed in, or null. */
+export function useWindowCopier(): WindowCopier | null {
+  return useContext(HoldContext).copier;
+}
+
+/** True when the copy may be asked for now; `dimmed`: the asking layer has a scrim (a sheet, a dialog), and a toast stands in its way. */
+export function useFrostCopyAllowed(): (reducedMotion: boolean, dimmed: boolean) => boolean {
   const { held } = useContext(HoldContext);
-  return (reducedMotion) => !reducedMotion && !held && falling === 0 && !recent(leftAt) && !recent(changedAt);
+  return (reducedMotion, dimmed) => !reducedMotion && !held && falling === 0 && !(dimmed && toasts > 0) && !recent(leftAt) && !recent(changedAt);
 }
 
 /**
- * Given by the root: `held` while the app is locked or covered, and `stateKey`, which changes whenever the lock state or the
- * account does. A change is noted in a layout effect, before the layers of the same commit ask.
+ * Given by the root: the window copier (src/native, N-15; null without the module), `held` while the app is locked or covered, and
+ * `stateKey`, which changes whenever the lock state or the account does. A change is noted in a layout effect, before the layers of
+ * the same commit ask; the app's first key is no change, the first key of a root that took another's place is.
  */
-export function FrostCopyHoldProvider({ held, stateKey, children }: { held: boolean; stateKey: string; children: React.ReactNode }) {
-  useLayoutEffect(() => { changedAt = Date.now(); }, [stateKey]);
-  const value = React.useMemo(() => ({ held }), [held]);
+export function FrostCopyHoldProvider({ copier, held, stateKey, children }: { copier: WindowCopier | null; held: boolean; stateKey: string; children: React.ReactNode }) {
+  const seen = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (seen.current !== null && seen.current !== stateKey) changedAt = Date.now();
+    seen.current = stateKey;
+  }, [stateKey]);
+  // A root that goes (the next account comes with its own, PebbleApp) is a change too: its last frame may still stand in the window.
+  useLayoutEffect(() => () => { changedAt = Date.now(); }, []);
+  const value = React.useMemo(() => ({ held, copier }), [held, copier]);
   return React.createElement(HoldContext.Provider, { value }, children);
 }
 
-/** The root's word for FrostCopyHoldProvider: held while the lock is up or shown or the app is covered, keyed by lock and account. */
-export function frostHoldOf(s: { locked: boolean; applock: boolean; covered: boolean; signedIn: boolean }): { held: boolean; stateKey: string } {
+/**
+ * The root's word for FrostCopyHoldProvider: held while the lock is up or shown or the app is covered, keyed by lock and account.
+ * The key holds the session's id, so one account straight to another is a change (MB-1008); it is compared, never printed.
+ */
+export function frostHoldOf(s: { locked: boolean; applock: boolean; covered: boolean; sessionId: string | null }): { held: boolean; stateKey: string } {
   const held = s.locked || s.applock || s.covered;
-  return { held, stateKey: `${s.signedIn ? 'in' : 'out'}|${held ? 'held' : 'open'}` };
+  return { held, stateKey: `${held ? 'held' : 'open'}|${s.sessionId === null ? 'out' : `in:${s.sessionId}`}` };
 }

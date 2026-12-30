@@ -4,21 +4,14 @@
 // owner's phone). The pixels stay in memory: an int array over the bridge, never a file and never base64; the module keeps nothing.
 // Null when the module refuses, and no copier at all without the module, so the glass pictures the screen as it did before. The wait
 // is the layer's (FrostLayer): it covers the measurement too, and a copy that is late is not a refusal (RA-A32, RA-A37).
+// The root hands the copier to the glass (PebbleRoot → FrostCopyHoldProvider); the shapes are the glass's own, imported as types.
+import type { Box, WindowCopier, WindowCopy } from '../design/pg/glass/windowCopy';
 import { call, nativeModule } from './nativeModule';
+
+export type { Box, WindowCopier, WindowCopy };
 
 type Native = { copyWindow(x: number, y: number, width: number, height: number, cols: number, rows: number): Promise<unknown> };
 
-/**
- * How long a layer takes a copy that is late. The layer rises on its solid fill at the 90 ms ceiling (frostFirst.ts) and fades a
- * late picture in, so a copy within this wait still turns it to glass; after it, the solid fill stays. A late copy never starts the
- * old walk, which would put the main thread's long stall back where the copy was meant to take it away.
- */
-export const FROST_COPY_WAIT_MS = 500;
-
-export type Box = { x: number; y: number; width: number; height: number };
-/** RGBA, one byte a channel, unpremultiplied (Bitmap.getPixels), row by row. */
-export type WindowCopy = { cols: number; rows: number; rgba: Uint8Array };
-export type WindowCopier = (box: Box, cols: number, rows: number) => Promise<WindowCopy | null>;
 
 const BYTE = 0xff;
 const sane = (n: number) => Number.isFinite(n);

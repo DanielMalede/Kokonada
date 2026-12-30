@@ -51,13 +51,6 @@ function firstStrong(p: string, skipIsolates: boolean): 'ltr' | 'rtl' | null {
 
 const paragraphNeeds = (p: string) => RTL_LETTER.test(p) && (firstStrong(p, true) !== 'rtl' || firstStrong(p, false) === 'ltr');
 
-/** The first paragraph of a line (a Text's children, nested text included) holds right-to-left letters and starts Latin. */
-export function needsRtlLead(children: React.ReactNode): boolean {
-  const text = textOf(children);
-  if (!RTL_LETTER.test(text)) return false;
-  return paragraphNeeds(text.split(PARAGRAPH)[0]);
-}
-
 /**
  * The children as they are to be drawn in a right-to-left app: a right-to-left mark at the start of each paragraph that needs one.
  * The same children, by reference, when none does.

@@ -4,8 +4,8 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Image, PixelRatio, StyleSheet, View, type ViewStyle } from 'react-native';
 import { AlphaType, ColorType, makeImageFromView, Skia, type SkImage } from '@shopify/react-native-skia';
-import { FROST_COPY_WAIT_MS, windowCopier, type Box, type WindowCopier } from '../../../native/frostCopy';
-import { frostLayerPresent, useFrostCopyAllowed } from './frostCopyPolicy';
+import { FROST_COPY_WAIT_MS, type Box, type WindowCopier } from './windowCopy';
+import { frostLayerPresent, useFrostCopyAllowed, useWindowCopier } from './frostCopyPolicy';
 import { frostLook } from '../components/glassStyle';
 import { BORDER_DP } from '../components/metrics';
 import { usePG } from '../theme/PGProvider';
@@ -61,11 +61,12 @@ type Copied = Shot | 'refused' | 'late';
  * Android's copy of the window, at the frost's grid (MB-886). The measurement and the copy share one wait (RA-A37); what comes after
  * it is dropped and nothing is made from it.
  */
-function copied(source: React.ComponentRef<typeof View>, copier: WindowCopier, live: () => boolean): Promise<Copied> {
+function copied(source: React.ComponentRef<typeof View>, copier: WindowCopier, live: () => boolean, early: () => boolean): Promise<Copied> {
   let over = false;
   const ask = async (): Promise<Copied> => {
     const box = await boxOf(source);
-    if (over || !live()) return 'late';
+    // RA-A38: set off while it was measured: the window may hold the layer now, and its fill stays.
+    if (over || !live() || !early()) return 'late';
     if (!box) return 'refused';
     const { cols, rows } = frostGrid(box.width, box.height);
     const copy = await copier(box, cols, rows);
@@ -89,12 +90,11 @@ const trace = (way: Way, started: number) => {
  * the wrong thing, the walk starts at once, in the same turn as it always did. Only a refusal falls back to the walk; a late copy
  * leaves the solid fill (RA-A32). A layer that has closed asks for nothing more.
  */
-function capture(source: React.ComponentRef<typeof View>, live: () => boolean, mayCopy: boolean): Promise<Shot | null> {
-  const copier = mayCopy ? windowCopier() : null;
+function capture(source: React.ComponentRef<typeof View>, live: () => boolean, copier: WindowCopier | null, early: () => boolean): Promise<Shot | null> {
   const started = Date.now();
   const walk = () => walked(source).then((shot) => { if (live()) trace(shot ? 'walk' : 'none', started); return shot; });
   if (!copier) return walk();
-  return copied(source, copier, live).then((got) => {
+  return copied(source, copier, live, early).then((got) => {
     if (got === 'refused') return live() ? walk() : null;
     if (got === 'late') { if (live()) trace('none', started); return null; }
     trace('copy', started);
@@ -107,8 +107,10 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
   // Asked when the layer asks, after every layout effect of its commit; not a reason to ask again: a lock that comes up later does
   // not picture an open sheet anew.
   const copyAllowed = useFrostCopyAllowed();
+  const copier = useWindowCopier();
   const mayCopy = useRef<() => boolean>(() => false);
-  mayCopy.current = () => copyAllowed(reducedMotion);
+  // RA-A38: and only while the layer has not set off; once it has, the window holds the layer itself.
+  mayCopy.current = () => copyAllowed(reducedMotion, dimmed) && (!gate || gate.waiting());
   const hold = useContext(FrostHoldContext);
   const gate = useContext(FrostGateContext);
   const last = hold?.leaving ? hold : null;
@@ -123,12 +125,12 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
   // Said in a layout effect: the layer asks in its own effects and in its first layout, and both come after this.
   useLayoutEffect(() => { if (!going) gate?.expect(); }, [going, gate]);
   // Counted in a layout effect too, so a layer that leaves in a commit is known to a layer of that commit before it asks (RA-A33).
-  useLayoutEffect(() => frostLayerPresent(going), [going]);
+  useLayoutEffect(() => frostLayerPresent(going, !dimmed), [going, dimmed]);
 
   useEffect(() => {
     if (going) return undefined;
     let live = true;
-    capture(source, () => live, mayCopy.current())
+    capture(source, () => live, mayCopy.current() ? copier : null, () => !gate || gate.waiting())
       .then((shot) => {
         if (!shot) { if (live) gate?.settle(); return; }
         const { image, size } = shot;
@@ -145,7 +147,7 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
       // A phone that cannot picture the screen keeps the solid fill, which is a finished look of its own.
       .catch(() => { if (live) { setFrost(null); gate?.settle(); } });
     return () => { live = false; };
-  }, [source, t, dimmed, going, gate]);
+  }, [source, t, dimmed, going, gate, copier]);
 
   const scrim = useMemo(() => (frost && panel ? frostScrim(t, extremeUnder(frost, panel, theme)) : null), [frost, panel, t, theme]);
   if (!frost || !panel || !scrim) return null;
