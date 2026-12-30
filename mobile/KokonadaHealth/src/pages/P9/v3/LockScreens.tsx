@@ -13,6 +13,7 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { Card, CardTitle, PageScroll, Para } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import { useOnce } from './useOnce';
+import { CENTRED_PEBBLE_TAIL } from './metrics';
 import { todayText } from '../../../i18n/v3/format';
 
 export function LockPreviewScreen() {
@@ -51,7 +52,7 @@ export function AppLockScreen() {
   };
   return (
     <PageScroll testID="applock" top={0} pinned footer={<PrimaryButton label={tr('applock.open')} busy={once.busy} onPress={() => { void open(); }} />}>
-      <PebbleSpace />
+      <PebbleSpace tail={CENTRED_PEBBLE_TAIL} />
       <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr('applock.title')}</PGText>
       <Para style={{ textAlign: 'center' }}>{tr('applock.sub')}{playing ? ` ${tr('applock.music')}` : ''}</Para>
     </PageScroll>

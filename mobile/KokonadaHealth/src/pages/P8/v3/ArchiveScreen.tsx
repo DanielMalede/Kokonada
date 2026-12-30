@@ -3,7 +3,7 @@
 // the moments waiting to sync above them; the loading bars, the error, the empty state; and the 7-day view (the average
 // pebble of each day, the map of the week's points, the count of sets, the disclaimer). The moment sheet and the
 // pending / delete dialogs live in MomentSheet.tsx; the root imports them from here.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
@@ -18,10 +18,10 @@ import { usePG } from '../../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { AvatarButton, pointsOf } from '../../P3/v3/PageAvatar';
 import { EnterView } from '../../../design/pg/motion/Enter';
-import { clockZoneOf, daysAgo, groupByDay, isFirstWeek, subKeyOf, timeOf, weekDays, weekPoints, weekSetCount, weekSummary, type DayGroup } from './archiveModel';
+import { clockZoneOf, daysAgo, firstRows, groupByDay, isFirstWeek, subKeyOf, timeOf, weekDays, weekPoints, weekSetCount, weekSummary, type DayGroup } from './archiveModel';
 import { phoneZone } from '../../../state/v3/phoneZone';
 import { pm } from '../../pageMetrics';
-import { EMPTY_TOP, NONE_TOP, WEEK_TILES_GAP } from './metrics';
+import { EMPTY_TOP, FIRST_ROWS, NONE_TOP, WEEK_TILES_GAP } from './metrics';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { MiniLayer, useMiniExtra, useMiniShown } from '../../MiniOver';
 
@@ -148,8 +148,20 @@ function MoreRow() {
   );
 }
 
+/** T-4: false in a list's first frame, true from the next one. The first screenful is mounted first and the rest right after: thirty rows at
+ *  once held the first frame back. */
+function useRest(): boolean {
+  const [rest, setRest] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setRest(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return rest;
+}
+
 function Moments({ groups, pending, lang }: { groups: DayGroup<MomentSummary>[]; pending: PendingMoment[]; lang: 'he' | 'en' }) {
   const tr = useT();
+  const rest = useRest();
   return (
     <View style={{ gap: pm.n6 }}>
       <OwedDeletes />
@@ -159,13 +171,13 @@ function Moments({ groups, pending, lang }: { groups: DayGroup<MomentSummary>[];
           {pending.map((m) => <PendingRow key={m.clientId} m={m} />)}
         </>
       ) : null}
-      {groups.map((g) => (
+      {(rest ? groups : firstRows(groups, FIRST_ROWS)).map((g) => (
         <React.Fragment key={g.key}>
           <SectionHead testID="day-label">{dayLabel(g, lang, tr)}</SectionHead>
           {g.items.map((m) => <MomentRow key={m.momentId} m={m} />)}
         </React.Fragment>
       ))}
-      <MoreRow />
+      {rest ? <MoreRow /> : null}
     </View>
   );
 }
@@ -303,9 +315,13 @@ export function ArchiveScreen({ now }: { now?: Date }) {
   const hasList = items.length > 0 && state !== 'empty';
   // A list the person emptied (the last moment deleted) stays a list: its tabs, "no moments here right now" and the way to make a set (L566).
   const none = !items.length && (state === 'list' || state === 'empty');
-  // The key is what is drawn (skeleton, error, first-run, none, week or list) and the tab, never the load state, so a list that is on the screen
-  // is not replaced by a skeleton nor played in again when it is read again (C-11, LOOK-3 7).
+  // What is drawn: the skeleton, the error, first-run, none, week or list. Never the load state, so a list on the screen is not replaced by a
+  // skeleton when it is read again (C-11, LOOK-3 7).
   const kind = loading ? 'loading' : state === 'error' && !holds ? 'error' : state === 'empty' && !holds ? 'empty' : tab === 'week' && hasList ? 'week' : none ? 'none' : 'list';
+  // T-4: the entrance is keyed by skeleton or content alone, so a tab change and a second read play nothing. Content that is there from the
+  // start comes in with the page (`joins`); content that takes the skeleton's place plays the prototype's entrance (L87 .enter), never a pop.
+  const sawSkeleton = useRef(false);
+  if (kind === 'loading') sawSkeleton.current = true;
   const body = (() => {
     if (kind === 'loading') return <Skeleton />;
     if (kind === 'error') {
@@ -356,7 +372,7 @@ export function ArchiveScreen({ now }: { now?: Date }) {
         {hasList || kind === 'none' ? (
           <Segmented testID="archive-tabs" items={[{ id: 'moments', label: tr('archive.moments') }, { id: 'week', label: tr('archive.tab.week') }]} value={tab} onChange={(id) => setTab(id as 'moments' | 'week')} />
         ) : null}
-        <EnterView joins key={`${kind}-${tab}`} style={{ flex: 0 }}>{body}</EnterView>
+        <EnterView joins={kind === 'loading' || !sawSkeleton.current} key={kind === 'loading' ? 'loading' : 'content'} style={{ flex: 0 }}>{body}</EnterView>
       </ScreenFrame>
       <MiniLayer onHeight={setMiniHeight} />
     </View>

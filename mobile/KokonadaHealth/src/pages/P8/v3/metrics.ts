@@ -6,3 +6,5 @@ export const EMPTY_TOP = 150;
 export const NONE_TOP = 120;
 /** The sets of the week and the resting heart rate stand 14 apart (`gap:14px`, L571). */
 export const WEEK_TILES_GAP = 14;
+/** The first screenful of the list: these rows are in its first frame, the rest follow a frame later (T-4). */
+export const FIRST_ROWS = 8;

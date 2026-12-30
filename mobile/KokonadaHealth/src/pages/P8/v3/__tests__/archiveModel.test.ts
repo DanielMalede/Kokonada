@@ -47,6 +47,17 @@ describe('week set count', () => {
 });
 
 describe('weekSummary (L573: the sentence beside the map)', () => {
+  // The words are a count ('most of your points were pleasant'), so the side is the side of most points, not of their mean.
+  it('one far pleasant point does not outweigh two slightly unpleasant ones', () => {
+    expect(weekSummary([{ x: 0.9, y: 0.1 }, { x: -0.1, y: 0.1 }, { x: -0.2, y: 0.1 }])).toMatchObject({ pleasant: false });
+  });
+  it('one far unpleasant point does not outweigh two slightly pleasant ones', () => {
+    expect(weekSummary([{ x: -0.9, y: 0.1 }, { x: 0.1, y: 0.1 }, { x: 0.2, y: 0.1 }])).toMatchObject({ pleasant: true });
+  });
+  it('with no majority on either side the mean decides', () => {
+    expect(weekSummary([{ x: 0.9, y: 0 }, { x: 0.1, y: 0 }, { x: -0.1, y: 0 }, { x: -0.2, y: 0 }])).toMatchObject({ pleasant: true });
+    expect(weekSummary([{ x: -0.9, y: 0 }, { x: 0, y: 0 }, { x: 0.1, y: 0 }])).toMatchObject({ pleasant: false });
+  });
   it('under three points: how many there are, and that the picture comes from three', () => {
     expect(weekSummary([])).toEqual({ kind: 'few', n: 0 });
     expect(weekSummary([{ x: 0.3, y: 0.1 }, { x: 0.2, y: 0.1 }])).toEqual({ kind: 'few', n: 2 });

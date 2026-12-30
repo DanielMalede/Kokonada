@@ -11,6 +11,7 @@ import { StatusBarNote, useUi } from '../../app/ui/primitives';
 import { SystemInsetsContext } from '../../design/v2/insets/systemInsets';
 import { BannerContext } from '../../app/ui/surfaceScreen';
 import { offlineLineOf } from './offlineBar';
+import { PictureCache } from '../../pages/P3/v3/PictureCache';
 import { phoneLeaves } from './androidBack';
 import { navLift } from '../../design/pg/components/metrics';
 import { lineOf } from '../../state/v3/boardHeader';
@@ -261,6 +262,7 @@ export function PebbleRoot() {
 
   return (
     <View testID="v3-root" style={{ flex: 1, direction: lang === 'he' ? 'rtl' : 'ltr' }}>
+    <PictureCache />
     <FrostCopyHoldProvider copier={copier} {...frostHoldOf({ locked, applock: screen === 'applock', covered, sessionId })}>
     <SurfaceScreenContext.Provider value={surface}>
     <BannerContext.Provider value={offline !== null}>

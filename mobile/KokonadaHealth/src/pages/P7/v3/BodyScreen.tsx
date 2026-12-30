@@ -7,6 +7,7 @@ import { Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useAppStore, useT } from '../../../app/AppContext';
 import { GlassPanel, Glyph, Notice, PrimaryButton, ScreenFrame, Skeleton, Txt, useUi } from '../../../app/ui/primitives';
+import { FirstRead } from '../../../app/ui/FirstRead';
 import { PebbleSpace } from '../../../app/ui/Pebble';
 import { aiNoticeKeys } from '../../../state/v3/pebbleFace';
 import { bodyReading, type BodyReading } from '../../../state/v3/bodyReading';
@@ -28,7 +29,7 @@ import type { StrKey } from '../../../i18n/v3/t';
 import { pm } from '../../pageMetrics';
 import { MiniLayer, useMiniExtra, useMiniShown } from '../../MiniOver';
 import { useSecureScreen } from '../../../native/secureScreen';
-import { BODY_BLOCK_GAP, BODY_FADE, BODY_INSET_DIFF, BODY_RISE } from './metrics';
+import { BODY_BLOCK_GAP, BODY_FADE, BODY_INSET_DIFF, BODY_RISE, BODY_CAPTION_TAIL } from './metrics';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -61,31 +62,38 @@ export function pebbleNumberInk(palette: { p: string; a: string }, theme: 'day' 
 
 /** What the pebble says (L550): the live number in the pebble's serif 40 (a dash when the reading is too old), the body word
  *  when there is a state but no number. In the pebble's ink (L552); the pebble itself is never driven by it (DEC-207). */
-function PebbleReading({ bpm, dash, word }: { bpm: number | null; dash: boolean; word: string | null }) {
+function PebbleReading({ bpm, dash, word, captioned }: { bpm: number | null; dash: boolean; word: string | null; /** A caption follows under the number. */ captioned: boolean }) {
   const { palette, mk } = usePG();
   const { theme } = useUi();
   const text = bpm !== null ? String(bpm) : dash ? '—' : word;
-  if (!text) return <PebbleSpace />;
+  const tail = captioned ? BODY_CAPTION_TAIL : undefined;
+  if (!text) return <PebbleSpace tail={tail} />;
   const ink = pebbleNumberInk(palette, theme, mk);
   const node = (
     <PGText step="voice.l" testID={bpm !== null ? 'pebble-bpm' : 'pebble-word'} color={ink.color}
       style={[{ textAlign: 'center' }, ink.shadow ? { textShadowColor: rgbaString(PEBBLE.elevation.shareCardShadow.color, 0.7), textShadowRadius: 8, textShadowOffset: { width: 0, height: 1 } } : null, ink.color === INK ? { textShadowRadius: 0 } : null]}>{text}</PGText>
   );
   return (
-    <PebbleSpace fallback={<View style={{ alignItems: 'center' }}>{node}</View>}>
+    <PebbleSpace tail={tail} fallback={<View style={{ alignItems: 'center' }}>{node}</View>}>
       {({ cx, cy }) => <View pointerEvents="none" style={{ position: 'absolute', left: cx - 60, width: 120, top: cy - 23, alignItems: 'center' }}>{node}</View>}
     </PebbleSpace>
   );
 }
 
 /** Under the pebble (L551): "per minute · live" or the reading's age; "no recent reading" when it is too old. */
+const CAPTION = { textAlign: 'center', marginBottom: -layout.gap } as const;
+
 function PebbleCaption({ reading }: { reading: BodyReading | null }) {
   const tr = useT();
   if (!reading) return null;
-  if (reading.age === 'old' || reading.bpm === null) return reading.age === 'old' ? <Txt v="caption" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.noReading')}</Txt> : null;
+  // The frame puts its gap between the head and the list; the caption gives it back, so the readings start 24 under the pebble (L550: 300).
+  if (reading.age === 'old' || reading.bpm === null) return reading.age === 'old' ? <Txt v="caption" tone={2} style={CAPTION}>{tr('bodyScr.noReading')}</Txt> : null;
   const when = reading.age === 'live' ? tr('bodyScr.liveWord') : reading.age === 'min' ? tr('bodyScr.age.min', { n: reading.ageN }) : tr('bodyScr.age.hours', { n: reading.ageN });
-  return <Txt v="caption" tone={2} testID="pebble-caption" style={{ textAlign: 'center' }}>{tr('bodyScr.bpm')} · {when}</Txt>;
+  return <Txt v="caption" tone={2} testID="pebble-caption" style={CAPTION}>{tr('bodyScr.bpm')} · {when}</Txt>;
 }
+
+/** Whether PebbleCaption says anything for this reading: the age of an old one, or the unit and age under a number. */
+const captionOf = (reading: BodyReading | null): boolean => !!reading && (reading.age === 'old' || reading.bpm !== null);
 
 /** The source a refresh reads (L551: Garmin Connect when it is linked, else Health Connect): what the held reading says, else what is connected here. */
 export function syncSourceOf(data: Pick<PulseStateV3, 'body' | 'restingHr'> | null, hcOn: boolean): 'garmin_connect' | 'health_connect' | null {
@@ -277,6 +285,7 @@ export function BodyScreen() {
     return () => clearInterval(id);
   }, [active, fast]);
   const loading = pulse.state === 'loading';
+  const { fontScale } = usePG();
   const sources = (strap ? 1 : 0) + (hcGrant === 'all' || hcGrant === 'partial' ? 1 : 0) + (pulse.data?.restingHr?.source === 'garmin_connect' ? 1 : 0);
 
   // The answer to a refresh is a toast (L799); a failure is said in the status line under the title.
@@ -307,31 +316,26 @@ export function BodyScreen() {
   }
 
   // The first read, with nothing on the screen yet: the title and the four tiles. A refresh over a reading keeps the reading.
-  if (loading && !pulse.data) {
-    return (
-      <View style={{ flex: 1 }}>
-        <BodyFrame miniShown={miniShown} miniExtra={miniExtra} head={<TitleRow refreshLabel={tr('bodyScr.syncing')} disabled onRefresh={() => undefined} showRefresh />}>
-          <BodySkeleton />
-        </BodyFrame>
-        <MiniLayer onHeight={setMiniHeight} />
-      </View>
-    );
-  }
-
+  const waiting = loading && !pulse.data;
   return (
     <View style={{ flex: 1 }}>
       <BodyFrame miniShown={miniShown} miniExtra={miniExtra}
         head={(
           <>
             <TitleRow refreshLabel={tr(loading ? 'bodyScr.syncing' : 'bodyScr.refresh')} disabled={loading} onRefresh={() => { void refresh(); }} showRefresh />
-            <StatusLine pulse={pulse} lost={lost} syncing={loading} failed={pulse.state === 'error'} hcOn={hcGrant === 'all' || hcGrant === 'partial'} hcImport={hcImport} />
-            <PebbleReading bpm={reading?.bpm ?? null} dash={reading?.age === 'old'} word={word ? tr(`body.${word}` as StrKey) : null} />
-            <PebbleCaption reading={reading} />
+            <FirstRead waiting={waiting} fades>
+              <StatusLine pulse={pulse} lost={lost} syncing={loading} failed={pulse.state === 'error'} hcOn={hcGrant === 'all' || hcGrant === 'partial'} hcImport={hcImport} />
+              <PebbleReading bpm={reading?.bpm ?? null} dash={reading?.age === 'old'} word={word ? tr(`body.${word}` as StrKey) : null} captioned={captionOf(reading)} />
+              <PebbleCaption reading={reading} />
+            </FirstRead>
           </>
         )}>
-        {pulse.data ? <Reading data={pulse.data} sources={Math.max(1, sources)} reading={reading} lost={lost} /> : <Txt v="voiceS" role="text" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.noReading')}</Txt>}
-        <Notice text={aiNoticeKeys(word).map((k) => tr(k)).join(' ')} />
-        <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4, paddingHorizontal: space.s8 }}>{tr('bodyScr.notMedical')}</Txt>
+        {/* The block's own gap: the scroll's, or the page's where the whole page scrolls (BodyFrame). */}
+        <FirstRead waiting={waiting} skeleton={<BodySkeleton />} gap={fontScale >= LARGE_TEXT ? layout.gap : BODY_BLOCK_GAP}>
+          {pulse.data ? <Reading data={pulse.data} sources={Math.max(1, sources)} reading={reading} lost={lost} /> : <Txt v="voiceS" role="text" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.noReading')}</Txt>}
+          <Notice text={aiNoticeKeys(word).map((k) => tr(k)).join(' ')} />
+          <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4, paddingHorizontal: space.s8 }}>{tr('bodyScr.notMedical')}</Txt>
+        </FirstRead>
       </BodyFrame>
       <MiniLayer onHeight={setMiniHeight} />
     </View>

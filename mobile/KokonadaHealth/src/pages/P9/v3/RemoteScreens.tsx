@@ -10,6 +10,7 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
 import type { StrKey } from '../../../i18n/v3/t';
 import { GlassCta, PageScroll, Para } from './kit';
+import { PLAIN_PEBBLE_TAIL } from './metrics';
 
 /** L934-936: the button that is not the way on opens support for an account deleted from elsewhere, and the "not me" dialog for another phone. */
 const COPY: Record<'deleted' | 'signed_out' | 'other_phone', { title: StrKey; body: StrKey; go: StrKey; notme?: StrKey; opens?: 'support' | 'notme2' }> = {
@@ -31,7 +32,7 @@ export function RemoteScreen() {
         {c.notme ? <GlassCta label={tr(c.notme)} onPress={() => a.openSheet({ kind: c.opens ?? 'notme2' })} /> : null}
       </View>
     )}>
-      <PebbleSpace />
+      <PebbleSpace tail={PLAIN_PEBBLE_TAIL} />
       <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr(c.title)}</PGText>
       <Para size={16} line={1.55}>{tr(owed ? 'remote.out.bodyOwed' : c.body)}</Para>
     </PageScroll>
@@ -51,7 +52,7 @@ export function TermsNoScreen() {
         </View>
       </View>
     )}>
-      <PebbleSpace />
+      <PebbleSpace tail={PLAIN_PEBBLE_TAIL} />
       <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr('termsno.title')}</PGText>
       <Para size={16} line={1.55}>{tr('termsno.body')}</Para>
     </PageScroll>

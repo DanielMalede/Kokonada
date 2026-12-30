@@ -17,7 +17,8 @@ import { SectionHead, ToggleRow, BackBar } from '../../../app/ui/primitives';
 import { stylesLine } from './GenresSheet';
 import { Group, PageScroll, Pill, Row, Tile } from './kit';
 import { VarietyRow } from './VarietyRow';
-import { LoadingPage } from './LoadingPage';
+import { FirstRead } from '../../../app/ui/FirstRead';
+import { LoadingTiles } from './LoadingPage';
 import { radius, space, spacing } from '../../../app/theme/pebble';
 import type { SetLenMin } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -67,10 +68,11 @@ function OfflineTile({ text }: { text: string }) {
 // The first read not done and no plan held: the lit tiles of the prototype (L919), never offline (UI-1105).
 export function MusicScreen() {
   const loading = useApp((s) => !s.ready && s.online && !s.nextPlan);
-  return loading ? <LoadingPage id="music" title="music.title" /> : <MusicBody />;
+  return <MusicBody loading={loading} />;
 }
 
-function MusicBody() {
+// One page from the first frame, as the vault's.
+function MusicBody({ loading }: { loading: boolean }) {
   const tr = useT();
   const a = useActions();
   const online = useApp((s) => s.online);
@@ -81,41 +83,43 @@ function MusicBody() {
     <PageScroll testID="music">
       <BackBar label={tr('nav.you')} onPress={() => a.back()} />
       <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr('music.title')}</PGText>
-      <PGText step="label" tone={2} style={{ textAlign: 'left', marginTop: -space.s4 - space.s2 }}>{tr('music.sub')}</PGText>
-      {!online ? <OfflineTile text={tr('music.offline')} /> : null}
+      <FirstRead waiting={loading} skeleton={<LoadingTiles id="music" />}>
+        <PGText step="label" tone={2} style={{ textAlign: 'left', marginTop: -space.s4 - space.s2 }}>{tr('music.sub')}</PGText>
+        {!online ? <OfflineTile text={tr('music.offline')} /> : null}
 
-      <SectionHead>{tr('music.provider')}</SectionHead>
-      <Group><ProviderRow /></Group>
+        <SectionHead>{tr('music.provider')}</SectionHead>
+        <Group><ProviderRow /></Group>
 
-      <SectionHead>{tr('music.set')}</SectionHead>
-      <Group testID="group-set">
-        <VarietyRow />
-        <SetLength />
-        <Row testID="music-styles" title={tr('music.styles')} sub={stylesLine(plan, tr)} chevron onPress={() => a.openSheet({ kind: 'genres' })} />
-        <Row title={tr('music.explicit')} sub={tr('music.explicitBody')} />
-      </Group>
+        <SectionHead>{tr('music.set')}</SectionHead>
+        <Group testID="group-set">
+          <VarietyRow />
+          <SetLength />
+          <Row testID="music-styles" title={tr('music.styles')} sub={stylesLine(plan, tr)} chevron onPress={() => a.openSheet({ kind: 'genres' })} />
+          <Row title={tr('music.explicit')} sub={tr('music.explicitBody')} />
+        </Group>
 
-      <SectionHead>{tr('music.learning')}</SectionHead>
-      <Group>
-        <Row title={tr('learned.title')} sub={tr('music.learnedSub')} chevron onPress={() => a.go('learned')} />
-      </Group>
+        <SectionHead>{tr('music.learning')}</SectionHead>
+        <Group>
+          <Row title={tr('learned.title')} sub={tr('music.learnedSub')} chevron onPress={() => a.go('learned')} />
+        </Group>
 
-      <SectionHead>{tr('music.during')}</SectionHead>
-      <Group>
-        <ToggleRow testID="music-keep-order" title={tr('music.keepOrder')} value={keepOrder} sub={tr(keepOrder ? 'music.keepOrderOn' : 'music.keepOrderOff')}
-          onChange={() => { void a.setPrefs({ keepOrder: !keepOrder }); }} />
-      </Group>
+        <SectionHead>{tr('music.during')}</SectionHead>
+        <Group>
+          <ToggleRow testID="music-keep-order" title={tr('music.keepOrder')} value={keepOrder} sub={tr(keepOrder ? 'music.keepOrderOn' : 'music.keepOrderOff')}
+            onChange={() => { void a.setPrefs({ keepOrder: !keepOrder }); }} />
+        </Group>
 
-      <SectionHead>{tr('music.bgHead')}</SectionHead>
-      <Group>
-        <ToggleRow testID="music-bg" title={tr('music.bgTitle')} value={bgOffers} sub={tr(bgOffers ? 'music.bgOn' : 'music.bgOff')} onChange={() => { void a.bgToggle(); }} />
-        {bgOffers ? <Row testID="music-battery" title={tr('music.battery')} sub={tr('music.batterySub')} chevron onPress={() => { void Linking.openSettings(); }} /> : null}
-      </Group>
-      <View style={{ gap: space.s8 }}>
-        <PGText step="caption" tone={3} style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>{tr('music.bgIntro')}</PGText>
-        {!strap ? <PGText step="caption" tone={3} style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>{tr('music.bgNoStrap')}</PGText> : null}
-      </View>
-      <PGText step="caption" tone={3} testID="music-data-note" style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>{tr('music.dataNote')}</PGText>
+        <SectionHead>{tr('music.bgHead')}</SectionHead>
+        <Group>
+          <ToggleRow testID="music-bg" title={tr('music.bgTitle')} value={bgOffers} sub={tr(bgOffers ? 'music.bgOn' : 'music.bgOff')} onChange={() => { void a.bgToggle(); }} />
+          {bgOffers ? <Row testID="music-battery" title={tr('music.battery')} sub={tr('music.batterySub')} chevron onPress={() => { void Linking.openSettings(); }} /> : null}
+        </Group>
+        <View style={{ gap: space.s8 }}>
+          <PGText step="caption" tone={3} style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>{tr('music.bgIntro')}</PGText>
+          {!strap ? <PGText step="caption" tone={3} style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>{tr('music.bgNoStrap')}</PGText> : null}
+        </View>
+        <PGText step="caption" tone={3} testID="music-data-note" style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>{tr('music.dataNote')}</PGText>
+      </FirstRead>
     </PageScroll>
     </View>
   );

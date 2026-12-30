@@ -8,6 +8,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, BackBar, Skeleton } from '../../../app/ui/primitives';
+import { FirstRead } from '../../../app/ui/FirstRead';
 import { PGText } from '../../../design/pg/components/PGText';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { radius, space, spacing } from '../../../app/theme/pebble';
@@ -40,6 +41,12 @@ export function LearnedScreen() {
     setConfirm(false);
   };
 
+  const keep = (
+    <PGText step="caption" tone={3} style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>
+      {tr('learned.keep')} {tr('learned.rowsNote')}
+    </PGText>
+  );
+
   return (
     <View style={{ flex: 1 }}>
       <PageScroll testID="learned" covered={confirm}>
@@ -49,31 +56,34 @@ export function LearnedScreen() {
         <PGText step="label" tone={2} style={{ textAlign: 'left', lineHeight: 14 * 1.55, marginTop: -space.s4 - space.s2 }}>{tr('learned.intro')}</PGText>
         {!reachable ? <Tile text={tr('learned.offline')} live /> : null}
         {/* Loading: the tiles with the light passing over them; a failed load says so and offers the retry; both only while there is nothing held to show. */}
-        {(learned.state === 'idle' || learned.state === 'loading') && !learned.facets.length ? (
-          <View testID="learned-loading" style={{ gap: space.s8 }}>
-            {Array.from({ length: SKELETON_ROWS }, (_, i) => <Skeleton key={i} testID="learned-skeleton" heightDp={SKELETON_ROW} radius={radius.tile} />)}
-          </View>
-        ) : null}
-        {learned.state === 'error' ? (
-          <View testID="learned-error" style={{ gap: space.s8 }}>
-            <Tile text={tr('learned.error')} live />
-            <GlassCta small testID="learned-retry" label={tr('common.tryAgain')} onPress={() => { void a.loadLearned(); }} />
-          </View>
-        ) : null}
-        {learned.state === 'empty' ? <Tile text={tr('learned.empty')} line={1.55} /> : null}
-        {learned.facets.length > 0 && learned.state !== 'empty' ? (
-          <Group testID="learned-rows">
-            {learned.facets.map((f) => (
-              <Row key={f.facetKey} title={isLearnedKey(f.copyKey) ? tr(f.copyKey) : tr('learned.row.unknown')}
-                sub={[f.fromMoments ? tr('learned.fromMoments', { n: f.fromMoments }) : '', f.fromAnswers ? tr('learned.fromAnswers', { n: f.fromAnswers }) : '', f.fromHeart ? tr('learned.fromHeart.note') : ''].filter(Boolean).join(' · ')}
-                trailing={<Pill testID="learned-forget" label={tr('learned.forget')} disabled={!reachable} onPress={() => { void a.forgetFacet(f.facetKey); }} />} />
-            ))}
-          </Group>
-        ) : null}
-        <PGText step="caption" tone={3} style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>
-          {tr('learned.keep')} {tr('learned.rowsNote')}
-        </PGText>
-        {learned.state === 'list' ? <GlassCta testID="learned-reset" label={tr('learned.resetAll')} disabled={!reachable} onPress={() => setConfirm(true)} /> : null}
+        <FirstRead waiting={(learned.state === 'idle' || learned.state === 'loading') && !learned.facets.length}
+          skeleton={(
+            <>
+              <View testID="learned-loading" style={{ gap: space.s8 }}>
+                {Array.from({ length: SKELETON_ROWS }, (_, i) => <Skeleton key={i} testID="learned-skeleton" heightDp={SKELETON_ROW} radius={radius.tile} />)}
+              </View>
+              {keep}
+            </>
+          )}>
+          {learned.state === 'error' ? (
+            <View testID="learned-error" style={{ gap: space.s8 }}>
+              <Tile text={tr('learned.error')} live />
+              <GlassCta small testID="learned-retry" label={tr('common.tryAgain')} onPress={() => { void a.loadLearned(); }} />
+            </View>
+          ) : null}
+          {learned.state === 'empty' ? <Tile text={tr('learned.empty')} line={1.55} /> : null}
+          {learned.facets.length > 0 && learned.state !== 'empty' ? (
+            <Group testID="learned-rows">
+              {learned.facets.map((f) => (
+                <Row key={f.facetKey} title={isLearnedKey(f.copyKey) ? tr(f.copyKey) : tr('learned.row.unknown')}
+                  sub={[f.fromMoments ? tr('learned.fromMoments', { n: f.fromMoments }) : '', f.fromAnswers ? tr('learned.fromAnswers', { n: f.fromAnswers }) : '', f.fromHeart ? tr('learned.fromHeart.note') : ''].filter(Boolean).join(' · ')}
+                  trailing={<Pill testID="learned-forget" label={tr('learned.forget')} disabled={!reachable} onPress={() => { void a.forgetFacet(f.facetKey); }} />} />
+              ))}
+            </Group>
+          ) : null}
+          {keep}
+          {learned.state === 'list' ? <GlassCta testID="learned-reset" label={tr('learned.resetAll')} disabled={!reachable} onPress={() => setConfirm(true)} /> : null}
+        </FirstRead>
       </PageScroll>
       {confirm ? (
         <ErasureDialog

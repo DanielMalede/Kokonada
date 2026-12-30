@@ -13,6 +13,7 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
 import { Card, GlassCta, LinkButton, PageScroll, Para } from './kit';
 import { useOnce } from './useOnce';
+import { CENTRED_PEBBLE_TAIL } from './metrics';
 import { dayText } from '../../../i18n/v3/format';
 import type { DeleteOutcome } from '../../../state/v3/accountSlice';
 
@@ -53,7 +54,7 @@ export function DelPendScreen() {
         {queued ? <LinkButton centered label={tr('delpend.cancel')} onPress={() => { void once.run(() => a.cancelDeletion().catch(() => 'unavailable' as const)); }} /> : null}
       </View>
     )}>
-      <PebbleSpace />
+      <PebbleSpace tail={CENTRED_PEBBLE_TAIL} />
       <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr(del.phase === 'busy' ? 'delpend.busy' : waiting ? 'delpend.waiting' : 'delpend.title')}</PGText>
       {queued ? null : <Para size={16} line={1.55} style={CENTRED}>{tr('delpend.step1')}</Para>}
       {unknown ? <Para size={16} line={1.55} live testID="delpend-unknown" style={CENTRED}>{tr('delpend.unknown')}</Para> : null}

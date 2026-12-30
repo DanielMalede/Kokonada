@@ -39,6 +39,10 @@ export const DIRECTIONAL: readonly GlyphName[] = ['back', 'chevron'];
 /** .ico: 22. */
 export const GLYPH_DP = PEBBLE.layout.tabBar.iconDp;
 
+/** Both directions are an array: a `transform` taken away (`undefined`) after an array reaches React Native as null, and its check calls forEach on it (a crash on the phone). */
+const MIRRORED = [{ scaleX: -1 }];
+const AS_DRAWN = [{ scaleX: 1 }];
+
 export type PGGlyphProps = { name: GlyphName; sizeDp?: number; /** The text level it takes its ink from. */ tone?: 1 | 2 | 3; color?: string; opacity?: number; testID?: string };
 
 export function PGGlyph({ name, sizeDp = GLYPH_DP, tone = 1, color, opacity, testID }: PGGlyphProps) {
@@ -51,7 +55,7 @@ export function PGGlyph({ name, sizeDp = GLYPH_DP, tone = 1, color, opacity, tes
       accessible={false}
       accessibilityElementsHidden
       importantForAccessibility="no"
-      style={{ width: sizeDp, height: sizeDp, tintColor: color ?? rgbaString(t.text[tone]), opacity, transform: DIRECTIONAL.includes(name) && !isRTL ? [{ scaleX: -1 }] : undefined }}
+      style={{ width: sizeDp, height: sizeDp, tintColor: color ?? rgbaString(t.text[tone]), opacity, transform: DIRECTIONAL.includes(name) && !isRTL ? MIRRORED : AS_DRAWN }}
     />
   );
 }
@@ -64,6 +68,8 @@ const DIRECTIONS = {
   up: require('../../../../assets/glyphs/dir-up.png'),
 } as const satisfies Record<string, ImageSourcePropType>;
 export type DirectionName = keyof typeof DIRECTIONS;
+/** Every picture these components draw, for the app to have them decoded before a page asks (pages/P3/v3/PictureCache). */
+export const PICTURE_SOURCES: readonly ImageSourcePropType[] = [...Object.values(SOURCES), ...Object.values(DIRECTIONS)];
 export const DIRECTION_NAMES = Object.keys(DIRECTIONS) as DirectionName[];
 const DIRECTION_BOX = { width: 40, height: 24 };
 
@@ -72,7 +78,7 @@ export function DirectionGlyph({ name, testID }: { name: DirectionName; testID?:
   const { t, isRTL } = usePG();
   return (
     <Image testID={testID} source={DIRECTIONS[name]} fadeDuration={0} accessible={false} accessibilityElementsHidden importantForAccessibility="no"
-      style={{ ...DIRECTION_BOX, tintColor: rgbaString(t.text[1]), opacity: 0.8, transform: isRTL ? undefined : [{ scaleX: -1 }] }} />
+      style={{ ...DIRECTION_BOX, tintColor: rgbaString(t.text[1]), opacity: 0.8, transform: isRTL ? AS_DRAWN : MIRRORED }} />
   );
 }
 

@@ -90,21 +90,21 @@ describe('archive: the last moment is deleted (finding 3)', () => {
 });
 
 describe('archive: the entrance plays once (C-11)', () => {
-  // An entrance that "joins" the screen's own does not play: it is there with it. The screen's one entrance is the only one that plays.
+  // An entrance that "joins" the screen's own does not play: it is there with it. The screen's one entrance plays, and, since T-4 (phone, 2026-12-30:
+  // the list popped in at full strength), one more for the list that takes the skeleton's place. Nothing plays after that (ArchiveEntry.test).
   const plays = (root: Node) => root.findAll((n) => n.type === Entrance && !n.props.joins).length;
 
-  it('one entrance when the archive opens, and none when the list takes the skeleton\'s place, the tab changes or the list is read again', async () => {
+  it('the screen\'s entrance when the archive opens, one for the list that takes the skeleton\'s place, and none for a tab change or a second read', async () => {
     const h = await harness({ granted: true });
     h.srv.moments.push(moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }]), moment('b', at(2, 9, 12), [{ x: -0.3, y: -0.2 }]));
     const r = await h.mount(<ArchiveScreen now={NOW} />);
-    expect(plays(r.root)).toBe(1);
     await flush();
     expect(byTestId(r.root, 'moment-row')).toHaveLength(2);
-    expect(plays(r.root)).toBe(1);
+    expect(plays(r.root)).toBe(2);
     await press(r.root, '7 ימים');
-    expect(plays(r.root)).toBe(1);
+    expect(plays(r.root)).toBe(2);
     await setMoments(h, { state: 'loading' });
-    expect(plays(r.root)).toBe(1);
+    expect(plays(r.root)).toBe(2);
   });
 });
 

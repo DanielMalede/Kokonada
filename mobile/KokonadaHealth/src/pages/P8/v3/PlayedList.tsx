@@ -45,9 +45,10 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }
   const { c } = useUi();
   const playLabel = useSpotifyLabel('play');
   const openLabel = useSpotifyLabel('open');
+  // Each state has its own key: Android kept the loading view's label on the ready list that took its view (seen on the phone).
   if (view.state === 'idle' || view.state === 'loading') {
     return (
-      <View testID="played-loading" accessibilityLiveRegion="polite" accessibilityLabel={tr('played.loading')} style={{ gap: space.s8 }}>
+      <View key="played-loading" testID="played-loading" accessibilityLiveRegion="polite" accessibilityLabel={tr('played.loading')} style={{ gap: space.s8 }}>
         {[0, 1, 2].map((i) => <Skeleton key={i} testID="played-skeleton" heightDp={THUMB + 8} radius={12} />)}
       </View>
     );
@@ -57,7 +58,7 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }
     // Connecting again is the Spotify screen's job; for a refusal that will not change, a retry would only repeat it.
     const canRetry = code !== 'SPOTIFY_NOT_CONNECTED' && code !== 'NOT_FOUND';
     return (
-      <View testID="played-failed" accessibilityLiveRegion="polite" style={{ gap: space.s4, alignItems: 'flex-start' }}>
+      <View key="played-failed" testID="played-failed" accessibilityLiveRegion="polite" style={{ gap: space.s4, alignItems: 'flex-start' }}>
         <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{tr(`played.fail.${code}` as StrKey)}</Txt>
         {canRetry ? <QuietButton testID="played-retry" label={tr('common.tryAgain')} onPress={onRetry} /> : null}
       </View>
@@ -91,7 +92,7 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }
     );
   });
   return (
-    <View testID="played-ready" style={{ gap: space.s4 }}>
+    <View key="played-ready" testID="played-ready" style={{ gap: space.s4 }}>
       {variant === 'group' ? <RowGroup testID="played-rows">{rows}</RowGroup> : rows}
       {rows.length ? <GlassButton testID="played-open-spotify" size="pill" caps label={openLabel} onPress={onOpenSpotify} style={{ alignSelf: 'flex-start' }} /> : null}
       {!view.complete ? (

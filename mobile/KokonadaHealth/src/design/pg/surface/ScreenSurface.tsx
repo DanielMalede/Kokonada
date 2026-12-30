@@ -147,8 +147,18 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
     setGlass((prev) => (sameRects(prev, next) ? prev : next));
   }, [registry, movers]);
   const flushGlass = useCallback(() => { scheduled.current = null; tellCanvas(); }, [tellCanvas]);
+  // T-3: the canvas hears at the end of the task the reports came in (a layout's onLayout, a scroll event), not on the next frame of the
+  // display: a busy JavaScript thread holds that frame back, and an old plate stood where no tile was any more. The frame stays asked
+  // for as well, for a task that never ends in a microtask (a test's synchronous act).
   const queueGlass = useCallback(() => {
-    if (scheduled.current === null && !measuring.current) scheduled.current = frameRef.current.request(flushGlass);
+    if (scheduled.current !== null || measuring.current) return;
+    const handle = frameRef.current.request(flushGlass);
+    scheduled.current = handle;
+    void Promise.resolve().then(() => {
+      if (scheduled.current !== handle) return;
+      frameRef.current.cancel(handle);
+      flushGlass();
+    });
   }, [flushGlass]);
   // One commit draws several entrances again: the first has the tiles measure at once, for all of them; the others leave it to the next frame.
   const justTold = useRef(false);
@@ -163,7 +173,16 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
   }, []);
   const sink = useMemo<GlassSink>(() => ({
     set(id, rect) { const taken = registry.set(id, rect); queueGlass(); return taken; },
-    remove(id) { registry.remove(id); laidOut.current = true; queueGlass(); }, // what stood after it may have moved up
+    // T-5: the plate leaves the canvas now, in the commit that removed its tile (it is said in a layout effect), and does not wait for
+    // a frame of the display, which a busy JavaScript thread holds back for hundreds of ms. What stood after it may have moved up: that
+    // is measured on the next frame, as before.
+    remove(id) {
+      registry.remove(id);
+      const next = registry.rects();
+      setGlass((prev) => (sameRects(prev, next) ? prev : next));
+      laidOut.current = true;
+      queueGlass();
+    },
     origin: () => origin.current,
     backdrop: () => behind.current,
     moved(committed = false) {

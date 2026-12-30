@@ -152,9 +152,10 @@ describe('the icons', () => {
   it('an arrow points the other way in English; the transport does not', () => {
     const flip = (name: (typeof GLYPH_NAMES)[number], direction: 'rtl' | 'ltr') => flat(mount(<PGGlyph name={name} />, { direction }).root.findByType(Image).props.style).transform;
     expect(DIRECTIONAL).toEqual(['back', 'chevron']);
-    expect(flip('back', 'rtl')).toBeUndefined();
+    // As drawn is an array too: a transform that is taken away crashes the phone when the language changes (PGGlyph.direction.test.tsx).
+    expect(flip('back', 'rtl')).toEqual([{ scaleX: 1 }]);
     expect(flip('back', 'ltr')).toEqual([{ scaleX: -1 }]);
-    expect(flip('next', 'ltr')).toBeUndefined();
+    expect(flip('next', 'ltr')).toEqual([{ scaleX: 1 }]);
   });
   it('a back bar and an icon button are 48dp presses with a name', () => {
     const { root } = mount(<><BackBar label="חזרה" onPress={noop} /><IconButton icon="close" accessibilityLabel="סגירה" onPress={noop} /><SheetHead title="הסט הבא" onClose={noop} closeLabel="סגירת הגיליון" /></>);
@@ -317,7 +318,7 @@ describe('large text and the keyboard', () => {
     expect(DIRECTION_NAMES).toEqual(['upsoft', 'auto', 'stay', 'down', 'up']);
     const look = (direction: 'rtl' | 'ltr') => flat(byTestId(mount(<DirectionGlyph name="up" testID="d" />, { direction }).root, 'd').props.style);
     expect(look('rtl')).toMatchObject({ width: 40, height: 24, opacity: 0.8 });
-    expect(look('rtl').transform).toBeUndefined();
+    expect(look('rtl').transform).toEqual([{ scaleX: 1 }]);
     expect(look('ltr').transform).toEqual([{ scaleX: -1 }]);
   });
 });

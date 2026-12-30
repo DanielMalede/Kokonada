@@ -11,6 +11,7 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { APP_VERSION } from '../../../appVersion';
 import { space } from '../../../app/theme/pebble';
 import { Group, PageScroll, Row } from './kit';
+import { ABOUT_PEBBLE_TAIL } from './metrics';
 import { BackBar } from '../../../app/ui/primitives';
 
 const ROW_MIN = 58;
@@ -21,7 +22,7 @@ export function AboutScreen() {
   return (
     <PageScroll testID="about" top={46}>
       <BackBar label={tr('nav.you')} onPress={() => a.back()} />
-      <PebbleSpace />
+      <PebbleSpace tail={ABOUT_PEBBLE_TAIL} />
       <View style={{ alignItems: 'center', gap: space.s2 }}>
         <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">Kokonada</PGText>
         <PGText step="caption" tone={3} testID="about-version" style={{ textAlign: 'center' }}>{tr('about.version', { v: APP_VERSION })}</PGText>

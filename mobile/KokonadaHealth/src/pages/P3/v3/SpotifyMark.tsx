@@ -19,6 +19,8 @@ const LOGO = {
   night: require('../../../../assets/brand/spotify/Spotify_Full_Logo_RGB_White.png'),
   day: require('../../../../assets/brand/spotify/Spotify_Full_Logo_RGB_Black.png'),
 };
+/** Both logo files, for the app to have them decoded before a page asks (PictureCache). */
+export const SPOTIFY_LOGOS = [LOGO.night, LOGO.day];
 // The intrinsic proportions of the Full logo (3432 x 940); the height is a spacing step, the width follows.
 const LOGO_H = space.s24;
 /** Spotify's rule: the full logo is never under 70dp wide, so never under 20dp high (20 x 3432/940 = 73). */
@@ -34,7 +36,7 @@ export function SpotifyLogo({ on, height = LOGO_H }: { on: 'dark' | 'light'; hei
   const tr = useT();
   const h = Math.max(height, LOGO_MIN_H);
   return (
-    <Image testID="spotify-logo" source={on === 'dark' ? LOGO.night : LOGO.day} resizeMode="contain" accessibilityRole="image" accessibilityLabel={tr('trackfull.logo')}
+    <Image testID="spotify-logo" source={on === 'dark' ? LOGO.night : LOGO.day} resizeMode="contain" fadeDuration={0} accessibilityRole="image" accessibilityLabel={tr('trackfull.logo')}
       style={{ width: Math.round(h * (3432 / 940)), height: h }} />
   );
 }

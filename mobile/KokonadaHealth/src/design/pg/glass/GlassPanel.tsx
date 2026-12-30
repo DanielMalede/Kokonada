@@ -2,7 +2,7 @@
 // is behind it is blurred by whoever owns that: the ink canvas for a panel over the ink (it registers its rectangle with the
 // surface), a frosted picture of the screen for a panel over other views (FrostLayer). Either one arriving late, or never,
 // changes only how sharp the backdrop is: the fill, the sheen, the border and the shadow are there from the first frame.
-import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { glassLook, overlayLook, type GlassKind } from '../components/glassStyle';
 import { usePG } from '../theme/PGProvider';
@@ -113,7 +113,9 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
 
   const measure = useCallback(() => {
     const node = ref.current;
-    const last = size.current;
+    // Against the surface's own view measureLayout gives the size too, so a tile can measure before its first onLayout: in the layout
+    // effects of the commit that mounted it, where Fabric has laid it out already (T-5). Measured in the window, it needs its onLayout.
+    const last = size.current ?? (sink?.backdrop?.() || list ? { width: 0, height: 0 } : null);
     if (!sink || !last || !node) return;
     if (frosted) {
       if (sink.backdrop?.()) placeOnSurface(node, sink, last, (box) => setRest((was) => (sameBox(was, box) ? was : box)));
@@ -133,14 +135,16 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
     }, noop);
   }, [sink, list, enter, onInk, frosted, id, radius, drawnAs, blurDp]);
 
-  useEffect(() => () => sink?.remove(id), [sink, id]);
-  useEffect(() => { if (!onInk) sink?.remove(id); else measure(); }, [onInk, sink, id, measure]);
+  // Layout effects, all of them (T-5): the plate leaves the canvas in the commit that removes the tile, and a new tile is measured,
+  // and listens, before the commit that mounted it is over, so its plate comes with it. A passive effect waits for a painted frame.
+  useLayoutEffect(() => () => sink?.remove(id), [sink, id]);
+  useLayoutEffect(() => { if (!onInk) sink?.remove(id); else measure(); }, [onInk, sink, id, measure]);
   // A tile in a GlassScrollView moves with it and measures again only when the list itself does; in any other list, on every signal.
   const signal = list ?? bus;
-  useEffect(() => (onInk && signal ? signal.subscribe(measure) : undefined), [onInk, signal, measure]);
+  useLayoutEffect(() => (onInk && signal ? signal.subscribe(measure) : undefined), [onInk, signal, measure]);
   // Whatever moves it. A tile in a list is told by its list, which finds its own place first; a frosted panel lies over the lists.
   const inList = list !== null && !frosted;
-  useEffect(() => ((onInk || frosted) && !inList ? sink?.onMoved?.(measure) : undefined), [onInk, frosted, inList, sink, measure]);
+  useLayoutEffect(() => ((onInk || frosted) && !inList ? sink?.onMoved?.(measure) : undefined), [onInk, frosted, inList, sink, measure]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;

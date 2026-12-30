@@ -4,12 +4,13 @@
 // keeps that band clear with PebbleSpace instead of drawing a second pebble.
 // The plate turns a touch into a point in the unit circle: x = pleasant (right), y = more energy (up), always in physical
 // coordinates (direction 'ltr': the dots are placed with left, which an RTL layout would mirror).
-import React, { useCallback, useContext, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { layout, rgba, stroke } from '../theme/pebble';
 import { useUi } from './primitives';
 import { placementFor, type PebblePlacement } from '../../design/pg/surface/screens';
 import { SurfaceScreenContext } from './surfaceScreen';
+import { GlassSinkContext } from '../../design/pg/glass/GlassPanel';
 import { useSurfaceFrame, type SurfaceFrame } from '../../design/pg/surface/ScreenSurface';
 import type { ScreenId } from '../../design/pg/surface/screens';
 import { DOT_GLOW, WHITE } from '../../design/pg/components/paint';
@@ -23,7 +24,10 @@ export function pebbleSpaceHeight(top: number, p: PebblePlacement, gap: number):
   return Math.max(0, Math.ceil(p.cy + p.r + gap - top));
 }
 
-type Measurable = { measureInWindow?: (cb: (x: number, y: number) => void) => void };
+type Measurable = {
+  measureInWindow?: (cb: (x: number, y: number) => void) => void;
+  measureLayout?: (root: unknown, ok: (x: number, y: number) => void, fail: () => void) => void;
+};
 
 /** Where the surface draws this screen's pebble: its own frame and settled place (which on Android include the navigation bar
  *  the window leaves out, and honour large text and the small-screen shrink); the window's numbers only outside a surface. */
@@ -32,28 +36,54 @@ export function spacePlacement(frame: SurfaceFrame | null, screen: ScreenId | nu
   return screen ? placementFor(screen, win.width, win.height) : null;
 }
 
+/** What one measurement did: answered at once (the phone's new architecture does, inside a layout effect), not answered, or not asked yet
+ *  because the surface's own view is not attached (a surface and its first screen mounted together; asked again after the commit). */
+type Asked = 'answered' | 'silent' | 'early';
+
 /**
- * Keeps the band of the surface's pebble clear: an empty spacer from where it sits down to under the pebble. It measures
- * where it starts; until then (and wherever it cannot measure) it takes no room and shows `fallback` in the flow. `children`
- * get the pebble's placement in the spacer's own coordinates (the session plate sits on the pebble). The placement is the surface's
- * own (useSurfaceFrame): on Android the window leaves out the navigation bar the surface draws under. The window only without one.
+ * Keeps the band of the surface's pebble clear: an empty spacer from where it sits down to `tail` under the pebble. It asks where it
+ * starts before the first frame is drawn, against the surface's own view: that leaves out a transform, so a page still coming in
+ * (10 dp low) gives the place it will rest at. Until it knows (and wherever it cannot measure) it takes no room and shows `fallback`
+ * in the flow; inside a surface the fallback waits for the measurement, so it never flashes. `children` get the pebble's placement in
+ * the spacer's own coordinates (the session plate sits on the pebble). The placement is the surface's own (useSurfaceFrame): on
+ * Android the window leaves out the navigation bar the surface draws under. The window only without one.
  */
-export function PebbleSpace({ children, fallback }: { children?: (local: { cx: number; cy: number; r: number }) => React.ReactNode; fallback?: React.ReactNode }) {
+export function PebbleSpace({ children, fallback, tail = layout.gap }: { children?: (local: { cx: number; cy: number; r: number }) => React.ReactNode; fallback?: React.ReactNode; tail?: number }) {
   const screen = useContext(SurfaceScreenContext);
   const win = useWindowDimensions();
   const frame = useSurfaceFrame();
+  const sink = useContext(GlassSinkContext);
   const ref = useRef<React.ComponentRef<typeof View>>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const onLayout = useCallback(() => {
+  const [silent, setSilent] = useState(false);
+  const measure = useCallback((): Asked => {
     const node = ref.current as unknown as Measurable | null;
-    node?.measureInWindow?.((x, y) => setAt((prev) => (prev && prev.x === x && prev.y === y ? prev : { x, y })));
-  }, []);
+    if (!node) return 'silent';
+    let asked: Asked = 'silent';
+    const put = (x: number, y: number) => { asked = 'answered'; setAt((prev) => (prev && prev.x === x && prev.y === y ? prev : { x, y })); };
+    const inWindow = () => node.measureInWindow?.((x, y) => { const o = sink?.origin() ?? { x: 0, y: 0 }; put(x - o.x, y - o.y); });
+    const root = sink?.backdrop?.();
+    if (root && node.measureLayout) node.measureLayout(root, put, inWindow);
+    else if (sink?.backdrop) return 'early';
+    else inWindow();
+    return asked;
+  }, [sink]);
+  const early = useRef(false);
+  useLayoutEffect(() => {
+    const asked = measure();
+    early.current = asked === 'early';
+    if (asked === 'silent') setSilent(true);
+  }, [measure]);
+  // A surface and its first screen mounted in one commit: the surface's view is attached once the commit is done, so ask again then.
+  useEffect(() => { if (early.current && measure() !== 'answered') setSilent(true); }, [measure]);
+  const onLayout = useCallback(() => { measure(); }, [measure]);
   const p = spacePlacement(frame, screen, win);
-  const height = at && p ? pebbleSpaceHeight(at.y, p, layout.gap) : 0;
+  const height = at && p ? pebbleSpaceHeight(at.y, p, tail) : 0;
   const placed = !!(children && at && p && p.r > 0);
+  const waits = !silent && frame !== null && p !== null && p.r > 0;
   return (
     <>
-    {placed ? null : fallback}
+    {placed || waits ? null : fallback}
     <View ref={ref} testID="pebble-space" onLayout={onLayout} accessibilityElementsHidden={!children} importantForAccessibility={children ? 'auto' : 'no-hide-descendants'}
       style={{ height, alignSelf: 'stretch' }}>
       {placed && at && p ? children?.({ cx: p.cx - at.x, cy: p.cy - at.y, r: p.r }) : null}

@@ -76,8 +76,9 @@ export function ArtCard({ track, ended, cardFit }: { track: Track | undefined; e
   if (cardFit?.hidden) return null;
   const scaled = cardFit && cardFit.scale !== 1;
   return (
+    // Left to right in both languages: the Spotify mark is at the card's right (L536 `right:22px`), and a right-to-left layout mirrors `right` otherwise.
     <View testID="art-card" style={{
-      alignSelf: scaled ? 'center' : 'stretch', marginHorizontal: pm.n18, borderRadius: pm.n26, backgroundColor: SPOTIFY_PLATE,
+      direction: 'ltr', alignSelf: scaled ? 'center' : 'stretch', marginHorizontal: pm.n18, borderRadius: pm.n26, backgroundColor: SPOTIFY_PLATE,
       ...(scaled ? { width: cardFit.cardWidth, paddingTop: cardFit.padTop, paddingHorizontal: cardFit.padH, paddingBottom: cardFit.padBottom } : {
         paddingTop: ended ? pm.n44 : space.s40, paddingHorizontal: ended ? pm.n95 : space.s40, paddingBottom: ended ? pm.n26 : space.s20,
       }),

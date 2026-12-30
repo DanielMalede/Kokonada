@@ -31,6 +31,10 @@ export function display() {
   return { frame, run, stop: () => { stopped = true; }, start: () => { stopped = false; return run(); } };
 }
 
+/** What a `mounting` commit put on the host views' shared prototype, taken off after every test. */
+const undo: Array<() => void> = [];
+afterEach(() => { for (const back of undo.splice(0)) back(); });
+
 /** Commits a layout as Fabric does: measureLayout answers from the newest one at once, onLayout goes to the views whose own frame changed. */
 export function layoutOf(m: Mounted) {
   let now: Layout = {};
@@ -43,18 +47,35 @@ export function layoutOf(m: Mounted) {
   const nodeOf = (id: string) => m.root.findAll((n) => n.props?.testID === id && n.instance && typeof n.instance.measureLayout === 'function')[0]?.instance;
   const nameOf = (node: unknown) => Object.keys(now).find((id) => nodeOf(id) === node);
   let measured = 0;
-  /** The commit: from here measureLayout answers with the new layout. No event has been sent yet. */
-  const commit = (next: Layout) => {
+  const answer = (id: string, rel: unknown, ok: (...a: number[]) => void) => {
+    measured += 1;
+    const base = nameOf(rel) ?? (rel as { props?: { testID?: string } } | null)?.props?.testID;
+    const from = base && now[base] ? at(base) : box(0, 0, 0, 0);
+    const own = at(id);
+    ok(own.x - from.x, own.y - from.y, own.width, own.height);
+  };
+  /**
+   * The commit: from here measureLayout answers with the new layout. No event has been sent yet. `mounting`: the views of the next render
+   * are not mounted yet, so every host view answers by its testID, as Fabric's newly mounted views do in their first layout effects.
+   */
+  // Every kind of host view seen on the page (a View, a ScrollView), each with a prototype of its own.
+  const protos = new Set<{ measureLayout?: unknown }>();
+  const commit = (next: Layout, how: { mounting?: boolean } = {}) => {
     now = next;
+    for (const n of m.root.findAll((x) => x.instance && typeof x.instance.measureLayout === 'function')) protos.add(Object.getPrototypeOf(n.instance));
+    if (how.mounting) {
+      for (const proto of protos) {
+        const was = proto.measureLayout as ((...a: unknown[]) => void) | undefined;
+        proto.measureLayout = function measureLayout(this: { props?: { testID?: string } }, rel: unknown, ok: (...a: number[]) => void, fail: () => void) {
+          const id = this.props?.testID;
+          if (id && now[id]) answer(id, rel, ok); else was?.call(this, rel, ok, fail);
+        };
+        undo.push(() => { proto.measureLayout = was; });
+      }
+    }
     for (const id of Object.keys(next)) {
       const node = nodeOf(id);
-      if (node) node.measureLayout = (rel: unknown, ok: (...a: number[]) => void) => {
-        measured += 1;
-        const base = nameOf(rel);
-        const from = base ? at(base) : box(0, 0, 0, 0);
-        const own = at(id);
-        ok(own.x - from.x, own.y - from.y, own.width, own.height);
-      };
+      if (node) node.measureLayout = (rel: unknown, ok: (...a: number[]) => void) => answer(id, rel, ok);
     }
   };
   const lay = (next: Layout) => {

@@ -568,8 +568,18 @@ const titlesFailure = (r: { status?: number; code?: string; malformed?: true }):
 export const ONB_SEEN_KEY = 'pebble.onb.seen';
 /** MB-840: Android's notification question was answered on this phone: a permission that is off now was refused, not "never asked". */
 const NTF_ANSWERED_KEY = 'pebble.ntf.answered';
-/** The board's first-run coach was finished or skipped on this phone. */
+/**
+ * The board's first-run coach was finished or skipped on this phone, and whose first run is over: the account's id ('1' with no account,
+ * and on a phone from before the id was kept), or COACH_LEFT once that person signed out, so the next account starts as a first run.
+ */
 export const COACH_DONE_KEY = 'pebble.coach.done';
+const COACH_LEFT = 'left';
+const ANYONE = '1';
+/** Whether this account's first run is over, as the phone kept it. */
+const pastFirstRun = (local: LocalStore | undefined, accountId: string | null): boolean => {
+  const kept = local?.getItem(COACH_DONE_KEY);
+  return kept === ANYONE || (!!kept && kept === accountId);
+};
 /** The person's language choice on this phone: 'sys' | 'he' | 'en'. */
 export const LANG_KEY = 'pebble.lang.v1';
 /** L916: the server that did not answer at the start is asked again on its own after this. */
@@ -1717,7 +1727,11 @@ export function createAppStore(svc: AppServices): AppStore {
       }));
     };
 
-    const finishCoach = () => { if (!get().coachDone) { svc.local?.setItem(COACH_DONE_KEY, '1'); rawSet({ coachDone: true }); } };
+    const finishCoach = () => {
+      const mine = accountId() ?? ANYONE;
+      if (svc.local && svc.local.getItem(COACH_DONE_KEY) !== mine) svc.local.setItem(COACH_DONE_KEY, mine);
+      if (!get().coachDone) rawSet({ coachDone: true });
+    };
 
     /** H-07 for the moment sheet's changed answer: the end-of-set point stays, and only the server's yes shows it. */
     const saveFitEdit = async () => {
@@ -2192,7 +2206,7 @@ export function createAppStore(svc: AppServices): AppStore {
       screen: startLocked ? 'applock' : svc.returnTo?.screen ?? svc.arrived?.screen ?? 'splash',
       sheet: null,
       onbStep: 0,
-      firstRun: true,
+      firstRun: !pastFirstRun(svc.local, svc.account?.session()?.id ?? null),
       taps: svc.returnTo?.taps ?? [],
       lastMood: null,
       afterMode: false,
@@ -2240,6 +2254,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const leaving = heldDeletion();
         if (leaving) { setS({ ready: true }); get().resumeDeletion(leaving); return; } // nothing of a deleted account is read or sent
         kept(); // another account's words go, and what is past its 30 days
+        if (!get().firstRun) finishCoach(); // a mark from before it named its account
         missed.clear();
         // RA-A16, RA-A19: what the last run left is known before anything waits: every write of the queue writes what is held
         // here, and a consent given meanwhile lets the owed withdrawal go first.
@@ -2289,7 +2304,7 @@ export function createAppStore(svc: AppServices): AppStore {
 
       go(to) {
         // Onboarding seen on this phone (the encrypted store): the splash goes to the board instead.
-        if (to === 'onb' && (get().deletion.phase === 'sent' || get().deletion.phase === 'queued')) { setS({ screen: 'delpend', sheet: null }); return; }
+        if ((to === 'onb' || get().screen === 'splash') && (get().deletion.phase === 'sent' || get().deletion.phase === 'queued')) { setS({ screen: 'delpend', sheet: null }); return; }
         const past: Screen = to === 'onb' && (svc.restored || svc.local?.getItem(ONB_SEEN_KEY)) ? 'session' : to;
         const screen: Screen = svc.signedOut && past === 'session' ? 'age' : past;
         if (screen !== 'session') cancelAfter();
@@ -2792,6 +2807,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const older = next !== null && held.some((m) => ids.has(m.momentId)) ? held.filter((m) => !ids.has(m.momentId) && Date.parse(m.createdAt) < Date.parse(next)) : [];
         const items = stillThere([...first, ...older]);
         setS((st) => ({ moments: { state: items.length ? 'list' : 'empty', items }, momentsNext: older.length ? st.momentsNext : next }));
+        if (items.length && get().firstRun) { finishCoach(); setS({ firstRun: false }); } // moments made on another phone, or before a sign-out
       },
 
       async loadMoreMoments() {
@@ -2962,7 +2978,8 @@ export function createAppStore(svc: AppServices): AppStore {
       },
 
       async loadLearned() {
-        setS((st) => ({ learned: { ...st.learned, state: 'loading' } }));
+        // An answer already held ("empty" too) stays on the screen while it is read again: no skeleton, and the reset button stays.
+        setS((st) => ({ learned: { ...st.learned, state: st.learned.state === 'idle' || st.learned.state === 'error' ? 'loading' : st.learned.state } }));
         const r = await svc.learned.get();
         if (!r.ok) { setS((st) => ({ learned: { ...st.learned, state: 'error' } })); return; }
         const facets = r.data.facets.filter((f) => !get().pendingForgets.includes(f.facetKey)); // asked to be forgotten, on its way
@@ -3403,8 +3420,9 @@ export function createAppStore(svc: AppServices): AppStore {
           lostAt = null;
           unsaid = null;
           try { if (svc.local) WordsStore.eraseAll(svc.local, null); } catch { /* the rest is still erased (MB-718) */ } // logout.body, remote.out.body: the words leave this phone
+          if (svc.local?.getItem(COACH_DONE_KEY)) svc.local.setItem(COACH_DONE_KEY, COACH_LEFT);
           setS({
-            bgKilled: null, bgKilledPlaying: false, momentWords: null, momentView: 'idle', fitEdit: null, saveBlocked: false, liveHr: null, hcImport: 'idle',
+            firstRun: true, bgKilled: null, bgKilledPlaying: false, momentWords: null, momentView: 'idle', fitEdit: null, saveBlocked: false, liveHr: null, hcImport: 'idle',
             taps: [], lastMood: null, boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, consentOutdated: false, bodyState: null, tracks: [],
             lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentsNext: null, momentsMore: 'idle', momentDetail: null, momentTitles: NO_MOMENT_TITLES, pendingMoments: [], pendingDeletes: [], pendingForgets: [], pendingReports: [], offlineSaved: [], consentRecord: 'unknown', spotifyOwed: null,
             withdrawPending: null, ...NO_WITHDRAW_NOTES, orphanSet: null, learned: { state: 'idle', facets: [], resetAt: null },

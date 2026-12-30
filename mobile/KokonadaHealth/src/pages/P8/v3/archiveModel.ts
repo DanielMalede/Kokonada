@@ -39,6 +39,18 @@ export function daysAgo(iso: string, now: Date): number {
 
 export type DayGroup<T> = { key: string; ago: number; date: Date; items: T[] };
 
+/** The first `n` rows of the list, in their day groups: what a list's first frame holds (T-4). */
+export function firstRows<T>(groups: readonly DayGroup<T>[], n: number): DayGroup<T>[] {
+  const out: DayGroup<T>[] = [];
+  let left = n;
+  for (const g of groups) {
+    if (left <= 0) break;
+    out.push(g.items.length <= left ? g : { ...g, items: g.items.slice(0, left) });
+    left -= g.items.length;
+  }
+  return out;
+}
+
 /** Consecutive items of the same calendar day share a group; the order of `items` (newest first) is kept. */
 export function groupByDay<T extends { createdAt: string }>(items: readonly T[], now: Date): DayGroup<T>[] {
   const groups: DayGroup<T>[] = [];
@@ -89,13 +101,16 @@ export function weekSetCount<T extends { createdAt: string; kind: string }>(item
 }
 
 /** What the map of the week says (prototype L573): with fewer than three points, how many there are; with three or more, which side
- *  of the pleasant axis the mean of the points is on and whether it is above the middle of the energy axis. A reading of the person's
- *  own marks only, never a measurement. */
+ *  of the pleasant axis most of the points are on, and whether their mean is above the middle of the energy axis. The words claim a
+ *  count ("most of your points were pleasant"), so more than half decides; only with no majority does the mean (the prototype's
+ *  test) decide. A reading of the person's own marks only, never a measurement. */
 export type WeekSummary = { kind: 'few'; n: number } | { kind: 'some'; pleasant: boolean; energetic: boolean; n: number };
 export function weekSummary(points: readonly Tap[]): WeekSummary {
   const n = points.length;
   if (n < 3) return { kind: 'few', n };
   const mx = points.reduce((s, p) => s + p.x, 0) / n;
   const my = points.reduce((s, p) => s + p.y, 0) / n;
-  return { kind: 'some', pleasant: mx > 0, energetic: my > 0, n };
+  const up = points.filter((p) => p.x > 0).length;
+  const down = points.filter((p) => p.x < 0).length;
+  return { kind: 'some', pleasant: up * 2 > n || (down * 2 <= n && mx > 0), energetic: my > 0, n };
 }

@@ -1,7 +1,7 @@
 // A list whose glass tiles stay glued to it. A tile in it is measured once, in the list's own content, and the ink canvas
 // follows the list's offset on the UI thread (GlassScrollLink): no JavaScript and no new measurement runs while it moves.
 // It also fades its content out at its edges, as the prototype's masks do (prototype:99-103), with Android's own fading edge.
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView, type ScrollViewProps, type View } from 'react-native';
 import Animated, { runOnJS, useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { GlassSinkContext, GlassScrollHostContext, placeOnSurface, type GlassScrollHost, type HostNode } from './GlassPanel';
@@ -45,13 +45,16 @@ export const GlassScrollView = React.forwardRef<ScrollView, GlassScrollViewProps
   const size = useRef<{ width: number; height: number } | null>(null);
   const place = useCallback(() => {
     const view = node.current as unknown as HostNode | null;
-    if (!sink || !view || !size.current) return;
-    placeOnSurface(view, sink, size.current, (rect) => {
+    // Against the surface's view measureLayout gives the size: the list can find its place in the commit that mounted it (T-5).
+    const known = size.current ?? (sink?.backdrop?.() ? { width: 0, height: 0 } : null);
+    if (!sink || !view || !known) return;
+    placeOnSurface(view, sink, known, (rect) => {
       box.current = rect;
       listeners.forEach((l) => l());
     });
   }, [sink, listeners]);
-  useEffect(() => sink?.onMoved?.(place), [sink, place]);
+  // In the layout effects, as its tiles (GlassPanel): placed and listening before the commit that mounted it is over.
+  useLayoutEffect(() => { place(); return sink?.onMoved?.(place); }, [sink, place]);
   const layout = (e: LayoutChangeEvent) => {
     onLayout?.(e);
     size.current = e.nativeEvent.layout;

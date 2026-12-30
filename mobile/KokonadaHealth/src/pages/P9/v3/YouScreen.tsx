@@ -17,7 +17,7 @@ import { GlassScrollView } from '../../../design/pg/glass/GlassScrollView';
 import { pebbleInk } from '../../../design/pg/components/pebbleInk';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { layout, rgba, space, stroke } from '../../../app/theme/pebble';
-import { ACCOUNT_LINE_SIZE, AVATAR_RADIUS, AVATAR_SIZE, COLOURED_FROM, SCROLL_TOP_FADE } from './metrics';
+import { ACCOUNT_LINE_SIZE, AVATAR_RADIUS, AVATAR_SIZE, COLOURED_FROM, SCROLL_TOP_FADE, YOU_PEBBLE_TAIL } from './metrics';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { Variety } from '../../../net/wire';
 import { HealthConnectConnRow, SpotifyConnRow, StrapConnRow } from './ConnectionRows';
@@ -49,6 +49,8 @@ function AccountBlock({ email, name, kind, letter }: { email: string | null; nam
   return (
     <>
       <PebbleSpace
+        // The name starts 10 under the pebble (L579: 178 under its 168).
+        tail={YOU_PEBBLE_TAIL}
         fallback={(
           <View style={{ alignSelf: 'center', width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_RADIUS, alignItems: 'center', justifyContent: 'center', borderWidth: stroke.hairline, borderColor: rgba(c.glassBorder), backgroundColor: rgba(c.chipFill) }}>
             <Letter letter={letter} />
