@@ -3,7 +3,7 @@
 import React from 'react';
 import { BackHandler } from 'react-native';
 import { accountMount, act, byTestId, flushAll, typeInto } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
-import { press, texts, button, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { press, texts, button, type Node, fallen } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 
 /** The code sheet's confirm button: its words are the act's now, and a sheet under it may use the same ones, so it is found by its own id. */
@@ -45,6 +45,7 @@ describe('sign-out and deletion', () => {
     expect(texts(r.root)).toContain(he('logout.go'));
     expect(texts(r.root)).not.toContain(he('logout.goAnyway'));
     await press(r.root, he('logout.stay'));
+    await fallen();
     expect(h.s().sheet).toBeNull();
     expect(h.account.signedOut).toBe(0);
   });
@@ -326,6 +327,7 @@ describe('lost phone, rights, support and terms', () => {
     h.s().openSheet({ kind: 'lost' });
     const r = await h.mount(<Blank />);
     await press(r.root, he('common.gotIt'));
+    await fallen();
     expect(h.s().sheet).toBeNull();
     await act(() => h.s().openSheet({ kind: 'remotewd' }));
     await act(() => byTestId(r.root, 'scrim')[0].props.onPress());

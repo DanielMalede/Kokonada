@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useMemo } from 'react';
 import { useStore } from 'zustand';
 import type { AppState, AppStore } from '../state/v3/appStore';
+import { useLeaveLayer } from '../design/pg/components/layers';
 import { UiProvider } from './ui/primitives';
 import type { ThemeName } from './theme/pebble';
 import { t, type StrKey } from '../i18n/v3/t';
@@ -32,10 +33,30 @@ export function useApp<T>(sel: (s: AppState) => T): T {
  * The actions. getState() is a new object after every change, so returning it would re-run every effect that
  * depends on it (an effect that loads would loop); the action functions are stable closures over the store, so
  * the first state object serves them all. Read data with useApp, never from this object.
+ *
+ * closeSheet and openSheet are the page's (T-7): a page that closes its sheet lets the one on the screen fall first, and the store hears when
+ * it is down; a page that opens another ends that fall now. The store's own closing is not touched.
  */
 export function useActions(): AppState {
   const store = useAppStore();
-  return useMemo(() => store.getState(), [store]);
+  const layer = useLeaveLayer();
+  return useMemo(() => {
+    const s = store.getState();
+    const page: Pick<AppState, 'closeSheet' | 'openSheet'> = {
+      closeSheet: () => {
+        const { sheet, device } = store.getState();
+        // Leaving the wait for Spotify cancels it (L821): that is an answer, and is given at once.
+        if (!sheet || (sheet.kind === 'spotify' && device.spotifyFlow === 'waiting')) { s.closeSheet(); return; }
+        layer.leave(() => {
+          // Another sheet has taken its place meanwhile: that one is not this one's to close.
+          const now = store.getState().sheet;
+          if (now === null || now === sheet) s.closeSheet();
+        });
+      },
+      openSheet: (next) => { layer.finish(); s.openSheet(next); },
+    };
+    return Object.assign(Object.create(s) as AppState, page);
+  }, [store, layer]);
 }
 
 export function useT() {

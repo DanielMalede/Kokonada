@@ -15,8 +15,19 @@ import { lineHeightFor, sizeSp } from '../../../design/pg/type/typeScale';
 
 /** The card's side margin on top of the frame's own (ArtCard marginHorizontal). */
 const CARD_INSET = 18;
-/** The Spotify mark sits 12 from the top and is 20 high: the cover starts no higher than this, whatever the card's scale. */
-export const LOGO_ROOM = 36;
+/** The full Spotify logo on the cover card: where it stands and how high it is drawn (ArtCard reads these, so the two cannot drift). */
+export const CARD_LOGO_TOP = space.s12;
+export const CARD_LOGO_RIGHT = 22;
+export const CARD_LOGO_H = space.s24;
+/** Spotify's rule: clear space of half the icon's height on every side. */
+const LOGO_CLEAR = CARD_LOGO_H / 2;
+/** The cover starts no higher than this: the logo and its clear space, whatever the card's scale. */
+export const LOGO_ROOM = CARD_LOGO_TOP + CARD_LOGO_H + LOGO_CLEAR;
+/** The narrowest card: the logo (the official file is 3432 x 940), its place from the right and its clear space on the left. */
+const CARD_MIN_W = Math.round(CARD_LOGO_H * (3432 / 940)) + CARD_LOGO_RIGHT + LOGO_CLEAR;
+/** With the cover hidden the mark stands over OPEN SPOTIFY in the title row (TitleRow): the logo at its smallest, half of it clear, the pill. */
+export const TITLE_LOGO_H = space.s20;
+export const TITLE_LOGO_CLEAR = TITLE_LOGO_H / 2;
 export const COVER_MIN = 0.3; // L1431: under it the cover is hidden
 export const LARGE_TEXT = 1.3;
 /** The up-next bar's bottom over the frame's bottom (L537 `bottom:90px`): the tab bar's top (82) and 8. */
@@ -89,13 +100,15 @@ export function coverNatural(width: number, ended: boolean): CoverNatural {
 
 export type CoverFit = { hidden: boolean; scale: number; cardWidth: number; side: number; padTop: number; padH: number; padBottom: number; height: number };
 
-/** The card at a scale: its width and its paddings follow the scale, but the cover starts under the Spotify mark whatever it is. */
+/** The card at a scale: its width and its paddings follow the scale, but the cover starts clear of the Spotify mark whatever it is,
+ *  and the card is never narrower than the mark. */
 function coverAt(n: CoverNatural, k: number): CoverFit {
   if (k < COVER_MIN) return { hidden: true, scale: 0, cardWidth: 0, side: 0, padTop: 0, padH: 0, padBottom: 0, height: 0 };
   const padTop = Math.max(n.padTop * k, LOGO_ROOM);
   const side = n.side * k;
   const padBottom = n.padBottom * k;
-  return { hidden: false, scale: k, cardWidth: n.cardWidth * k, side, padTop, padH: n.padH * k, padBottom, height: padTop + side + padBottom };
+  const cardWidth = Math.max(n.cardWidth * k, CARD_MIN_W);
+  return { hidden: false, scale: k, cardWidth, side, padTop, padH: (cardWidth - side) / 2, padBottom, height: padTop + side + padBottom };
 }
 
 /** The scale at which the card is exactly `room` high: its height is max(k * padTop, LOGO_ROOM) + k * (side + padBottom). */
@@ -230,9 +243,11 @@ export function playingLayout(i: PlayingIn): PlayingLayout {
   const room = viewport - start - G /* the list's end */ - fixed - G /* the cover's gap */ - upNextInList;
   const fit = scaleFor(n, Math.max(0, room));
   const cover = fit < COVER_MIN ? coverAt(n, 0) : coverAt(n, Math.min(1, fit));
-  const content = start + fixed + (cover.hidden ? 0 : G + cover.height) + upNextInList + G;
+  // With the cover hidden the title row holds Spotify's mark too: the row is as high as the taller of the words and the mark over the pill.
+  const markRise = cover.hidden ? Math.max(0, TITLE_LOGO_H + TITLE_LOGO_CLEAR + TARGET - titleHeight) : 0;
+  const content = start + fixed + markRise + (cover.hidden ? 0 : G + cover.height) + upNextInList + G;
   const overflow = content - viewport;
-  const below = body;
+  const below = body + markRise;
 
   const gUW = large ? GAP_LARGE : GAP_UP_WHY;
   const gWS = large ? GAP_LARGE : GAP_WHY_STEER;
@@ -240,7 +255,7 @@ export function playingLayout(i: PlayingIn): PlayingLayout {
   const whyBottom = upBottom + (upNextInStack && !i.ended && !i.offer ? upNext + gUW : 0);
   const steerBottom = whyBottom + why + gWS;
   return {
-    cover, large, start, noticeHeight, titleHeight, below, content, stack: foot.stack, footer: foot.footer, viewport, overflow, scrolls: overflow > 0.5,
+    cover, large, start, noticeHeight, titleHeight: titleHeight + markRise, below, content, stack: foot.stack, footer: foot.footer, viewport, overflow, scrolls: overflow > 0.5,
     compact, endSetInline, bottoms: { upNext: upBottom, why: whyBottom, steer: steerBottom, offer: bottom + (i.offer && endSetInline ? TARGET : 0) },
     heights: { steer, why, upNext, offer },
     targets: { topBar: TOP_BAR, transport: TARGET, steer, offerButtons: Math.max(TARGET, offerButtons / (large ? 2 : 1)), why, upNext, endSet: TARGET },

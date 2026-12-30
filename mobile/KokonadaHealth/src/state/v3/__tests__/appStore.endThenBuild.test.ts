@@ -117,9 +117,11 @@ it('the end was lost and the phone owes it no more: the start is refused at once
   })(h.srv.socket.emitWithAck);
   await h.s().endSet('user_stopped');
   h.local.removeItem(endKey('uA'));
+  h.srv.endRefuse = 'RATE_LIMITED'; // MB-1020: else the press ends it by itself
   await h.s().again();
   await tick(10);
   expect([h.s().set.phase, h.s().set.failure, h.s().orphanSet]).toEqual(['failed', 'already_playing', h.first]);
+  h.srv.endRefuse = null;
   await h.s().endOrphan();
   await h.s().retryBuild();
   await tick(10);

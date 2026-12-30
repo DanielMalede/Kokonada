@@ -11,6 +11,7 @@ const PHONES = [
   ['360x640', 360, 640],
   ['390x844', 390, 844],
   ['412x915', 412, 915],
+  ['411x891', 411, 891],
 ] as const;
 const NAVS = [['gesture bar', 24], ['three buttons', 48]] as const;
 const TEXTS = [1, 1.3, 2] as const;
@@ -73,7 +74,7 @@ describe('the pinned stack (L537-L540)', () => {
 });
 
 describe('384x832 and 390x844 at normal text: one view, nothing scrolls, nothing under the bar', () => {
-  describe.each([['384x832', 384, 832], ['390x844', 390, 844], ['412x915', 412, 915]] as const)('%s', (_n, width, height) => {
+  describe.each([['384x832', 384, 832], ['390x844', 390, 844], ['412x915', 412, 915], ['411x891', 411, 891]] as const)('%s', (_n, width, height) => {
     it.each(NAVS)('with a %s (the AI notice of two lines, the progress line, the transport, the stack)', (_m, navBottom) => {
       const l = playingLayout(base({ width, height, navBottom }));
       expect(l.scrolls).toBe(false);
@@ -132,6 +133,55 @@ describe.each(PHONES)('playing on %s', (_n, width, height) => {
         if (!l.cover.hidden) expect(l.cover.padTop).toBeGreaterThanOrEqual(LOGO_ROOM);
       });
     });
+  });
+});
+
+// Spotify's rule: clear space of half the icon's height on every side of the logo. The card draws the logo 24 high, 12 from its top and 22 from its right.
+describe('the clear space of Spotify\'s logo on the cover card', () => {
+  const LOGO = { top: 12, right: 22, h: 24, w: Math.round(24 * (3432 / 940)), clear: 12 };
+  it('the cover starts no higher than the logo\'s bottom and half its height', () => {
+    expect(LOGO_ROOM).toBe(LOGO.top + LOGO.h + LOGO.clear);
+  });
+  it('at every size the card is wide enough for the logo and its clear space on the left, and the cover stays its own square', () => {
+    let smallest = 1;
+    for (let height = 480; height <= 900; height += 2) {
+      for (const [width, fontScale, ended] of [[320, 1, false], [360, 1, false], [384, 1.3, false], [411, 0.8, false], [360, 1, true]] as const) {
+        const c = playingLayout(base({ width, height, fontScale, ended })).cover;
+        if (c.hidden) continue;
+        smallest = Math.min(smallest, c.scale);
+        expect(c.cardWidth).toBeGreaterThanOrEqual(LOGO.w + LOGO.right + LOGO.clear);
+        expect(c.cardWidth - 2 * c.padH).toBeCloseTo(c.side, 5);
+      }
+    }
+    expect(smallest).toBeLessThan(0.36); // the sweep does reach the small cards
+  });
+  it('the owner\'s phone (411 wide, text 0.8): nothing scrolls with either bar', () => {
+    for (const navBottom of [24, 48]) expect(playingLayout(base({ width: 411, height: 891, navBottom, fontScale: 0.8 })).scrolls).toBe(false);
+  });
+});
+
+describe('the cover hidden: the logo stands over OPEN SPOTIFY in the title row, and that row is counted', () => {
+  const MARK_COLUMN = 20 + 10 + 48; // the logo at 20, half of it clear, the pill
+  const small = (over: Partial<PlayingIn> = {}) => playingLayout(base({ width: 360, height: 640, ...over }));
+  const shown = (over: Partial<PlayingIn> = {}) => playingLayout(base({ width: 411, height: 1000, ...over }));
+  it('the title row is as high as the logo and the pill', () => {
+    for (const titleLines of [1, 2] as const) {
+      expect(small({ titleLines }).cover.hidden).toBe(true);
+      expect(small({ titleLines }).titleHeight).toBeGreaterThanOrEqual(MARK_COLUMN);
+      expect(shown({ titleLines }).cover.hidden).toBe(false);
+    }
+  });
+  it('it costs nothing with a two-line title or large text, and at most 8 with one line', () => {
+    expect(small({ titleLines: 2 }).titleHeight).toBe(shown({ titleLines: 2 }).titleHeight);
+    expect(small({ fontScale: 2 }).titleHeight).toBe(shown({ fontScale: 2 }).titleHeight);
+    expect(small({ titleLines: 1 }).titleHeight - shown({ titleLines: 1 }).titleHeight).toBeGreaterThan(0);
+    expect(small({ titleLines: 1 }).titleHeight - shown({ titleLines: 1 }).titleHeight).toBeLessThanOrEqual(8);
+  });
+  it('what the list holds grows by the same', () => {
+    const l = small({ titleLines: 1 });
+    const s = shown({ titleLines: 1 });
+    expect(l.below - s.below).toBeCloseTo(l.titleHeight - s.titleHeight, 5);
+    expect(l.content - small({ titleLines: 2 }).content).toBeCloseTo(l.titleHeight - small({ titleLines: 2 }).titleHeight, 5);
   });
 });
 

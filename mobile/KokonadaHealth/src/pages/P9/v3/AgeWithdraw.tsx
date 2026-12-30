@@ -8,11 +8,15 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { Dialog } from '../../../app/ui/forms';
 import { EqualPair, Txt } from '../../../app/ui/primitives';
+import { useLeaveLayer } from '../../../design/pg/components/layers';
 import type { StrKey } from '../../../i18n/v3/t';
 
 export function AgeWithdrawDialog({ onClose }: { onClose: () => void }) {
   const tr = useT();
   const a = useActions();
+  /** The dialog falls as it stands, and is let go when it is down (T-7). */
+  const { leave } = useLeaveLayer();
+  const close = () => leave(onClose);
   const { online, serverDown } = useApp(useShallow((s) => ({ online: s.online, serverDown: s.serverDown })));
   const newPhone = a.isNewPhone();
   const offline = !online;
@@ -20,10 +24,10 @@ export function AgeWithdrawDialog({ onClose }: { onClose: () => void }) {
   const body: StrKey = newPhone && (offline || down) ? (down ? 'agewd.bodyNewDown' : 'agewd.bodyNewOffline') : offline ? 'agewd.bodyOffline' : 'agewd.body';
   const waits = newPhone && (offline || serverDown);
   // A deleting button that must wait looks like it waits (prototype L686): `disabled` is the per-button flag EqualPair is to draw dimmed (requests.md).
-  const keep = { testID: 'agewd-keep', label: tr('agewd.keep'), onPress: onClose };
+  const keep = { testID: 'agewd-keep', label: tr('agewd.keep'), onPress: close };
   const go = { testID: 'agewd-go', label: tr('agewd.go'), disabled: waits, onPress: () => { if (!waits) a.openSheet({ kind: 'del' }); } };
   return (
-    <Dialog onClose={onClose} testID="agewd">
+    <Dialog onClose={close} testID="agewd">
       <Txt v="voiceS">{tr('agewd.title')}</Txt>
       <Txt v="body" tone={2}>{tr(body)}</Txt>
       <EqualPair testID="agewd-actions" buttons={[keep, go]} />

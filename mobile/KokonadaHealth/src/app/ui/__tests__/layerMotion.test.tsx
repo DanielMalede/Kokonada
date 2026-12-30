@@ -87,7 +87,8 @@ describe('v3 layer motion', () => {
     timing.mockClear();
     await again(null);
     expect(leaving(r)).toHaveLength(1);
-    expect(leaving(r)[0].props).toMatchObject({ pointerEvents: 'none', importantForAccessibility: 'no-hide-descendants' });
+    expect(leaving(r)[0].props).toMatchObject({ importantForAccessibility: 'no-hide-descendants' });
+    expect(r.root.findAll((n) => n.props.testID === 'sheet-leaving-picture' && typeof n.type === 'string')[0].props.pointerEvents).toBe('none');
     await act(() => new Promise<void>((ok) => { setTimeout(() => ok(), 500); }));
     expect(durations()).toEqual([240]);
     expect(leaving(r)).toHaveLength(0);
@@ -99,7 +100,8 @@ describe('v3 layer motion', () => {
     await again(null);
     const gone = () => r.root.findAll((n) => n.props.testID === 'dialog-leaving' && typeof n.type === 'string');
     expect(gone()).toHaveLength(1);
-    expect(gone()[0].props).toMatchObject({ pointerEvents: 'none', importantForAccessibility: 'no-hide-descendants' });
+    expect(gone()[0].props).toMatchObject({ importantForAccessibility: 'no-hide-descendants' });
+    expect(r.root.findAll((n) => n.props.testID === 'dialog-leaving-picture' && typeof n.type === 'string')[0].props.pointerEvents).toBe('none');
     await act(() => new Promise<void>((ok) => { setTimeout(() => ok(), 500); }));
     expect(durations()).toEqual([240]);
     expect(gone()).toHaveLength(0);

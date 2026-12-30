@@ -75,7 +75,7 @@ export function SpotifyMark({ uri, variant = 'chip' }: { uri: string | null; var
   const linkable = isLinkable(uri);
   if (variant === 'inline') {
     return (
-      <View testID="spotify-mark" style={{ flexDirection: 'row', alignItems: 'center', gap: space.s8, flexShrink: 1 }}>
+      <View testID="spotify-mark" style={{ flexDirection: 'row', alignItems: 'center', gap: pm.n10, flexShrink: 1 }}>
         <SpotifyLogo on={theme === 'night' ? 'dark' : 'light'} height={20} />
         <Txt v="caption" tone={3} style={{ flexShrink: 1 }}>{tr('play.fromSpotify')}</Txt>
       </View>
@@ -84,7 +84,7 @@ export function SpotifyMark({ uri, variant = 'chip' }: { uri: string | null; var
   return (
     <View testID="spotify-mark" style={{ gap: space.s8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <View testID="spotify-chip" style={{ backgroundColor: PEBBLE.constant.spotifyPlate.hex, borderRadius: pm.n8, paddingVertical: space.s8, paddingHorizontal: pm.n10, flexDirection: 'row' }}>
+        <View testID="spotify-chip" style={{ backgroundColor: PEBBLE.constant.spotifyPlate.hex, borderRadius: pm.n8, padding: space.s12, flexDirection: 'row' }}>
           <SpotifyLogo on="dark" />
         </View>
         {linkable ? <GlassButton testID="spotify-linkback" size="pill" caps label={openLabel} onPress={() => { void a.spotifyOpenApp(uri); }} /> : null}

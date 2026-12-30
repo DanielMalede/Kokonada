@@ -328,15 +328,36 @@ describe('when the copy is not asked for', () => {
     expect(mockCapture).not.toHaveBeenCalled();
   });
 
-  it('opened while another layer goes on falling: it walks, from the next frame', async () => {
+  // RA-7: a save button closes its sheet and shows a toast. The toast walked the tree on the next frame, 118 to 196 ms in the middle of the fall.
+  it('a toast over a layer that falls: nothing is pictured until the fall is over, then the copy', async () => {
     const m = mount(P(falling));
     later();
     const frames = steppedFrames();
-    rerender(m, P(<>{falling}{layer('toast')}</>));
-    await frames.step(1);
-    frames.restore();
+    rerender(m, P(<>{falling}{toast('t')}</>));
+    await frames.step(12);
     expect(mockCopier.current).not.toHaveBeenCalled();
+    expect(mockCapture).not.toHaveBeenCalled();
+    rerender(m, P(<><React.Fragment key="gone" />{toast('t')}</>));
+    await frames.step(4);
+    frames.restore();
+    expect(mockCopier.current).toHaveBeenCalledTimes(1);
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it('a toast that has set off meanwhile: its walk waits for the end of the fall too', async () => {
+    const m = mount(P(falling));
+    later();
+    let waiting = true;
+    const gate: FrostGate = { expect: () => undefined, settle: () => undefined, waiting: () => waiting };
+    const over = (under: React.ReactNode) => P(<>{under}<FrostGateContext.Provider value={gate}>{toast('t')}</FrostGateContext.Provider></>);
+    rerender(m, over(falling));
+    waiting = false;
+    await wait(AT_REST_MS + 80);
+    expect(mockCapture).not.toHaveBeenCalled();
+    rerender(m, over(<React.Fragment key="gone" />));
+    await wait(60);
     expect(mockCapture).toHaveBeenCalledTimes(1);
+    expect(mockCopier.current).not.toHaveBeenCalled();
   });
 
   it('a dialog over a sheet that stays open: the copy', async () => {

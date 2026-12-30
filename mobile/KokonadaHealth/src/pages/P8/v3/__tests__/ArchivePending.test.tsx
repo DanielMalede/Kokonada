@@ -2,7 +2,7 @@
 // centred dialog that says it never reached the account, and deleting it removes it from the device only
 // (prototype SH.pmoment, A.pmdel; H-08 says an erasure dialog has two equal buttons and "אי אפשר לשחזר").
 import React from 'react';
-import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, press, texts, byTestId, fallen } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { ArchiveScreen } from '../ArchiveScreen';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
@@ -86,6 +86,7 @@ describe('P8 archive: moments waiting on the phone', () => {
     await flush();
     await act(() => byTestId(r.root, 'pending-row')[0].props.onPress());
     await press(r.root, he('common.cancel'));
+    await fallen();
     expect(h.s().sheet).toBeNull();
     expect(h.s().pendingMoments).toHaveLength(1);
     h.s().setOnline(true);

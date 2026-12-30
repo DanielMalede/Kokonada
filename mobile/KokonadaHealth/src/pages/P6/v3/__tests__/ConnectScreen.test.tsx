@@ -3,7 +3,7 @@
 // DEC-212) and the strap (any Bluetooth heart-rate device, DEC-211). One primary; every control 48dp.
 import React from 'react';
 import { Animated } from 'react-native';
-import { act, press, texts, byTestId, flat } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, press, texts, byTestId, flat, fallen } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
@@ -394,6 +394,7 @@ describe('connect — the Spotify sheets', () => {
     expect(texts(r.root)).toContain(he('sprc.title'));
     expect(texts(r.root)).toContain(he('sprc.body'));
     await press(r.root, he('common.cancel'));
+    await fallen();
     expect(h.s().sheet).toBeNull();
     await act(() => byTestId(r.root, 'connect-spotify')[0].props.onPress());
     await press(r.root, he('sprc.go'));
@@ -423,6 +424,7 @@ describe('connect — the Spotify sheets', () => {
     await flush();
     await act(() => byTestId(r.root, 'you-spotify-off')[0].props.onPress());
     await press(r.root, he('spoff.keep'));
+    await fallen();
     expect(h.s().sheet).toBeNull();
     expect(h.s().device.spotify).toBe('connected');
   });

@@ -6,10 +6,13 @@ import React, { useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog } from '../../../app/ui/primitives';
+import { useLeaveLayer } from '../../../design/pg/components/layers';
 
 export function WithdrawConsentDialog({ onClose }: { onClose: () => void }) {
   const tr = useT();
   const a = useActions();
+  /** The dialog falls as it stands, and is let go when it is down (T-7). */
+  const { leave } = useLeaveLayer();
   const { online, serverDown } = useApp(useShallow((s) => ({ online: s.online, serverDown: s.serverDown })));
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -31,7 +34,7 @@ export function WithdrawConsentDialog({ onClose }: { onClose: () => void }) {
       cancel={tr('wd.keep')}
       busy={busy} onBusy={() => a.showToast('saving.wait')}
       onConfirm={() => { void withdraw(); }}
-      onCancel={onClose}
+      onCancel={() => leave(onClose)}
     />
   );
 }

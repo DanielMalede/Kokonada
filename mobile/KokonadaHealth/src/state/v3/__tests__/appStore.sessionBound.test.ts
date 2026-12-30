@@ -296,7 +296,7 @@ describe('RA-6: after a reconnect the live set is read again (H-03) before anyth
 });
 
 describe('RA-3: a set left playing (an app kill mid-set) is never a dead end', () => {
-  it('the playing set is remembered; after a restart the server still has it playing: the phone offers to end it, and ending it frees the next build', async () => {
+  it('the playing set is remembered; after a restart the server still has it playing: the phone knows it, and the next build ends it first', async () => {
     const local = new FakeLocal();
     const a = await grantedA(local);
     a.s().tapPlate({ x: 0.2, y: 0.3 });
@@ -311,14 +311,10 @@ describe('RA-3: a set left playing (an app kill mid-set) is never a dead end', (
     b.s().tapPlate({ x: 0.2, y: 0.3 });
     await b.s().makeSet();
     await flush();
-    expect(b.s().set.failure).toBe('already_playing');
-    await b.s().endOrphan();
-    await flush();
+    expect(b.s().set.failure).toBeNull(); // MB-1020: no failure for the person's own old set
     expect(a.srv.sets.get(setId)!.status).toBe('ended');
     expect(b.s().orphanSet).toBeNull();
-    expect(local.getItem(setKey('uA'))).not.toBe(setId); // its mark is gone; the new set, built by itself now, may have left its own (MB-1010)
-    await b.s().retryBuild();
-    await flush();
+    expect(local.getItem(setKey('uA'))).toBe(b.s().set.setId);
     expect(b.s().set.phase).toBe('playing');
   });
 

@@ -17,7 +17,7 @@ import { NO_ANSWER } from '../../app/spotifyPlayer';
 import { newId } from '../../app/ids';
 import { within } from '../../app/within';
 import {
-  BUILD_CEILING_MS, BUILD_WATCHDOG_MS, OTHER_SET_LOOK_MS, EXT_NOTE_MS, GEN_ASK_AGAIN_MS, GEN_BUSY_RETRY_MS, GEN_OFF_GRACE_MS, GEN_REPEAT_MS, GEN_SLOW_MS, GEN_STEP_2_MS,
+  BUILD_CEILING_MS, BUILD_WATCHDOG_MS, OTHER_SET_LOOK_MS, EXT_NOTE_MS, GEN_ASK_AGAIN_MS, AUTO_PLAY_MS, GEN_BUSY_RETRY_MS, GEN_OFF_GRACE_MS, GEN_REPEAT_MS, GEN_SLOW_MS, GEN_STEP_2_MS,
   LATE_PAUSE_MS, PAUSE_ASK_AGAIN_MS, PAUSE_END_MIN, SET_PLAYING_RETRY_MS,
 } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
@@ -28,13 +28,13 @@ import { meanOf } from './pebbleFace';
 import { applyConsumed, endAgainChoice, toggleLike, toggleNo, withDir } from './planDraft';
 import { lastSetOf } from './boardHeader';
 import { initialSetState, isStartOffer, landsLater, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
-import { deletionKey, endKey, exportKey, OWED_LEFT_KEY, owedKey, pendingKey, setKey, termsKey } from './accountKeys';
+import { deletionKey, endKey, exportKey, OWED_LEFT_KEY, owedKey, pendingKey, setHeardKey, setKey, termsKey } from './accountKeys';
 import { notifyHealthReadGateChanged } from '../../health/healthReadGate';
 import { createJoined } from './joined';
 import { phoneZone } from './phoneZone';
 import { countSaving, createSaving } from './savingCalls';
 import { NO_WITHDRAW_NOTES, readConsentRecord, readWithdrawInfo, watchBodyScreen, writeWithdrawInfo, type ConsentRecord, type WithdrawNotes } from './withdrawNotes';
-import { OwedEnds } from './owedEnds';
+import { END_OVER, OwedEnds } from './owedEnds';
 import { NOTHING_DUE, watchLegal } from './legalVersions';
 import { createAccountSlice, EMPTY_ENTRY, NO_EXPORT, type AccountSlice } from './accountSlice';
 import { createUpdateSlice, watchVersion, type UpdateSlice, type VersionPort } from './updateSlice';
@@ -556,8 +556,6 @@ const LATE_SAVE_MS = 60_000;
 const OFFLINE_SAVED_MAX = 200;
 /** RA-24: the waits between the offline queue's retries while the socket stays up (each ±25% jitter). */
 const FLUSH_RETRY_MS: readonly number[] = [5_000, 15_000, 45_000, 120_000, 300_000];
-/** RA-A1: S-07's refusals after which there is nothing left to end. */
-const END_OVER: readonly string[] = ['SET_NOT_FOUND', 'SET_NOT_PLAYING', 'BAD_PAYLOAD'];
 /** The refusals of S-10 after which that offer cannot be answered. */
 const OFFER_OVER: readonly string[] = ['OFFER_EXPIRED', 'OFFER_UNKNOWN', 'FEATURE_OFF', 'SET_NOT_FOUND', 'SET_NOT_PLAYING'];
 const failureOf = (code: string | null | undefined): BuildFailure => (code && BUILD_FAILURE[code]) || 'server';
@@ -627,7 +625,18 @@ export function createAppStore(svc: AppServices): AppStore {
   let paused: { id: string; at: number; account: string | null } | null = null;
   /** RA-A1: every end is owed until the server took it, or said that no such set plays. */
   const ends = new OwedEnds(svc.local, () => now().getTime());
-  const clearPause = () => { if (paused) ends.settle(paused.account, paused.id); paused = null; if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; } };
+  /** MB-1020: the set this store plays, and when its length runs out (ms), its pauses not counted. */
+  let runs: { setId: string; until: number } | null = null;
+  let playsAgain: (() => void) | undefined;
+  const clearPause = () => {
+    const was = paused;
+    paused = null;
+    if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; }
+    if (!was) return;
+    ends.settle(was.account, was.id);
+    if (runs?.setId === was.id) runs.until += now().getTime() - was.at;
+    playsAgain?.();
+  };
   /** RA-17: the build watchdog of the build in progress. */
   let watchdog: ReturnType<typeof setTimeout> | null = null;
   const clearWatchdog = () => { if (watchdog) { clearTimeout(watchdog); watchdog = null; } };
@@ -716,6 +725,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const late = active && overdue();
       if (late) void pauseOver();
       away = !active;
+      if (!active) { noteHeard(); leftSince = true; }
       if (active ? timer.back(after) : timer.left(after)) lockNow();
       letGo();
       const covered = !active && on && !get().locked && (!svc.account || !!get().session);
@@ -902,38 +912,52 @@ export function createAppStore(svc: AppServices): AppStore {
     const armBusy = () => {
       busyTimer = stopTimer(busyTimer);
       const st = get().set;
-      if (meetsOther() && get().orphanSet) { armOther(0); return; }
+      if (meetsOther() && myOld()) { armOther(0); return; }
       if (st.phase !== 'failed' || (st.failure !== 'busy' && st.failure !== 'already_playing')) return;
       const source = st.source;
-      if (source) busyTimer = setTimeout(() => {
+      const wait = GEN_BUSY_RETRY_MS[busyTries];
+      if (source && wait !== undefined) busyTimer = setTimeout(() => {
         busyTimer = null;
         if (seen().screen !== 'genesis') return;
         if (meetsOther()) {
           if (!reachable()) return; // asked when the line is back (lookAtOther)
-          if (get().orphanSet) { void lookAtOther(); return; }
+          if (myOld()) { void lookAtOther(); return; }
         }
         busyTries += 1;
+        stillHere();
         void startBuild(source);
-      }, GEN_BUSY_RETRY_MS[busyTries]);
+      }, wait);
     };
     /** MB-1010: a build refused for a set still playing says the busy server's sentence ("we'll try again on our own"), so it is kept. */
     const meetsOther = (): boolean => { const st = get().set; return st.phase === 'failed' && st.failure === 'already_playing' && !!st.source && seen().screen === 'genesis'; };
+    /** This phone's own old set is in the way, or may be: its mark stands until the server says that it is over (RA-1). */
+    const myOld = () => !!get().orphanSet || !!markedSet();
+    /** RA-2: when the person last asked for a set, and whether they left the app since. */
+    let pressedAt = 0;
+    let leftSince = false;
+    const pressed = () => { pressedAt = lockClock(); leftSince = false; };
+    /** Before a build that nobody pressed for: a person who is not known to be there still gets a set that waits for a press. */
+    const stillHere = () => { if (leftSince || get().locked || lockClock() - pressedAt > AUTO_PLAY_MS) waits = true; };
     /** That set, when this phone knows it: only its state is read, at the busy waits and then every minute; the page stands still. */
     const armOther = (looks: number) => {
       busyTimer = stopTimer(busyTimer);
-      busyTimer = setTimeout(() => { busyTimer = null; void lookAtOther(looks + 1); }, looks === 0 ? GEN_BUSY_RETRY_MS[0] : OTHER_SET_LOOK_MS);
+      busyTimer = setTimeout(() => { busyTimer = null; void lookAtOther(looks + 1); }, Math.max(looks === 0 ? GEN_BUSY_RETRY_MS[0] : OTHER_SET_LOOK_MS, holdLeft()));
     };
     const lookAtOther = async (looks = 1) => {
       if (disposed || !meetsOther() || !reachable()) return; // the line's return looks by itself
       const { reqId } = get().set;
+      if (!away && ends.of(accountId()).length) await sendOwedEnds(); // the end the press gave it, which the server refused then
+      if (disposed || !meetsOther()) return;
       if (!away) await findOrphan();
       if (disposed || !meetsOther() || get().set.reqId !== reqId || !reachable()) return;
-      if (away || get().orphanSet) armOther(looks); else otherOver();
+      if (away || myOld()) armOther(looks); else otherOver();
     };
     /** The set in the way is over: the new one is built, for the person still on its page. */
     const otherOver = () => {
       const { source } = get().set;
-      if (source && meetsOther() && !get().orphanSet && reachable()) void startBuild(source);
+      if (!source || !meetsOther() || get().orphanSet || !reachable()) return;
+      stillHere();
+      void startBuild(source);
     };
     /** RA-A3, RA-A5: which connection this is; it moves with every connect and disconnect. */
     let line = 0;
@@ -1041,7 +1065,30 @@ export function createAppStore(svc: AppServices): AppStore {
     const rememberSet = (setId: string | null) => {
       const id = accountId();
       if (!svc.local || !id) return;
-      if (setId) svc.local.setItem(setKey(id), setId); else svc.local.removeItem(setKey(id));
+      if (setId) svc.local.setItem(setKey(id), setId); else { svc.local.removeItem(setKey(id)); svc.local.removeItem(setHeardKey(id)); }
+    };
+    /** MB-1020: kept while the set plays: after a kill it is the only word on when it ended (S-07 `at`). */
+    const noteHeard = () => {
+      const id = accountId();
+      const st = get().set;
+      if (!svc.local || !id || paused || !runs || st.phase !== 'playing' || st.setId !== runs.setId) return;
+      svc.local.setItem(setHeardKey(id), JSON.stringify({ setId: runs.setId, at: now().toISOString(), until: runs.until }));
+    };
+    playsAgain = noteHeard;
+    const heardOf = (setId: string): { at?: string; over: boolean } => {
+      const id = accountId();
+      try {
+        const h = JSON.parse((id && svc.local?.getItem(setHeardKey(id))) || 'null') as { setId?: unknown; at?: unknown; until?: unknown } | null;
+        if (h?.setId !== setId || typeof h.at !== 'string') return { over: false };
+        return { at: h.at, over: typeof h.until === 'number' && h.until < now().getTime() };
+      } catch { return { over: false }; }
+    };
+    /** MB-1020: this phone's own old set is ended as any set is: owed with its time until the server took it. */
+    const endOld = async (setId: string) => {
+      const { at } = heardOf(setId);
+      ends.add(accountId(), { setId, reason: 'user_stopped', ...(at ? { at } : {}) });
+      if (sendingEnds) await sendingEnds; // that pass began without this end
+      await sendOwedEnds();
     };
     /** RA-3: a set left playing before this store: the server's word (H-03) decides whether there is one to end. */
     const markedSet = (): string | null => {
@@ -1055,7 +1102,10 @@ export function createAppStore(svc: AppServices): AppStore {
       if (!left || (left === cur.setId && (cur.phase === 'ready' || cur.phase === 'playing'))) return; // the set of this store
       const r = await svc.plan.set(left);
       if (disposed || markedSet() !== left) return;
-      if (r.ok && r.data.status === 'playing') setS({ orphanSet: left });
+      if (r.ok && r.data.status === 'playing') {
+        setS({ orphanSet: left });
+        if (heardOf(left).over) await endOld(left); // MB-1020: longer ago than its own length: nobody needs to ask for its end
+      }
       else if (r.ok || r.status === 404) { rememberSet(null); if (r.ok) endExpired(left); if (get().orphanSet === left) setS({ orphanSet: null }); }
       else if (mayPass(r)) { missed.add('orphan'); noteWait(r); }
     };
@@ -1632,6 +1682,27 @@ export function createAppStore(svc: AppServices): AppStore {
     /** MB-794: the set this press started was gone on the server; built again once for a press, not for ever. */
     let rebuilt = false;
 
+    /** MB-1020: the set in the way was looked at for this press, and the build that waits for that. */
+    let metOnce = false;
+    let meeting: number | null = null;
+    /** MB-1020: a build refused for a set still playing. This phone's own old set gives way to it, and the build goes on under the same
+     *  waiting page; false: it is another phone's, or nothing more can be done now, and the refusal is told. */
+    const oldGivesWay = async (reqId: number): Promise<boolean> => {
+      const mine = () => !disposed && get().set.reqId === reqId && get().set.phase === 'building';
+      if (meeting === reqId) return true; // told twice: by the answer and by the event
+      if (!mine() || metOnce || !markedSet()) return false;
+      metOnce = true;
+      meeting = reqId;
+      await findOrphan();
+      meeting = null;
+      if (!mine()) return true;
+      const { source } = get().set;
+      if (!source || (markedSet() && !get().orphanSet)) return false; // the server could not say
+      asked = null;
+      void startBuild(source, true); // it ends that set first
+      return true;
+    };
+
     /** `mid`: the build in progress goes on (its line blinked, or its last request came to nothing). A request nothing answered
      *  is sent as it was (MB-770): the same reqId and body; every other build is a new request. */
     const startBuild = async (source: SetSourceWire, mid = false) => {
@@ -1648,7 +1719,7 @@ export function createAppStore(svc: AppServices): AppStore {
       if (mid && !same && s.set.reqId !== null) dispatch({ type: 'build_again', was: s.set.reqId, reqId });
       else dispatch({ type: 'build_requested', reqId, source });
       if (get().set.reqId !== reqId) return;
-      if (!mid) armBuild();
+      if (!mid) { armBuild(); metOnce = false; }
       buildLine = null;
       repeatTimer = stopTimer(repeatTimer);
       setS({ tracks: [], bgKilled: null });
@@ -1658,8 +1729,9 @@ export function createAppStore(svc: AppServices): AppStore {
       // The board's own set takes the words typed for it; a repeat takes none. They stay out of the request (DEC-215).
       if (!same) wordsOf = source.kind === 'next' && s.grantId ? { reqId, words: s.ownWords } : null;
       // RA-A1: a set of this account that the server may still play refuses this one, so its owed end goes first.
-      if (ends.of(accountId()).length) {
-        await sendOwedEnds();
+      const old = get().orphanSet;
+      if (old || ends.of(accountId()).length) {
+        await (old ? endOld(old) : sendOwedEnds()); // MB-1020: the press is the person's word: the new set comes instead of their old one
         if (disposed || get().set.reqId !== reqId || get().set.phase !== 'building') return;
       }
       asked = same ?? { reqId, source, planVersion: s.nextPlan?.planVersion ?? 0, taps, contextKey: s.contextKey, lang: s.lang, tz: zone() };
@@ -1676,6 +1748,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (same) armAgain(source, GEN_REPEAT_MS);
         return;
       }
+      if (ack.code === 'SET_ALREADY_PLAYING' && await oldGivesWay(reqId)) return;
       if (get().set.reqId === reqId) clearWatchdog();
       linkLost(reqId, ack.code);
       providerDown(ack.code, 'retryAfterSec' in ack ? ack.retryAfterSec : null);
@@ -1785,6 +1858,8 @@ export function createAppStore(svc: AppServices): AppStore {
       dispatch({ type: 'playing_ack', setId, momentId: ack.momentId, startedAt });
       if (get().set.momentId !== ack.momentId) return;
       rememberSet(setId);
+      runs = { setId, until: Date.parse(startedAt) + (get().set.plan?.setLenMin ?? NaN) * 60_000 };
+      noteHeard();
       if (wordsOf && wordsOf.reqId === get().set.reqId) attachWords(ack.momentId, wordsOf.words);
       wordsOf = null;
       firstRunOver();
@@ -1867,6 +1942,7 @@ export function createAppStore(svc: AppServices): AppStore {
     const pauseEndsAt = (from: number) => new Date(from + PAUSE_END_MIN * 60_000).toISOString();
     const startPauseTimer = (id: string) => {
       clearPause();
+      noteHeard();
       const account = accountId();
       paused = { id, at: now().getTime(), account };
       ends.add(account, { setId: id, reason: 'pause_timeout', at: pauseEndsAt(paused.at), waits: true }); // MB-709: the app may be killed first
@@ -2020,7 +2096,7 @@ export function createAppStore(svc: AppServices): AppStore {
       }
       const mine = p.index;
       crossing = mine;
-      const over = () => { if (crossing === mine) crossing = null; };
+      const over = () => { if (crossing === mine) crossing = null; noteHeard(); }; // after the server's word: it takes no end from before it (BE-808)
       void svc.set.boundary(st.setId, p.index, cause, get().tracks[p.index]?.id).then(over, over);
       // MB-624: the next song did not start. The set is silent from here: told as a pause, and P-11's timer runs.
       if (!p.playing && before.playing) {
@@ -2067,10 +2143,13 @@ export function createAppStore(svc: AppServices): AppStore {
       error: (e) => {
         if (e.reqId === get().set.reqId) clearWatchdog();
         if (asked?.reqId === e.reqId) asked = null; // answered: trying again is a new build
+        if (e.reason === 'SET_ALREADY_PLAYING') {
+          void oldGivesWay(e.reqId).then((yes) => { if (yes || disposed) return; buildFailed(e.reqId, 'already_playing'); void findOrphan(); }); // RA-21
+          return;
+        }
         linkLost(e.reqId, e.reason);
         providerDown(e.reason, e.retryAfterSec);
         buildFailed(e.reqId, failureOf(e.reason));
-        if (e.reason === 'SET_ALREADY_PLAYING') void findOrphan(); // RA-21
       },
       ready: (e) => {
         providerUp();
@@ -2088,7 +2167,8 @@ export function createAppStore(svc: AppServices): AppStore {
         setS({ tracks: named(e.tracks, tailOn.names) });
         playlistOf = e.contextUri ? { setId: e.setId, uri: e.contextUri } : null;
         // L977: a set that became ready behind another app (or after a lost connection) waits for the press.
-        if (away || waits) { setS({ genReady: true }); return; }
+        // Behind the lock screen too: nothing starts to play there by itself.
+        if (away || waits || get().locked) { setS({ genReady: true }); return; }
         startMusic(e.setId);
       },
       ended: (e) => {
@@ -2496,12 +2576,14 @@ export function createAppStore(svc: AppServices): AppStore {
         if (spotifyOff(get().device)) { get().spotifyOpen(); return; }
         setS({ sheet: null, screen: 'genesis' });
         asked = null; // the board's own press: its points may be others
+        pressed();
         await startBuild({ kind: 'next' });
       },
 
       async retryBuild() {
         if (get().set.phase === 'building') return; // the build that starts by itself came first: one press, one set
         const src = get().set.source ?? { kind: 'next' as const };
+        pressed();
         setS({ screen: 'genesis' });
         await startBuild(src);
       },
@@ -2534,6 +2616,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!reachable()) { toast(get().online ? 'last.server' : 'last.offline'); return; }
         if (get().spotifyOwed) { get().spotifyOpen(); return; }
         toast('toast.playingLast');
+        pressed();
         setS({ screen: 'genesis' });
         await startBuild({ kind: 'repeat', momentId: id });
       },
@@ -2770,7 +2853,7 @@ export function createAppStore(svc: AppServices): AppStore {
       async endOrphan() {
         const left = get().orphanSet;
         if (!left) return;
-        const ack = await svc.set.end(left, 'user_stopped');
+        const ack = await svc.set.end(left, 'user_stopped', heardOf(left).at);
         // As after the H-03 read: a store that ended, or a mark that changed, while the answer was out is not this end's.
         if (disposed || get().orphanSet !== left) return;
         // RA-31: the server saying it holds no such set, or that the set no longer plays, is the end done.
@@ -2840,6 +2923,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const s = get();
         if (s.set.phase !== 'ended' || !s.set.plan || !s.nextPlan) return;
         const choice = endAgainChoice(s.nextPlan, s.set.plan);
+        pressed();
         setS({ screen: 'genesis' });
         if (choice.kind === 'same' && s.set.momentId) await startBuild({ kind: 'repeat', momentId: s.set.momentId });
         else await startBuild({ kind: 'next' });
@@ -3580,6 +3664,7 @@ export function createAppStore(svc: AppServices): AppStore {
           writeWithdrawInfo(svc.local, id, null);
           svc.local?.removeItem(pendingKey(id));
           svc.local?.removeItem(setKey(id));
+          svc.local?.removeItem(setHeardKey(id));
           svc.local?.removeItem(endKey(id));
           svc.local?.removeItem(exportKey(id));
           svc.local?.removeItem(termsKey(id));

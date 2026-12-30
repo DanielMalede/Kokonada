@@ -7,6 +7,9 @@ import type { SetEndReasonPhone } from '../../net/wire';
 import type { LocalStore } from './appStore';
 import { endKey } from './accountKeys';
 
+/** The refusals of S-07 after which an end is owed no more. */
+export const END_OVER: readonly string[] = ['SET_NOT_FOUND', 'SET_NOT_PLAYING', 'BAD_PAYLOAD'];
+
 /** `at` is absent when the phone does not know it (BE-809), and in an end kept by a version before MB-707. */
 export type OwedEnd = { setId: string; reason: SetEndReasonPhone; at?: string; waits?: true };
 

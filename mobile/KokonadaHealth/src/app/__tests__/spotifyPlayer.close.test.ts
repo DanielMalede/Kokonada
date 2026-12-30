@@ -352,6 +352,21 @@ describe('release at once: the app went behind another one (MB-1012)', () => {
     expect([await next, w.linked, w.paused]).toEqual([true, true, false]);
   });
 
+  it('the person stopped it while its song was on its way: the late start is still waited for, and paused (RA-3)', async () => {
+    const w = new World(); w.silent = true;
+    const p = spotifyPlayer(w);
+    void p.play(SET);
+    await pass(1_000);
+    await p.stop();
+    p.release!({ now: true });
+    await pass(3_000);
+    w.uri = SET[0]; w.paused = false; w.tell();
+    await pass(0);
+    expect([w.linked, w.paused]).toEqual([true, true]);
+    await pass(LATE_START_MS);
+    expect(w.linked).toBe(false);
+  });
+
   it('with no link of ours it asks Spotify for nothing', async () => {
     const w = new World();
     spotifyPlayer(w).release!({ now: true });

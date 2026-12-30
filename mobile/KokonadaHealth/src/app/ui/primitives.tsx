@@ -195,7 +195,7 @@ export function Sheet({ onClose, children, testID, actions, title, closeLabel, b
     <View style={StyleSheet.absoluteFill} testID={testID} accessibilityViewIsModal>
       <LayerSetOff>
         <Scrim testID="scrim" onPress={close} />
-        <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} maxFraction={maxFraction} fadeBody={fadeBody} handle={handle} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
+        <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} maxFraction={maxFraction} fadeBody={fadeBody} handle={handle} onPull={close} closes={!!onClose} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
       </LayerSetOff>
     </View>
   );

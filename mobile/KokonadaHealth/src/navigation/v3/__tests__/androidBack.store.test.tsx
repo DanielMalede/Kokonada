@@ -3,7 +3,7 @@
 import React from 'react';
 import { BackHandler } from 'react-native';
 import { t } from '../../../i18n/v3/t';
-import { act, press as pressButton, render, texts, type Node } from '../../../app/ui/__tests__/__fixtures__/rt';
+import { act, press as pressButton, fallen, render, texts, type Node } from '../../../app/ui/__tests__/__fixtures__/rt';
 import { accountHarness, FakeLocal } from '../../../state/v3/__tests__/__fixtures__/accountHarness';
 import { FakeDevice } from '../../../state/v3/__tests__/__fixtures__/fakeDevice';
 import { FakeServer } from '../../../state/v3/__tests__/__fixtures__/fakeServer';
@@ -151,6 +151,7 @@ describe('the press itself, through every listener on the screen', () => {
     await pressButton(root!, t('wd.go', 'he'));
     expect(texts(root!)).toContain(t('wd.title', 'he'));
     expect(await press()).toBe(true);
+    await fallen();
     expect(texts(root!)).not.toContain(t('wd.title', 'he'));
     expect([h.s().screen, h.s().grantId]).toEqual(['consent', 'g0']);
   });

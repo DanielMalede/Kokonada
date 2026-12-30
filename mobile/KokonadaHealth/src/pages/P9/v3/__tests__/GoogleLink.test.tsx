@@ -3,7 +3,7 @@
 import React from 'react';
 import { BackHandler } from 'react-native';
 import { accountMount, act, byTestId, flushAll, typeInto } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
-import { press, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { texts, type Node, fallen } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 import { YouScreen } from '../YouScreen';
 
@@ -110,6 +110,7 @@ it('the dialog: cancel changes nothing, the other one unlinks', async () => {
   await act(() => h.s().openSheet({ kind: 'gunlink' }));
   for (const k of ['gunlink.title', 'gunlink.body', 'gunlink.others', 'gunlink.go'] as const) expect(texts(r.root)).toContain(he(k));
   await go(r.root, 'gunlink-cancel');
+  await fallen();
   expect([h.s().sheet, h.s().session?.googleLinked]).toEqual([null, true]);
   await act(() => h.s().openSheet({ kind: 'gunlink' }));
   await go(r.root, 'gunlink-go');

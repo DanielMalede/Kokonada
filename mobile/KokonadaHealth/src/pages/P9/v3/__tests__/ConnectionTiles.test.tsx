@@ -35,11 +35,18 @@ const expectIcon = (row: Node, theme: 'night' | 'day') => {
   const box = host(row, 'spotify-icon-tile');
   for (const k of ['borderWidth', 'borderColor', 'backgroundColor']) expect(flat(box)[k]).toBeUndefined();
   decorative(box);
-  // Clear space of half the icon's size: what the box holds around it, and the row's gap to the words.
-  let head: any = box.parent;
-  while (head && flat(head).gap === undefined) head = head.parent;
-  expect((Number(flat(box).width) - 24) / 2 + Number(flat(head).gap)).toBeGreaterThanOrEqual(12);
-  expect(Number(flat(box).height)).toBeGreaterThanOrEqual(36);
+  // Clear space of half the icon's size on every side: what the box holds around it, with the row's gap to the words on one side, the
+  // row's own padding on the other, and over and under it.
+  const above = (key: 'gap' | 'paddingVertical' | 'paddingHorizontal') => {
+    let n: any = box.parent;
+    while (n && flat(n)[key] === undefined) n = n.parent;
+    return Number(flat(n)[key]);
+  };
+  const beside = (Number(flat(box).width) - 24) / 2;
+  const HALF = 12;
+  expect(beside + above('gap')).toBeGreaterThanOrEqual(HALF);
+  expect(beside + above('paddingHorizontal')).toBeGreaterThanOrEqual(HALF);
+  expect((Number(flat(box).height) - 24) / 2 + above('paddingVertical')).toBeGreaterThanOrEqual(HALF);
   expect(host(row, 'tile')).toBeUndefined();
   expect(texts(row)).toContain('Spotify');
   expect(texts(row)).not.toMatch(/סמל|Logo/);

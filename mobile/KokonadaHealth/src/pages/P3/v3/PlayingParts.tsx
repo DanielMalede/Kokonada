@@ -23,7 +23,7 @@ import { useSpotifyLabel } from './spotifyLabel';
 import { formatClock, progressOf } from './trackProgress';
 import { pm } from '../../pageMetrics';
 import { accentFill } from '../../accentFill';
-import type { CoverFit } from './playingLayout';
+import { CARD_LOGO_H, CARD_LOGO_RIGHT, CARD_LOGO_TOP, LOGO_ROOM, TITLE_LOGO_CLEAR, TITLE_LOGO_H, type CoverFit } from './playingLayout';
 
 /** The empty square where a cover has not come: a faint wash of the white of the design system (never Spotify's picture). */
 export const ART_PLACEHOLDER = rgbaString(PEBBLE.constant.white, 0.12);
@@ -80,11 +80,11 @@ export function ArtCard({ track, ended, cardFit }: { track: Track | undefined; e
     <View testID="art-card" style={{
       direction: 'ltr', alignSelf: scaled ? 'center' : 'stretch', marginHorizontal: pm.n18, borderRadius: pm.n26, backgroundColor: SPOTIFY_PLATE,
       ...(scaled ? { width: cardFit.cardWidth, paddingTop: cardFit.padTop, paddingHorizontal: cardFit.padH, paddingBottom: cardFit.padBottom } : {
-        paddingTop: ended ? pm.n44 : space.s40, paddingHorizontal: ended ? pm.n95 : space.s40, paddingBottom: ended ? pm.n26 : space.s20,
+        paddingTop: Math.max(ended ? pm.n44 : space.s40, LOGO_ROOM), paddingHorizontal: ended ? pm.n95 : space.s40, paddingBottom: ended ? pm.n26 : space.s20,
       }),
       shadowColor: CARD_SHADOW, shadowOpacity: 0.35, shadowOffset: { width: 0, height: 18 }, shadowRadius: 25, elevation: 12,
     }}>
-      <View style={{ position: 'absolute', top: 12, right: 22 }}><SpotifyLogo on="dark" /></View>
+      <View style={{ position: 'absolute', top: CARD_LOGO_TOP, right: CARD_LOGO_RIGHT }}><SpotifyLogo on="dark" height={CARD_LOGO_H} /></View>
       <View testID="art" accessible accessibilityRole="image" accessibilityLabel={tr('play.art')} style={{ aspectRatio: 1, borderRadius: coverRadius(width), overflow: 'hidden', backgroundColor: ART_PLACEHOLDER }}>
         {art ? <Image testID="art-image" source={{ uri: art }} resizeMode="contain" accessibilityIgnoresInvertColors style={{ width: '100%', height: '100%' }} /> : null}
       </View>
@@ -105,12 +105,14 @@ export function useAnnounceSong(track: Track | undefined) {
   }, [uri, said]);
 }
 
-export function TitleRow({ track, onOpenFull, loading = false }: { track: Track | undefined; onOpenFull: () => void; /** The song is loading: the artist line says so (prototype, L536). */ loading?: boolean }) {
+export function TitleRow({ track, onOpenFull, loading = false, mark = false }: { track: Track | undefined; onOpenFull: () => void; /** The song is loading: the artist line says so (prototype, L536). */ loading?: boolean; /** The cover is not on the page: Spotify's full logo stands here, over OPEN SPOTIFY. */ mark?: boolean }) {
   const a = useActions();
   const tr = useT();
   const openLabel = useSpotifyLabel('open');
+  const { theme } = useUi();
   useAnnounceSong(track);
   if (!track) return null;
+  const link = isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" caps label={openLabel} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null;
   return (
     <View testID="title-row" style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: pm.n10 }}>
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -119,7 +121,13 @@ export function TitleRow({ track, onOpenFull, loading = false }: { track: Track 
         </Pressable>
         <Txt v="body" tone={2}>{track.artist ?? ''}{loading ? ` · ${tr('play.buffer')}` : ''}</Txt>
       </View>
-      {isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" caps label={openLabel} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null}
+      {mark ? (
+        // The title and artist are Spotify's: its logo is on the page whether the cover is or not.
+        <View testID="title-mark" style={{ alignItems: 'center', gap: TITLE_LOGO_CLEAR }}>
+          <SpotifyLogo on={theme === 'night' ? 'dark' : 'light'} height={TITLE_LOGO_H} />
+          {link}
+        </View>
+      ) : link}
     </View>
   );
 }

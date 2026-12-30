@@ -36,7 +36,7 @@ export function keepLine(socket: KeptSocket, world: LineWorld): () => void {
     socket.disconnect();
   };
   const now = () => {
-    if (!resting && !socket.waiting) return;
+    if (stopped || (!resting && !socket.waiting)) return; // an earlier listener of the same event may have closed the services
     if (!resting) socket.disconnect(); // what waits is let go; what the app sent meanwhile stays in the socket's buffer
     resting = false;
     socket.connect();

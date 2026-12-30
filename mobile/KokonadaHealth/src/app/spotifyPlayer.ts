@@ -110,8 +110,8 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   const refs = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
   let lastRef = 0;
   const timers = new Map<number, ReturnType<typeof setTimeout>>();
-  /** The looks at a start that Spotify took (MB-1011). */
-  const checks = new Map<number, ReturnType<typeof setTimeout>>();
+  /** The next look at the start that Spotify took (MB-1011): one start at a time, so one look. */
+  let check: ReturnType<typeof setTimeout> | null = null;
 
   // MB-478: the v3 app owns App Remote's link. The v1 boot connected it only when the server said "linked" at launch,
   // so a Spotify linked later in the app never had a link and every playUri was refused "not connected". The link is
@@ -254,6 +254,8 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   let closes = 0;
   /** The next closing does not wait for a late start (MB-1012). */
   let atOnce = false;
+  /** The person stopped a song that was on its way: its late start is waited for all the same (RA-3). */
+  let stoppedMid = false;
   const closeLink = async (): Promise<void> => {
     closes += 1;
     const mine = closes;
@@ -277,7 +279,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
    *  a player that was left closes it too, unless the next one has it by now (MB-1001). */
   const release = ({ now = false }: { now?: boolean } = {}) => {
     if (now && !opened && !linking) return;
-    atOnce = now && over();
+    atOnce = now && over() && !stoppedMid;
     if (!state.disposed) holders.set(remote, me);
     toClose = true;
     follow();
@@ -338,18 +340,18 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
         const t = timers.get(f.startId);
         if (t !== undefined) clearTimeout(t);
         timers.delete(f.startId);
-        const c = checks.get(f.startId);
-        if (c !== undefined) clearTimeout(c);
-        checks.delete(f.startId);
+        if (check) clearTimeout(check);
+        check = null;
         break;
       }
       case 'check': {
         const id = f.startId;
-        checks.set(id, setTimeout(() => {
-          checks.delete(id);
+        if (check) clearTimeout(check);
+        check = setTimeout(() => {
+          check = null;
           const stands = remote.getPlayerState ? attemptRead() : Promise.resolve(null);
           void stands.then((st) => dispatch({ type: 'stands', startId: id, st }));
-        }, f.ms));
+        }, f.ms);
         break;
       }
       case 'read': {
@@ -537,7 +539,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   });
 
   return {
-    play: (list, { contextUri: context } = {}) => { theirs = false; refusal = null; tails += 1; return call<boolean>((ref) => ({
+    play: (list, { contextUri: context } = {}) => { theirs = false; stoppedMid = false; refusal = null; tails += 1; return call<boolean>((ref) => ({
       type: 'play', uris: list, ref,
       context: context && remote.playAt && opts.asPlaylist?.() && sameOrder(list, context) ? context : null,
     })).then((ok) => ok === true); },
@@ -568,6 +570,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     previous: () => call<void>((ref) => ({ type: 'previous', ref })),
     stop: () => {
       tails += 1;
+      stoppedMid = stoppedMid || !!state.start;
       return call<void>((ref) => {
         pressed = { ref, heard: !first, breaks };
         return { type: 'stop', ref, sounds: lost && hears === true && maybeOurs() };

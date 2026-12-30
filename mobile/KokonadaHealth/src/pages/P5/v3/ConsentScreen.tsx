@@ -13,6 +13,7 @@ import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, Glyph, GlassButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import type { StrKey } from '../../../i18n/v3/t';
 import { radius, rgba, space, stroke } from '../../../app/theme/pebble';
+import { useLeaveLayer } from '../../../design/pg/components/layers';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { QuietButton } from '../../../design/pg/components/Buttons';
 import { useConsentOutdated } from '../../P12/v3/entryState';
@@ -31,6 +32,8 @@ export function ConsentScreen() {
   useSecureScreen();
   const tr = useT();
   const a = useActions();
+  /** The dialog falls as it stands, and is let go when it is down (T-7). */
+  const { leave } = useLeaveLayer();
   const { c } = useUi();
   const { grantId, online, serverDown, minor, wdPending } = useApp(useShallow((s) => ({ wdPending: !!s.withdrawPending, grantId: s.grantId, online: s.online, serverDown: s.serverDown, minor: s.minor })));
   const outdated = useConsentOutdated();
@@ -130,7 +133,7 @@ export function ConsentScreen() {
           cancel={tr('wd.keep')}
           busy={busy} onBusy={() => a.showToast('saving.wait')}
           onConfirm={() => { void withdraw(); }}
-          onCancel={() => setConfirm(false)}
+          onCancel={() => leave(() => setConfirm(false))}
         />
       ) : null}
     </View>

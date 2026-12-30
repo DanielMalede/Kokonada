@@ -224,7 +224,7 @@ export function MomentSheetView(p: MomentViewProps) {
 
       {hasTracks && !facts.expired ? (
         <GlassPanel usage="tiles" testID="played-tile" radius={TILE} style={TILE_PAD}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.s8 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: pm.n10, marginBottom: pm.n10 }}>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('moment.whatPlayed')}</PGText>
             <SpotifyLogo on={theme === 'night' ? 'dark' : 'light'} height={20} />
           </View>

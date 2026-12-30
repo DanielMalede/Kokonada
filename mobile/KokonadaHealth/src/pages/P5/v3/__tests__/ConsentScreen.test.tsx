@@ -3,7 +3,7 @@
 // grant the screen offers the withdrawal, an erasure dialog with two equal buttons and "אי אפשר לשחזר".
 import React from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, press, texts, byTestId, fallen } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { ConsentScreen } from '../ConsentScreen';
 import { t } from '../../../../i18n/v3/t';
@@ -96,6 +96,7 @@ describe('P5 consent', () => {
     expect(texts(r.root)).toContain('אי אפשר לשחזר אותם.');
     expect(byTestId(r.root, 'erasure-action')).toHaveLength(2);
     await press(r.root, 'להשאיר');
+    await fallen();
     expect(h.s().grantId).toBe('g0');
     expect(texts(r.root)).not.toContain('לבטל את ההסכמה לנתוני בריאות?');
   });

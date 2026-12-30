@@ -2,6 +2,7 @@
 // what changed on the way — all from the moment the server holds (H-06), never invented. Heart rate never shapes a
 // set (DEC-208); the AI service gets only taps, context and styles (DEC-215).
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
@@ -194,6 +195,16 @@ describe('receipt', () => {
     const r = await open(h, moment({ trail: [{ src: 'user', kind: 'steer', d: 1, bodyState: null, at: '2026-12-17T10:05:00.000Z', atTrack: 2 }] }));
     expect(texts(r.root)).toContain(he('trail.steer.livelier.asked'));
     expect(texts(r.root)).not.toContain(he('rcpt.dashNote'));
+  });
+
+  it('the "next up" header: its words and Spotify\'s mark keep the logo\'s clear space, and wrap at large text instead of touching', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment());
+    let row: any = r.root.findAll((n) => n.props.testID === 'spotify-mark' && typeof n.type === 'string')[0].parent;
+    while (typeof row.type !== 'string') row = row.parent;
+    const style = StyleSheet.flatten(row.props.style) as { gap?: number; flexWrap?: string };
+    expect(style.flexWrap).toBe('wrap');
+    expect(style.gap).toBeGreaterThanOrEqual(10);
   });
 
   it('what played: the tracks by their titles from Spotify, unless they have expired', async () => {

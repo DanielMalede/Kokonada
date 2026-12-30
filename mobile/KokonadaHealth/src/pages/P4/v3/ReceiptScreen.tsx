@@ -242,7 +242,7 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
   if (!live && !played) return null;
   return (
     <>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: pm.n6, marginTop: pm.n6 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: pm.n10, marginHorizontal: pm.n6, marginTop: pm.n6 }}>
         <Txt v="caption" tone={3} style={{ fontSize: pm.n12p5, fontWeight: '500', letterSpacing: pm.n0p4 }}>{tr(live ? 'rcpt.s5.next' : 'rcpt.s5.played')}</Txt>
         <SpotifyMark uri={null} variant="inline" />
       </View>

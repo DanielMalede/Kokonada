@@ -242,7 +242,7 @@ export function PlayingScreen() {
           <TopBar showLeft={!ended && (issue === null || issue === 'buffer')} />
           <Notice text={notice} />
           <ArtCard track={track} ended={ended} cardFit={lay.cover} />
-          <TitleRow track={track} onOpenFull={() => a.openSheet({ kind: 'trackfull' })} loading={!ended && issue === 'buffer'} />
+          <TitleRow track={track} onOpenFull={() => a.openSheet({ kind: 'trackfull' })} loading={!ended && issue === 'buffer'} mark={lay.cover.hidden} />
           {!ended ? (
             <>
               {!online ? <EnterView joins style={{ flex: 0 }}><Note>{tr('play.offline')}</Note></EnterView>

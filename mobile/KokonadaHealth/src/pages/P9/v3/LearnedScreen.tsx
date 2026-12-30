@@ -10,6 +10,7 @@ import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, BackBar, Skeleton } from '../../../app/ui/primitives';
 import { FirstRead } from '../../../app/ui/FirstRead';
 import { PGText } from '../../../design/pg/components/PGText';
+import { useLeaveLayer } from '../../../design/pg/components/layers';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { radius, space, spacing } from '../../../app/theme/pebble';
 import { GlassCta, Group, PageScroll, Pill, Row } from './kit';
@@ -28,6 +29,8 @@ function Tile({ text, live, testID, line = 1.5 }: { text: string; live?: boolean
 export function LearnedScreen() {
   const tr = useT();
   const a = useActions();
+  /** The dialog falls as it stands, and is let go when it is down (T-7). */
+  const { leave } = useLeaveLayer();
   const { learned, online, serverDown } = useApp(useShallow((s) => ({ learned: s.learned, online: s.online, serverDown: s.serverDown })));
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -94,7 +97,7 @@ export function LearnedScreen() {
           cancel={tr('common.cancel')}
           busy={busy} onBusy={() => a.showToast('saving.wait')}
           onConfirm={() => { void reset(); }}
-          onCancel={() => setConfirm(false)}
+          onCancel={() => leave(() => setConfirm(false))}
         />
       ) : null}
     </View>

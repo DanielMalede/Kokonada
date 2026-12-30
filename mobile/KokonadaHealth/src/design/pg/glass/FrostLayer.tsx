@@ -83,7 +83,7 @@ function copied(source: React.ComponentRef<typeof View>, copier: WindowCopier, l
 
 /**
  * T-1: a layer that opens as another goes used to walk the tree at once, 118 to 196 ms of the main thread on the phone. It waits until
- * the window has been drawn without the one that left, counted from the commit that took that one out of the tree, and copies. A layer that is still falling at the next frame, or a lock or an account that changes, means the walk.
+ * the window has been drawn without the one that left, counted from the commit that took that one out of the tree, and copies. A lock or an account that changes means the walk.
  */
 async function drawnWithout(may: () => 'now' | 'soon' | 'no', live: () => boolean, early: () => boolean): Promise<'copy' | 'walk' | 'late'> {
   let { leaves } = frostLeaving();
@@ -92,8 +92,9 @@ async function drawnWithout(may: () => 'now' | 'soon' | 'no', live: () => boolea
     // Set off, or closed, meanwhile: the window holds the layer itself now (RA-A38).
     if (!live() || !early()) return 'late';
     const now = frostLeaving();
-    if (may() === 'no' || now.falling) return 'walk';
-    frames = now.leaves === leaves ? frames + 1 : 1;
+    if (may() === 'no') return 'walk';
+    // RA-7: a layer still falls (a save closes its sheet and shows a toast): a walk would stall that fall, so it is waited out.
+    frames = now.falling ? 0 : now.leaves === leaves ? frames + 1 : 1;
     leaves = now.leaves;
   }
   return 'copy';
@@ -132,6 +133,7 @@ function capture(source: React.ComponentRef<typeof View>, live: () => boolean, c
     if (got === 'refused') return live() ? walk() : null;
     if (got === 'late') {
       if (live()) await new Promise<void>((next) => { setTimeout(() => next(), restMs); });
+      while (live() && frostLeaving().falling) await new Promise((next) => { requestAnimationFrame(next); });
       return live() ? walk('late walk') : null;
     }
     trace('copy', started);

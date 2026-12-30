@@ -3,9 +3,10 @@
 // on (:154-157), and the fall of a sheet that has already gone from the tree. Track 1's Sheet and ErasureDialog and the v3
 // screens' Sheet, Dialog and ErasureDialog (src/app/ui) are thin wrappers over these.
 import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native';
+import { Animated, AppState, Keyboard, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { FrostHoldContext, type FrostHold, type KeptFrost } from '../glass/FrostLayer';
+import { frostLayerPresent } from '../glass/frostCopyPolicy';
 import { FROST_CEILING_MS, FrostGateContext, useFrostFirst, usePopOnFrost } from '../glass/frostFirst';
 import { GlassPanel } from '../glass/GlassPanel';
 import { LayerHeadingContext, useLayerFocus } from '../surface/layerFocus';
@@ -13,6 +14,7 @@ import { QuietTextContext } from '../surface/quietText';
 import { useKeyboardLift } from './keyboard';
 import { useInkCover } from '../ink/inkSignals';
 import { onceDrawn, popStyle, run } from '../motion/anim';
+import { EASE } from '../motion/motion';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PrimaryScope } from './Buttons';
@@ -32,7 +34,14 @@ export function dragDecision(dy: number, vy: number): 'close' | 'stay' {
   return dy >= CLOSE_PULL_DP || vy >= CLOSE_FLICK_VY ? 'close' : 'stay';
 }
 
-type SetOff = { /** The scrim's fade: run when the layer sets off, or at once if it has. */ onGo(go: () => void): () => void; /** The layer sets off now. Only the first one counts. */ go(): void };
+type SetOff = {
+  /** The scrim's fade: run when the layer sets off, or at once if it has. */
+  onGo(go: () => void): () => void;
+  /** The layer sets off now. Only the first one counts. */
+  go(): void;
+  /** The scrim, once it is there: out with the layer that falls, and in again with one that comes back. */
+  scrim: { current: ((to: 0 | 1, ms: number, curve: readonly number[]) => void) | null };
+};
 const SetOffContext = createContext<SetOff | null>(null);
 
 /**
@@ -44,6 +53,7 @@ export function LayerSetOff({ children }: { children: React.ReactNode }) {
     let gone = false;
     const waiting = new Set<() => void>();
     return {
+      scrim: { current: null },
       onGo: (fn) => { if (gone) fn(); else waiting.add(fn); return () => { waiting.delete(fn); }; },
       go: () => { if (gone) return; gone = true; waiting.forEach((fn) => fn()); waiting.clear(); },
     };
@@ -60,6 +70,7 @@ export function Scrim({ onPress, testID, opacity }: { onPress?: () => void; test
   useEffect(() => {
     const start = () => run(fade, 1, fadeMs);
     const off = fadeMs === 0 ? undefined : setOff ? setOff.onGo(start) : start();
+    if (setOff && !opacity) setOff.scrim.current = (to, ms, curve) => run(fade, to, ms, curve);
     return () => { off?.(); fade.stopAnimation(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one fade per mount
   }, []);
@@ -195,7 +206,7 @@ export function SheetFrame({ children, head, actions, actionsTestID, full: asked
 }
 
 /** Where a sheet stands, how far it has scrolled, how high it is and the frosted picture in it: what its fall starts from. */
-export type Standing = { y: number; scroll: number; height?: number; frost?: KeptFrost | null; /** It has not set off yet: nobody has seen it. */ unseen?: () => boolean };
+export type Standing = { y: number; scroll: number; height?: number; frost?: KeptFrost | null; /** It has not set off yet: nobody has seen it; or it has fallen by itself: no copy of it falls. */ unseen?: () => boolean };
 
 /** A hold for the frost of an open layer: what is kept is written where the layer's last picture is taken from. */
 function holdIn(ref: { current: { frost?: KeptFrost | null } } | undefined): FrostHold | null {
@@ -207,9 +218,11 @@ function holdIn(ref: { current: { frost?: KeptFrost | null } } | undefined): Fro
 const upMs = (ms: number): number => (ms === 0 ? 0 : ms + FROST_CEILING_MS);
 
 /** Rises on mount by its own height (translateY(100%) :94), so a short sheet is as calm as a tall one, once its glass is on it (frostFirst.ts); follows a finger on its handle; `closing` drops it from where it stands and then calls `onGone`. */
-export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }: Omit<SheetFrameProps, 'dragHandlers' | 'onScrollY' | 'startAtY'> & {
+export function RisingSheet({ onPull, closing = false, onGone, from, closes = false, ...frame }: Omit<SheetFrameProps, 'dragHandlers' | 'onScrollY' | 'startAtY'> & {
   /** The handle was pulled far enough or flicked: the owner decides whether to close. */
   onPull: () => void; closing?: boolean; onGone?: () => void;
+  /** The person can close it: it then falls as it stands, and what closes it hears when it is down (useLeaveLayer). */
+  closes?: boolean;
   /** Reports where it stands, for a fall drawn after it has gone. */
   from?: React.MutableRefObject<Standing>;
 }) {
@@ -236,8 +249,28 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
   }, [y, drag, from, whole]);
 
   const frost = useFrostFirst(motion.sheet.riseMs > 0);
-  if (from) from.current.unseen = () => frost.gate?.waiting() ?? false;
   const setOff = useContext(SetOffContext);
+  const fall = useFall(closes, motion.sheet.fallMs, {
+    fall: (done) => {
+      if (motion.sheet.fallMs === 0 || height.current === null || frost.gate?.waiting()) { frost.forget(); return false; }
+      drop(done);
+      setOff?.scrim.current?.(0, motion.sheet.fallMs, motion.sheet.easing);
+      if (whole) setPulled(true); // the ink behind it is seen again (UI-1069)
+      return true;
+    },
+    back: () => {
+      setPulled(false);
+      setOff?.scrim.current?.(1, motion.scrimFadeMs, EASE);
+      run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
+    },
+  });
+  if (from) from.current.unseen = () => fall.left() || (frost.gate?.waiting() ?? false);
+  /** From where it stands. The finger may have left it pulled down: not from the top (y plus the drag, then the drag is spent). */
+  const drop = (done: () => void) => {
+    y.setValue(where.current.y + where.current.drag);
+    drag.setValue(0);
+    run(y, height.current === null ? window.height : height.current + keyboard, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) done(); });
+  };
   // One turn of JS: both runs reach the UI thread together and start in one frame.
   const rise = () => { setOff?.go(); run(y, 0, motion.sheet.riseMs, motion.sheet.easing); };
   useEffect(() => {
@@ -248,10 +281,7 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
       return;
     }
     frost.forget();
-    // The finger may have left the sheet pulled down: fall from there, not from the top (y plus the drag, then the drag is spent).
-    y.setValue(where.current.y + where.current.drag);
-    drag.setValue(0);
-    run(y, height.current === null ? window.height : height.current + keyboard, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGoneRef.current?.(); });
+    drop(() => onGoneRef.current?.());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of `closing` starts a rise or a fall
   }, [closing]);
   const laidOut = (e: LayoutChangeEvent) => {
@@ -283,7 +313,7 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
   }), [drag, back]);
 
   return (
-    <Animated.View style={[styles.dock, { bottom: keyboard, transform: [{ translateY: Animated.add(y, drag) }] }]} pointerEvents="box-none">
+    <Animated.View onStartShouldSetResponderCapture={fall.left} style={[styles.dock, { bottom: keyboard, transform: [{ translateY: Animated.add(y, drag) }] }]} pointerEvents="box-none">
       <View testID="sheet-body" pointerEvents="box-none" onLayout={laidOut}>
         <FrostGateContext.Provider value={frost.gate}>
           <FrostHoldContext.Provider value={hold}>
@@ -298,18 +328,93 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
 }
 
 // ---- the way out of a layer that is already gone ----
-// The v3 store closes a sheet or a dialog by forgetting it, so it leaves the tree in one commit, whichever button closed it. What it
+// Where the v3 store itself closes a sheet or a dialog it forgets it, so it leaves the tree in one commit. What it
 // showed last is handed to the host, which lets it fall for motion.sheet.fallMs: untouchable, unread, and only if nothing
 // else has opened in its place. A picture holds a person's words, so it is never kept for later: the host forgets it the moment it
 // may not be drawn (another layer opens, the host goes off, another account or none is signed in).
 
 type Leaving = { id: number; /** Who was signed in when the layer opened. */ owner: string | null; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; /** How far a dialog had come in, 0 to 1: it goes from there. */ shown?: number; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; /** The frosted picture it had, drawn at once: the fall never pictures the screen again. */ frost?: KeptFrost | null; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall' | 'maxFraction' | 'handle' | 'fadeBody'> };
 type Picture = Omit<Leaving, 'id' | 'owner'>;
-export type ExitRegistry = { open: number; /** Whose app it is now (LayerExitHost). */ owner: string | null; /** A picture to let fall, or null: forget the one there is. */ host: ((l: Omit<Leaving, 'id'> | null) => void) | null };
+/** One open layer the person can close. */
+type Fall = { leave(close: () => void): void; finish(): void };
+export type ExitRegistry = { /** The open layers that fall by themselves, the last one on top. */ falls: Fall[]; open: number; /** Whose app it is now (LayerExitHost). */ owner: string | null; /** A picture to let fall, or null: forget the one there is. */ host: ((l: Omit<Leaving, 'id'> | null) => void) | null };
 const ExitContext = createContext<ExitRegistry | null>(null);
 export function LayerExitProvider({ children }: { children?: React.ReactNode }) {
-  const registry = useRef<ExitRegistry>({ open: 0, owner: null, host: null }).current;
+  const registry = useRef<ExitRegistry>({ falls: [], open: 0, owner: null, host: null }).current;
   return <ExitContext.Provider value={registry}>{children}</ExitContext.Provider>;
+}
+
+// ---- a layer the person closes ----
+// T-7: the scrim, the cross, a pull, Android's back and a dialog's cancel. The layer that is there falls at once, on the UI thread, with its
+// scrim: nothing is mounted or drawn again before it moves, and what closes it (the store) is called when it is down. That call comes
+// exactly once: at the end of the fall, or before it when the fall is cut short (another layer, a lock, the app left, reduced motion).
+
+/** How much later than it was due the end of a fall may come before it is taken as come. */
+const FALL_LATE_MS = 200;
+/** After what closes a layer has been called: still on the screen then, it was not closed, or was asked for again, and it comes back up. */
+const STILL_HERE_MS = 50;
+
+/** What a page closes its layer through: `leave` lets the top layer fall and then calls `close`, `finish` ends a fall under way now. */
+export function useLeaveLayer(): { leave(close: () => void): void; finish(): void } {
+  const registry = useContext(ExitContext);
+  return useMemo(() => ({
+    leave: (close) => { const top = registry?.falls[registry.falls.length - 1]; if (top) top.leave(close); else close(); },
+    finish: () => { registry?.falls.slice().forEach((f) => f.finish()); },
+  }), [registry]);
+}
+
+/** The fall of the layer it is in; `way.fall` starts it and says whether there is one. `left`: it falls, or has fallen. */
+function useFall(closes: boolean, fallMs: number, way: { fall(done: () => void): boolean; back(): void }): { left(): boolean } {
+  const registry = useContext(ExitContext);
+  const now = useRef({ way, fallMs });
+  now.current = { way, fallMs };
+  const it = useMemo(() => {
+    let state: 'open' | 'falling' | 'down' = 'open';
+    let close: (() => void) | null = null;
+    let due: ReturnType<typeof setTimeout> | undefined;
+    let app: { remove(): void } | null = null;
+    /** While it falls no other layer's glass copies the window: it would hold this one half way down (RA-A33). */
+    let counted: (() => void) | null = null;
+    let here = true;
+    const finish = () => {
+      if (state !== 'falling') return;
+      state = 'down';
+      clearTimeout(due);
+      app?.remove();
+      app = null;
+      counted?.();
+      counted = null;
+      const go = close;
+      close = null;
+      go?.();
+      if (here) due = setTimeout(() => { if (state === 'down') { state = 'open'; now.current.way.back(); } }, STILL_HERE_MS);
+    };
+    return {
+      left: () => state !== 'open',
+      leave: (go: () => void) => {
+        if (state === 'falling') return;
+        if (state === 'down') { go(); return; }
+        state = 'falling';
+        close = go;
+        if (!now.current.way.fall(finish)) { finish(); return; }
+        counted = frostLayerPresent(true, false);
+        if (Keyboard.isVisible()) Keyboard.dismiss();
+        due = setTimeout(finish, now.current.fallMs + FALL_LATE_MS);
+        app = AppState.addEventListener('change', (to) => { if (to !== 'active') finish(); });
+      },
+      finish,
+      mounted: () => { here = true; },
+      gone: () => { here = false; finish(); clearTimeout(due); },
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!closes || !registry) return undefined;
+    registry.falls.push(it);
+    return () => { registry.falls.splice(registry.falls.indexOf(it), 1); };
+  }, [closes, registry, it]);
+  // Taken off the screen in the middle of its fall: what closes it is still called, now.
+  useLayoutEffect(() => { it.mounted(); return it.gone; }, [it]);
+  return it;
 }
 
 /** Counts the open layers, and on the way out of a sheet leaves its last picture with the host; null where nobody has seen it yet. */
@@ -348,6 +453,12 @@ export function LayerExitHost({ enabled = true, owner = null }: { enabled?: bool
     };
     return () => { registry.host = null; };
   }, [registry]);
+  // RA-6: it holds a person's words, and while the app is away no frame comes to end it.
+  useEffect(() => {
+    if (!leaving) return undefined;
+    const app = AppState.addEventListener('change', (to) => { if (to !== 'active') setLeaving(null); });
+    return () => app.remove();
+  }, [leaving]);
   if (!leaving) return null;
   // Forgotten, not only hidden: a hidden picture would fall later, over whatever screen and whoever is there then.
   if (!enabled || leaving.owner !== owner || (registry?.open ?? 0) > 0) { setLeaving(null); return null; }
@@ -361,22 +472,33 @@ function Frosted({ leaving, children }: { leaving: Leaving; children: React.Reac
   return <FrostHoldContext.Provider value={hold}><QuietTextContext.Provider value={null}>{children}</QuietTextContext.Provider></FrostHoldContext.Provider>;
 }
 
+/** Takes every touch over a copy that goes, until it moves: it still looks open, and a second tap is not the page's (RA-5). Only it is drawn again then. */
+function Shield({ off }: { off: React.MutableRefObject<(() => void) | null> }) {
+  const [takes, setTakes] = useState(true);
+  off.current = () => setTakes(false);
+  return <View testID="leaving-shield" collapsable={false} pointerEvents={takes ? 'auto' : 'none'} style={StyleSheet.absoluteFill} />;
+}
+
 function FallingSheet({ leaving, onGone }: { leaving: Leaving; onGone: () => void }) {
   const { motion } = usePG();
   const window = useWindowDimensions();
   const p = useRef(new Animated.Value(1)).current;
+  const shield = useRef<(() => void) | null>(null);
   useEffect(() => {
     // T-7: this picture is a tree of its own, and putting it on the screen takes the UI thread a tenth of a second and more: the clock waits.
-    const off = onceDrawn(() => run(p, 0, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGone(); }));
+    const off = onceDrawn(() => { run(p, 0, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGone(); }); shield.current?.(); });
     return () => { off(); p.stopAnimation(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one fall per picture
   }, []);
   return (
-    <View testID="sheet-leaving" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.overlay}>
-      <Scrim opacity={p} />
-      <Animated.View style={[styles.dock, { transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [leaving.height ?? window.height, leaving.y] }) }] }]}>
-        <Frosted leaving={leaving}><SheetFrame {...leaving.frame} startAtY={leaving.scroll} /></Frosted>
-      </Animated.View>
+    <View testID="sheet-leaving" pointerEvents="box-none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
+      <View testID="sheet-leaving-picture" pointerEvents="none" style={styles.overlay}>
+        <Scrim opacity={p} />
+        <Animated.View style={[styles.dock, { transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [leaving.height ?? window.height, leaving.y] }) }] }]}>
+          <Frosted leaving={leaving}><SheetFrame {...leaving.frame} startAtY={leaving.scroll} /></Frosted>
+        </Animated.View>
+      </View>
+      <Shield off={shield} />
     </View>
   );
 }
@@ -393,7 +515,19 @@ type DialogFrameProps = { children?: React.ReactNode; actions?: React.ReactNode;
 export function DialogCard(props: DialogFrameProps) {
   const { motion } = usePG();
   const setOff = useContext(SetOffContext);
-  const { p, gate } = usePopOnFrost(motion.dialog.popMs, motion.dialog.easing, setOff?.go);
+  const { p, gate, forget } = usePopOnFrost(motion.dialog.popMs, motion.dialog.easing, setOff?.go);
+  const fall = useFall(true, motion.leaveMs, {
+    fall: (done) => {
+      if (motion.leaveMs === 0 || gate?.waiting()) { forget(); return false; }
+      run(p, 0, motion.leaveMs, motion.dialog.easing, 0, (finished) => { if (finished) done(); });
+      setOff?.scrim.current?.(0, motion.leaveMs, motion.dialog.easing);
+      return true;
+    },
+    back: () => {
+      setOff?.scrim.current?.(1, motion.scrimFadeMs, EASE);
+      run(p, 1, motion.dialog.popMs, motion.dialog.easing);
+    },
+  });
   const last = useRef<{ frost?: KeptFrost | null }>({});
   const hold = useMemo(() => holdIn(last), []);
   const heading = useLayerFocus(true, upMs(motion.dialog.popMs));
@@ -401,27 +535,31 @@ export function DialogCard(props: DialogFrameProps) {
   const shown = useRef(motion.dialog.popMs === 0 ? 1 : 0);
   useEffect(() => { const id = p.addListener(({ value }) => { shown.current = value; }); return () => p.removeListener(id); }, [p]);
   // Closed inside the short wait for its frost it was never on the screen: a copy that goes would be a flash of it (UI-1170).
-  useLeaving(() => (gate?.waiting() ? null : { dialog: true, shown: shown.current, y: 0, scroll: 0, ...last.current, frame: { children: props.children, actions: props.actions } }));
-  return <FrostGateContext.Provider value={gate}><FrostHoldContext.Provider value={hold}><LayerHeadingContext.Provider value={heading}><DialogFrame {...props} p={p} /></LayerHeadingContext.Provider></FrostHoldContext.Provider></FrostGateContext.Provider>;
+  useLeaving(() => (fall.left() || gate?.waiting() ? null : { dialog: true, shown: shown.current, y: 0, scroll: 0, ...last.current, frame: { children: props.children, actions: props.actions } }));
+  return <FrostGateContext.Provider value={gate}><FrostHoldContext.Provider value={hold}><LayerHeadingContext.Provider value={heading}><DialogFrame {...props} p={p} caught={fall.left} /></LayerHeadingContext.Provider></FrostHoldContext.Provider></FrostGateContext.Provider>;
 }
 
 function GoingDialog({ leaving, onGone }: { leaving: Leaving; onGone: () => void }) {
   const { motion } = usePG();
   const p = useRef(new Animated.Value(leaving.shown ?? 1)).current;
+  const shield = useRef<(() => void) | null>(null);
   useEffect(() => {
-    const off = onceDrawn(() => run(p, 0, motion.leaveMs, motion.dialog.easing, 0, (finished) => { if (finished) onGone(); }));
+    const off = onceDrawn(() => { run(p, 0, motion.leaveMs, motion.dialog.easing, 0, (finished) => { if (finished) onGone(); }); shield.current?.(); });
     return () => { off(); p.stopAnimation(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- it goes once
   }, []);
   return (
-    <View testID="dialog-leaving" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.overlay}>
-      <Scrim opacity={p} />
-      <Frosted leaving={leaving}><DialogFrame {...leaving.frame} p={p} /></Frosted>
+    <View testID="dialog-leaving" pointerEvents="box-none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
+      <View testID="dialog-leaving-picture" pointerEvents="none" style={styles.overlay}>
+        <Scrim opacity={p} />
+        <Frosted leaving={leaving}><DialogFrame {...leaving.frame} p={p} /></Frosted>
+      </View>
+      <Shield off={shield} />
     </View>
   );
 }
 
-function DialogFrame({ children, actions, testID, actionsTestID, p }: DialogFrameProps & { p: Animated.Value }) {
+function DialogFrame({ children, actions, testID, actionsTestID, p, caught }: DialogFrameProps & { p: Animated.Value; /** Whether it takes every touch itself now: it is falling. */ caught?: () => boolean }) {
   const env = usePG();
   const window = useWindowDimensions();
   const keyboard = useKeyboardLift();
@@ -429,7 +567,7 @@ function DialogFrame({ children, actions, testID, actionsTestID, p }: DialogFram
   const { more, scroll } = useMoreBelow();
   const from = { translateYDp: env.motion.dialog.fromTranslateYDp, scale: env.motion.dialog.fromScale };
   return (
-    <Animated.View style={[styles.center, huge ? styles.centerHuge : null, { bottom: keyboard }, popStyle(p, from)]} pointerEvents="box-none">
+    <Animated.View onStartShouldSetResponderCapture={caught} style={[styles.center, huge ? styles.centerHuge : null, { bottom: keyboard }, popStyle(p, from)]} pointerEvents="box-none">
       <GlassPanel usage="dialogs" radius={PEBBLE.radius.dialog} testID={testID} style={[styles.card, { maxHeight: window.height - keyboard - (huge ? HUGE_DIALOG_INSET_DP : DG.maxHeightInsetDp), direction: env.direction }]}>
         <PrimaryScope>
           <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...scroll} contentContainerStyle={[styles.cardContent, actions ? { paddingBottom: DG.gapDp + DIALOG_BAR_OVERLAP_DP } : null]}>{children}</ScrollView>

@@ -44,7 +44,9 @@ connected sockets; one that is built while none is connected reaches nobody. A r
    `set_end` the server has not answered is **owed**. The phone keeps its `setId`, `reason` and `at` per account across
    restarts and sends it again on every connect, and before any `set_start`, until it is acked or refused with
    `SET_NOT_FOUND`, `SET_NOT_PLAYING` or `BAD_PAYLOAD`. When H-03 says a set the phone never ended is `ended`, the phone
-   sends its `set_end` without `at`: a set that only expired closes its moment and learns (BE-809). After H-03 of a playing set the phone sends `set_boundary` with
+   sends its `set_end` without `at`: a set that only expired closes its moment and learns (BE-809).
+   A set the app was killed in, still `playing` at H-03, is ended by the phone that played it when the person asks for a new set, or at the
+   start once its length has run out (MB-1020), with `at` = the last time that phone knew it to play. After H-03 of a playing set the phone sends `set_boundary` with
    its own index when the server's `trackIndex` differs, and `set_playback` with the current state; both state what is,
    so a repeat changes nothing. A `steer_set` is never sent again by itself (S-06 says what a second press sends).
 2. A set moves `pending → playing → ended`. `steer_set`, `set_boundary`, `set_playback`, `offer_shown` and

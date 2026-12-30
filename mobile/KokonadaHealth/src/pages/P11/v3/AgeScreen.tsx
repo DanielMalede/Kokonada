@@ -9,7 +9,7 @@ import { View, type ScrollView } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
 import { Glyph, PrimaryButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
-import { InnerScroll } from '../../../design/pg/components/layers';
+import { InnerScroll, useLeaveLayer } from '../../../design/pg/components/layers';
 import { Chip } from '../../../design/pg/components/Selection';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { useBackToClose } from '../../../design/pg/surface/modalLayer';
@@ -45,6 +45,7 @@ function ChipGrid({ cols, children, onRowLayout }: { cols: number; children: Rea
 export function AgeScreen() {
   const tr = useT();
   const a = useActions();
+  const { leave } = useLeaveLayer();
   const { c } = useUi();
   const y = useProtoY();
   const { note: endNote, clear: clearEndNote } = useEndNote();
@@ -63,6 +64,8 @@ export function AgeScreen() {
   const [picker, setPicker] = useState<'m' | 'y' | null>(null);
   const [invalid, setInvalid] = useState(false);
 
+  /** The sheet falls as it stands, and is let go when it is down (T-7). */
+  const shut = () => leave(() => setPicker(null));
   // L986: Android's back on the year steps back to the month; on the month the sheet's own listener closes it.
   useBackToClose(picker === 'y', () => setPicker('m'));
 
@@ -86,7 +89,7 @@ export function AgeScreen() {
     const m = k === 'm' ? v : month;
     const yr = k === 'y' ? v : year;
     if ((m && yr ? a.ageBand(m, yr) === 'minor' : false) !== minor) setConsented(false);
-    if (k === 'm') { setMonth(v); setPicker('y'); } else { setYear(v); setPicker(null); }
+    if (k === 'm') { setMonth(v); setPicker('y'); } else { setYear(v); shut(); }
   };
   // The year list opens centred on the chosen year, or on 2000 (:1394).
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -126,10 +129,10 @@ export function AgeScreen() {
         {invalid || band === 'invalid' ? <View style={{ marginTop: space.s12 }}><GlassNote role="alert" testID="age-invalid" text={tr('age.invalid')} /></View> : null}
       </EntryFrame>
       {picker ? (
-        <Sheet onClose={() => setPicker(null)} testID="age-picker">
+        <Sheet onClose={shut} testID="age-picker">
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Txt v="voiceS">{tr(picker === 'm' ? 'age.monthLabel' : 'age.yearLabel')}</Txt>
-            <Pressable48 testID="age-picker-close" onPress={() => setPicker(null)} accessibilityLabel={tr('common.close')} scaleOnPress={false}>
+            <Pressable48 testID="age-picker-close" onPress={shut} accessibilityLabel={tr('common.close')} scaleOnPress={false}>
               <Glyph name="close" sizeDp={22} color={rgba(c.text1)} />
             </Pressable48>
           </View>

@@ -3,7 +3,7 @@
 import React from 'react';
 import fs from 'fs';
 import path from 'path';
-import { act, byTestId, flat, press, pressables, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, byTestId, flat, press, pressables, texts, type Node, fallen } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { accountMount, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PaletteScope } from '../../../../design/pg/theme/PGProvider';
@@ -84,6 +84,7 @@ describe('8 and 9: the vault', () => {
     expect(texts(r.root)).toContain(he('wd.cannotRestore'));
     expect(byTestId(r.root, 'erasure-action')).toHaveLength(2);
     await press(r.root, he('wd.keep'));
+    await fallen();
     expect(h.s().grantId).toBe('g0');
     expect(texts(r.root)).not.toContain(he('wd.title'));
     await press(r.root, he('vault.c.withdraw'));

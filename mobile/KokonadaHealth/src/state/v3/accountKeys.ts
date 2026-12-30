@@ -27,6 +27,8 @@ export const withdrawInfoKey = (accountId: string): string => `${WITHDRAW_INFO_K
 export const pendingKey = (accountId: string): string => `${PENDING_KEY_PREFIX}.${accountId}.v1`;
 /** RA-3: the set this account has playing, so an app kill mid-set can be recovered. */
 export const setKey = (accountId: string): string => `${SET_KEY_PREFIX}.${accountId}.v1`;
+/** MB-1020: when that set was last known to play, and when its length runs out. In the family of `setKey`, so it goes with it. */
+export const setHeardKey = (accountId: string): string => `${SET_KEY_PREFIX}.${accountId}.heard.v1`;
 /** RA-A1: the ends of sets the server has not taken yet: the set id and the reason (owedEnds.ts). */
 export const endKey = (accountId: string): string => `${END_KEY_PREFIX}.${accountId}.v1`;
 /**

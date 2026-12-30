@@ -42,6 +42,9 @@ export async function render(el: React.ReactElement): Promise<R> {
 
 export const act = (fn: () => unknown) => ReactTestRenderer.act(async () => { await fn(); });
 
+/** Until a layer the person closed has fallen and the store has heard of it (T-7): its fall, and the wait for an end that jest's Animated may never tell. */
+export const fallen = () => act(() => new Promise<void>((ok) => { setTimeout(() => ok(), 500); }));
+
 export const isPressable = (n: Node) => typeof n.type === 'function' && (n.type as { name?: string }).name === 'Pressable';
 export const pressables = (root: Node) => root.findAll(isPressable);
 export const byTestId = (root: Node, id: string) => root.findAll((n) => isPressable(n) && n.props.testID === id);

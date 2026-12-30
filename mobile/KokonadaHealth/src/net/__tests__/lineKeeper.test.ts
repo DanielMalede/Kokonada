@@ -109,3 +109,22 @@ it('stopped, it touches the socket no more', async () => {
   await tick(5 * 60 * SEC);
   expect(mockOpens.length).toBe(before);
 });
+
+it('stopped by an earlier listener of the same return to the front: a line at rest is not opened once more', async () => {
+  const fronts: Array<(active: boolean) => void> = [];
+  const socket = createV3Socket(() => 'tok');
+  fronts.push((active) => { if (active) { stop(); socket.disconnect(); } });
+  stop = keepLine(socket, {
+    foreground: (cb) => { fronts.push(cb); return () => undefined; }, // the event is already on its way to every listener
+    connectivity: () => () => undefined,
+    holdsSet: () => false,
+  });
+  socket.connect();
+  await tick(60 * SEC);
+  fronts.forEach((cb) => cb(false));
+  await tick(10);
+  const before = mockOpens.length;
+  fronts.forEach((cb) => cb(true));
+  await tick(60 * SEC);
+  expect([mockOpens.length, socket.active]).toEqual([before, false]);
+});

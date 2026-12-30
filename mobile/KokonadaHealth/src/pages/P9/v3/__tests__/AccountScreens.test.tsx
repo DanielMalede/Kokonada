@@ -4,7 +4,7 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { neutralPalette } from '../../../../design/pg/color/mood';
 import { accountMount, act, byTestId, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
-import { press, pressables, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { press, pressables, texts, type Node, fallen } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 import { isolated, whenText } from '../../../../i18n/v3/format';
 import { Secure } from '../../../../native';
@@ -242,6 +242,7 @@ describe('P9 vault, round 3: Health Connect, the strap, the age check', () => {
     expect(hostsById(r.root, 'agewd')).toHaveLength(1);
     expect(texts(r.root)).toContain(he('agewd.body'));
     await press(r.root, he('agewd.keep'));
+    await fallen();
     expect(hostsById(r.root, 'agewd')).toHaveLength(0);
     await press(r.root, he('vault.age.withdraw'));
     await press(r.root, he('agewd.go'));
@@ -256,6 +257,7 @@ describe('P9 vault, round 3: Health Connect, the strap, the age check', () => {
     await press(r.root, he('vault.age.withdraw'));
     expect(texts(r.root)).toContain(he('agewd.bodyOffline'));
     await press(r.root, he('agewd.keep'));
+    await fallen();
     h.signIn({ ...GOOGLE, newPhoneUntil: new Date(h.account.clock + 3600_000).toISOString() });
     await press(r.root, he('vault.age.withdraw'));
     expect(texts(r.root)).toContain(he('agewd.bodyNewOffline'));

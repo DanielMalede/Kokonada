@@ -19,6 +19,7 @@ import { bindDeviceDeps, type SecureSource } from './productionDevice';
 import { composeServices } from './services';
 import type { AckSocket } from '../net/setClient';
 import type { AppServices, LocalStore } from '../state/v3/appStore';
+import { END_OVER } from '../state/v3/owedEnds';
 import { Secure, Signals } from '../native';
 import { subscribe as onConnectivity, captivePortal } from '../native/connectivity';
 import { warmStore } from '../state/store';
@@ -214,6 +215,8 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
   raw.on('connect_error', () => { connected = false; });
   // MB-1010: a set from its request until the server took its end: the line is looked for behind another app too.
   let setOn = false;
+  /** Moved by every start, so the late answer to an older set's end says nothing about the newer one. */
+  let sets = 0;
   raw.on('playlist_ready', () => { setOn = true; });
   raw.on('set_ended', () => { setOn = false; });
   raw.on('playlist_error', () => { setOn = false; });
@@ -240,10 +243,17 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
     waitsFor: (event, answer) => {
       acksOut += 1;
       if (event === 'set_start') buildSince = Date.now();
-      if (event === 'set_start' || event === 'set_playing') setOn = true;
+      if (event === 'set_start' || event === 'set_playing') { setOn = true; sets += 1; }
+      const mySet = sets;
       const back = () => { acksOut -= 1; };
-      // Any word of the server on an end is the end; a start refused or unanswered leaves no set to be reached for. A lost end is still owed.
-      const said = (a: unknown) => { back(); if (event === 'set_end' || (event === 'set_start' && (a as { ok?: unknown } | null)?.ok === false)) setOn = false; };
+      // An end taken, or refused for good, is the end; one refused for now (RATE_LIMITED) or lost is still owed (RA-5). A start refused or
+      // unanswered leaves no set to be reached for.
+      const said = (a: unknown) => {
+        back();
+        const { ok, code } = (a ?? {}) as { ok?: unknown; code?: unknown };
+        const over = event === 'set_end' ? ok === true || END_OVER.includes(String(code)) : event === 'set_start' && ok === false;
+        if (over && mySet === sets) setOn = false;
+      };
       void Promise.resolve(answer).then(said, () => { back(); if (event === 'set_start') setOn = false; });
       return answer;
     },
@@ -271,6 +281,14 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
       return typeof id === 'string' && id ? id : null;
     }),
   });
+  // RA-5: a set whose music did not start has failed; the answer of a play that a newer one replaced is not this set's.
+  const play = services.player.play.bind(services.player);
+  let plays = 0;
+  services.player.play = (uris, how) => {
+    plays += 1;
+    const mine = plays;
+    return play(uris, how).then((ok) => { if (!ok && mine === plays) setOn = false; return ok; });
+  };
   // RA-A1: a token that is over is renewed here, before the sender looks: the sample of that moment is dropped, not held.
   const hrLine = () => { recovery.beforeSend(); return connected; };
   // MB-625: the heart-rate sender of this account's socket; close() stops it first (an account switch closes these).

@@ -106,7 +106,7 @@ async function worstOver(theme: Theme, l: InkLive, scenes: Record<string, React.
   const ink = await picture(theme, inkField(theme, l));
   const worst: Record<string, number> = {};
   for (const look of LOOKS) for (const [name, over] of Object.entries(scenes)) {
-    worst[`${look} ${name}`] = worstText(theme, look, await draw(theme, <><Image image={ink} x={0} y={0} width={W} height={H} fit="fill" />{over}<GlassLayer tiles={[TILE]} theme={theme} blur={look === 'blur'} /></>, look));
+    worst[`${look} ${name}`] = worstText(theme, look, await draw(theme, <><Image image={ink} x={0} y={0} width={W} height={H} />{over}<GlassLayer tiles={[TILE]} theme={theme} blur={look === 'blur'} /></>, look));
   }
   ink.dispose();
   return worst;
