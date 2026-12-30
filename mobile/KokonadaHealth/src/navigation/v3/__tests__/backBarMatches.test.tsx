@@ -71,12 +71,21 @@ const signupCode: Way = async (h, root) => {
   await typeInto(root, he('e.password'), 'a long sentence to recall');
   await pressButton(root, he('e.signup.go')); await flush();
 };
+/** The page before the store's first read is done: its tiles stand under its bar. */
+const loading = (page: 'music' | 'vault'): Way => async (h, root) => {
+  h.svc.plan.get = () => new Promise(() => undefined); // the root starts the store again; its server is slow
+  await act(() => { h.store.setState({ ready: false, online: true, nextPlan: null, grantId: null, withdrawPending: null, wdHeld: null }); }); // before it opens
+  await go('you', page)(h, root);
+  expect(root.findAll((n) => n.props.testID === `${page}-loading`).length).toBeGreaterThan(0);
+};
 const receipt = (from: 'playing' | 'archive'): Way => async (h) => { await act(async () => { await h.s().openReceipt('m1', from); }); };
 
 /** page, how it is reached, where its bar leads, the prototype's line. */
 const PAGES: Array<[string, Way, string, string, boolean?]> = [
   ['learned', go('you', 'music', 'learned'), 'music', ':1273'],
   ['music', go('you', 'music'), 'you', ':1026'],
+  ['music, still loading', loading('music'), 'you', ':919'],
+  ['vault, still loading', loading('vault'), 'you', ':919'],
   ['notif', go('you', 'notif'), 'you', ':1148'],
   ['vault', go('you', 'vault'), 'you', ':588'],
   ['lock', go('you', 'lock'), 'you', ':1026'],
@@ -106,6 +115,6 @@ it('every page file that draws a back bar is in the table', () => {
   const root = path.join(__dirname, '../../../pages');
   const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.name === '__tests__' ? [] : e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.tsx') ? [path.join(d, e.name)] : []));
   const drawn = walk(root).filter((f) => /<BackBar\b/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.basename(f, '.tsx')).sort();
-  // LoadingPage stands for music and vault while they load, with their bar; LockScreens holds "lock".
-  expect(drawn).toEqual(['AboutScreen', 'ConnectScreen', 'DocScreen', 'EmailScreen', 'LearnedScreen', 'LoadingPage', 'LockScreens', 'MusicScreen', 'NotifScreen', 'ReceiptScreen', 'VaultScreen', 'YouScreen']);
+  // LockScreens holds "lock". The loading tiles of music and vault have no bar: the page draws its own above them (the "still loading" rows).
+  expect(drawn).toEqual(['AboutScreen', 'ConnectScreen', 'DocScreen', 'EmailScreen', 'LearnedScreen', 'LockScreens', 'MusicScreen', 'NotifScreen', 'ReceiptScreen', 'VaultScreen', 'YouScreen']);
 });

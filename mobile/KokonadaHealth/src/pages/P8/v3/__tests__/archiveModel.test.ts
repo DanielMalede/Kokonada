@@ -54,9 +54,9 @@ describe('weekSummary (L573: the sentence beside the map)', () => {
   it('one far unpleasant point does not outweigh two slightly pleasant ones', () => {
     expect(weekSummary([{ x: -0.9, y: 0.1 }, { x: 0.1, y: 0.1 }, { x: 0.2, y: 0.1 }])).toMatchObject({ pleasant: true });
   });
-  it('with no majority on either side the mean decides', () => {
-    expect(weekSummary([{ x: 0.9, y: 0 }, { x: 0.1, y: 0 }, { x: -0.1, y: 0 }, { x: -0.2, y: 0 }])).toMatchObject({ pleasant: true });
-    expect(weekSummary([{ x: -0.9, y: 0 }, { x: 0, y: 0 }, { x: 0.1, y: 0 }])).toMatchObject({ pleasant: false });
+  it('with no majority on either side none is said, whatever the mean (RA-6)', () => {
+    expect(weekSummary([{ x: 0.9, y: 0 }, { x: 0.1, y: 0 }, { x: -0.1, y: 0 }, { x: -0.2, y: 0 }])).toMatchObject({ pleasant: null });
+    expect(weekSummary([{ x: -0.9, y: 0 }, { x: 0, y: 0 }, { x: 0.1, y: 0 }])).toMatchObject({ pleasant: null });
   });
   it('under three points: how many there are, and that the picture comes from three', () => {
     expect(weekSummary([])).toEqual({ kind: 'few', n: 0 });

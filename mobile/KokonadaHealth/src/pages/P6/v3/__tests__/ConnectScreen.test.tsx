@@ -174,8 +174,11 @@ describe('connect — the rows', () => {
     expect(h.s().firstRun).toBe(true);
     const first = await open(h);
     expect(texts(first.root)).not.toContain(he('common.back'));
+    // The first run may end under the page (the start's read finds moments): a bar never appears under the finger. The next opening has it.
     await act(() => h.store.setState({ firstRun: false } as never));
-    expect(texts(first.root)).toContain(he('common.back'));
+    expect(texts(first.root)).not.toContain(he('common.back'));
+    await act(() => first.unmount());
+    expect(texts((await open(h)).root)).toContain(he('common.back'));
   });
 
   it('the "why" row is a button.row: pressed it washes white at 5% (prototype :119) and does not scale', async () => {

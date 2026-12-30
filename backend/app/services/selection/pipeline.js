@@ -30,7 +30,7 @@ const personalization = require('../../agents/runtime/learning/personalization')
 const personalWeightsRepo = require('../../repositories/personalWeightsRepo');
 const { disabled } = require('../../utils/envFlag');
 const { lambdaOrDefault } = require('./variety');
-const { ARTIST_CAP_SET, artistOf, splitByCap } = require('./artistSpread');
+const { ARTIST_CAP_SET, ARTIST_CAP_FIRST, artistOf, splitByCap } = require('./artistSpread');
 const { CAP, artistKeyOf } = require('../discovery/varietyPlan');
 
 // S11: one flag for the whole trajectory feature, shared with the regulator that publishes the
@@ -65,8 +65,10 @@ function _underArtistCap(scored, cap) {
 // the serve windows hold back: the ones older than the set just played first, served LONGEST ago first; when that gives fewer than `floor` songs with
 // the fresh ones, the set just played (or still playing) fills up to it, longest ago first too, so its unstarted songs come before the started ones and
 // the song now playing comes last of all. The step's per-artist cap holds (P-36): an older artist's extras go to the tail, and the fill takes none past
-// the cap, even if that leaves fewer than the floor. A candidate with no serve row (held by an older key form) counts as the oldest.
-async function _replayOldest({ userId, held, aliases, picked, cap, count, floor, now }) {
+// the cap, even if that leaves fewer than the floor. In a set (`setCap`), an artist past the set's limit goes to the tail too, and the fill takes two of
+// an artist, then up to the set's limit, then up to the step's cap, only as long as it is under the floor. A candidate with no serve row (held by an
+// older key form) counts as the oldest.
+async function _replayOldest({ userId, held, aliases, picked, cap, setCap = cap, count, floor, now }) {
   if (!(count > 0)) return [];
   const { at, lastSetFrom } = await ledger.lastServed(userId, now);
   const when = (tr) => Math.max(at.get(tr.canonicalKey) ?? 0, at.get(aliases.get(tr.canonicalKey)) ?? 0);
@@ -75,16 +77,22 @@ async function _replayOldest({ userId, held, aliases, picked, cap, count, floor,
   const lastSet = oldestFirst.filter((tr) => lastSetFrom !== null && when(tr) >= lastSetFrom);
   const per = new Map();
   // a Spotify candidate names its artists as a list; a normalised one as a string
-  const taken = (tr) => { const a = artistKeyOf(tr) ?? (tr.artist ? String(tr.artist).toLowerCase() : null); if (a === null) return 0; const n = per.get(a) ?? 0; per.set(a, n + 1); return n; };
+  const keyOf = (tr) => artistKeyOf(tr) ?? (tr.artist ? String(tr.artist).toLowerCase() : null);
+  const taken = (tr) => { const a = keyOf(tr); if (a === null) return 0; const n = per.get(a) ?? 0; per.set(a, n + 1); return n; };
+  const heard = (tr) => (keyOf(tr) === null ? 0 : per.get(keyOf(tr)) ?? 0);
   picked.forEach(taken);
   const kept = [];
   const over = [];
-  for (const tr of older) (taken(tr) < cap ? kept : over).push(tr);
+  for (const tr of older) (taken(tr) < setCap ? kept : over).push(tr);
   const out = [...kept, ...over];
-  for (const tr of lastSet) {
-    if (picked.length + out.length >= floor) break;
-    if (taken(tr) < cap) out.push(tr);
+  const fill = new Set();
+  for (const limit of setCap < Infinity ? [ARTIST_CAP_FIRST, setCap, cap] : [cap]) {
+    for (const tr of lastSet) {
+      if (picked.length + out.length + fill.size >= floor) break;
+      if (!fill.has(tr) && heard(tr) < Math.min(limit, cap)) { fill.add(tr); taken(tr); }
+    }
   }
+  out.push(...lastSet.filter((tr) => fill.has(tr))); // longest ago first, whichever pass took it
   return out.slice(0, count);
 }
 
@@ -367,7 +375,7 @@ async function selectPlaylist({
 
   // The replayed songs follow the ones nobody has heard, oldest first: the arc is laid over the fresh part only.
   const replay = replayServed && held.length
-    ? await _replayOldest({ userId, held, aliases, picked: ordered.map((p) => p.track), cap: CAP[variety] ?? Infinity, count: k - ordered.length, floor: MIN_FILL(k), now })
+    ? await _replayOldest({ userId, held, aliases, picked: ordered.map((p) => p.track), cap: CAP[variety] ?? Infinity, ...(variety != null ? { setCap: _artistCap(variety) } : {}), count: k - ordered.length, floor: MIN_FILL(k), now })
     : [];
   if (replay.length) relaxLevel = 5;
 

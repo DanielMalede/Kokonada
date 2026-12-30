@@ -17,7 +17,7 @@ import { GlassScrollView } from '../../../design/pg/glass/GlassScrollView';
 import { pebbleInk } from '../../../design/pg/components/pebbleInk';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { layout, rgba, space, stroke } from '../../../app/theme/pebble';
-import { ACCOUNT_LINE_SIZE, AVATAR_RADIUS, AVATAR_SIZE, COLOURED_FROM, SCROLL_TOP_FADE, YOU_PEBBLE_TAIL } from './metrics';
+import { ACCOUNT_LINE_SIZE, AVATAR_RADIUS, AVATAR_SIZE, COLOURED_FROM, SCROLL_TOP_FADE, YOU_BLOCK_MIN, YOU_PEBBLE_TAIL } from './metrics';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { Variety } from '../../../net/wire';
 import { HealthConnectConnRow, SpotifyConnRow, StrapConnRow } from './ConnectionRows';
@@ -64,7 +64,7 @@ function AccountBlock({ email, name, kind, letter }: { email: string | null; nam
         )}
       </PebbleSpace>
       {email || name ? (
-        <View testID="you-account" style={{ alignItems: 'center', gap: space.s2 }}>
+        <View testID="you-account" style={{ alignItems: 'center', gap: space.s2, minHeight: YOU_BLOCK_MIN }}>
           {name && kind === 'google'
             ? <PGText step="voice.s" testID="you-name" style={{ textAlign: 'center' }}>{name}</PGText>
             : <PGText step="label" weight={500} style={{ fontSize: ACCOUNT_LINE_SIZE, lineHeight: ACCOUNT_LINE_SIZE * 1.45, textAlign: 'center', writingDirection: 'ltr' }}>{email}</PGText>}
@@ -104,7 +104,7 @@ export function YouScreen() {
         <AccountBlock email={email} name={shownName} kind={session?.kind ?? null} letter={letter} />
       </View>
       <GlassScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} fadeTop={SCROLL_TOP_FADE} fadeBottom={0} style={{ flex: 1 }}
-        contentContainerStyle={{ paddingTop: space.s12 + space.s8, paddingHorizontal: layout.screenX, paddingBottom: space.s40, gap: space.s8 }}>
+        contentContainerStyle={{ paddingHorizontal: layout.screenX, paddingBottom: space.s40, gap: space.s8 }}>
         <SectionHead>{tr('you.connections')}</SectionHead>
         <Group testID="group-connections">
           <SpotifyConnRow />

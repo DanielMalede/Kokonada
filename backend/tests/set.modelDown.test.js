@@ -125,8 +125,8 @@ describe.each(DOWNS)('the model answers %s', (_name, arrange) => {
     expect(r.error).toBeUndefined();
     expect(r.ready.tracks).toHaveLength(50);
     expect(r.ready.fallback).toBeUndefined(); // an ordinary build: not the library ladder
-    // the focus mood's own searches, the count a middle step has today (P-36): 4 searches and 1 read
-    expect(searchesOf()).toEqual(['deep focus', 'instrumental study', 'concentration', 'focus flow']);
+    // the focus mood's own searches, as a middle step makes them (P-36): three of its four words and 1 read, so five requests are the most
+    expect(searchesOf()).toEqual(['deep focus', 'instrumental study', 'concentration']);
     expect(asked.filter((a) => a.kind === 'read')).toHaveLength(1);
     // the receipt and the why line claim a mood and a tempo, never a model
     expect(JSON.stringify(r.ready)).not.toMatch(/\b(?:model|llm|groq|gemini|AI)\b/i);
@@ -143,7 +143,7 @@ describe.each(DOWNS)('the model answers %s', (_name, arrange) => {
     expect(r.error).toBeUndefined();
     expect(r.ready.tracks.length).toBeGreaterThan(0);
     expect(r.ready.fallback).toBeUndefined();
-    expect(searchesOf()).toEqual(['deep focus', 'instrumental study', 'concentration', 'focus flow']);
+    expect(searchesOf()).toEqual(['deep focus', 'instrumental study', 'concentration']);
   });
 
   test('the person\'s styles, exclusions and the step reach the music without the model', async () => {
@@ -177,7 +177,7 @@ test('the model answers: the build is the one it always was (the control: the sa
   const r = await buildSet();
   expect(r.ready.tracks).toHaveLength(50);
   expect(axios.post).toHaveBeenCalledTimes(1);
-  expect(searchesOf()).toEqual(['deep focus', 'instrumental study', 'concentration', 'focus flow']);
+  expect(searchesOf()).toEqual(['deep focus', 'instrumental study', 'concentration']);
 });
 
 // RA-327: the model is hung, the set is built without it, and THEN the model answers: its answer sends Spotify nothing. The model's request is
@@ -192,7 +192,7 @@ test('the hung model answers late: it sends Spotify nothing (one build, one set 
   hungModelAnswer({ data: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ target_bpm: 100, target_energy: 0.5, target_valence: 0.5, target_acousticness: 0.4, seed_artists: [], seed_genres: ['jazz'], mood_keywords: ['late'], tempo_category: 'active' }) } }], usage: {} } });
   await new Promise((done) => setTimeout(done, 400));
   expect(asked.length).toBe(before); // nothing was asked of Spotify by the late answer
-  expect(searchesOf()).toEqual(['deep focus', 'instrumental study', 'concentration', 'focus flow']);
+  expect(searchesOf()).toEqual(['deep focus', 'instrumental study', 'concentration']);
 });
 
 // RA-328: an ordinary error AFTER discovery began is Spotify's, not the model's: no second search starts from the mood's own words (it would repeat

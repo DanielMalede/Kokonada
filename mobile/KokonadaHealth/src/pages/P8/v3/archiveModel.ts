@@ -102,15 +102,13 @@ export function weekSetCount<T extends { createdAt: string; kind: string }>(item
 
 /** What the map of the week says (prototype L573): with fewer than three points, how many there are; with three or more, which side
  *  of the pleasant axis most of the points are on, and whether their mean is above the middle of the energy axis. The words claim a
- *  count ("most of your points were pleasant"), so more than half decides; only with no majority does the mean (the prototype's
- *  test) decide. A reading of the person's own marks only, never a measurement. */
-export type WeekSummary = { kind: 'few'; n: number } | { kind: 'some'; pleasant: boolean; energetic: boolean; n: number };
+ *  count ("most of your points were pleasant"), so more than half decides; with no majority no side is said (RA-6). A reading of the person's own marks only, never a measurement. */
+export type WeekSummary = { kind: 'few'; n: number } | { kind: 'some'; /** Null: no side has most of the points. */ pleasant: boolean | null; energetic: boolean; n: number };
 export function weekSummary(points: readonly Tap[]): WeekSummary {
   const n = points.length;
   if (n < 3) return { kind: 'few', n };
-  const mx = points.reduce((s, p) => s + p.x, 0) / n;
   const my = points.reduce((s, p) => s + p.y, 0) / n;
   const up = points.filter((p) => p.x > 0).length;
   const down = points.filter((p) => p.x < 0).length;
-  return { kind: 'some', pleasant: up * 2 > n || (down * 2 <= n && mx > 0), energetic: my > 0, n };
+  return { kind: 'some', pleasant: up * 2 > n ? true : down * 2 > n ? false : null, energetic: my > 0, n };
 }

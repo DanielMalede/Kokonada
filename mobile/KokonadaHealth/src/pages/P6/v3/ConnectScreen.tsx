@@ -165,7 +165,9 @@ export function ConnectScreen() {
   const sp = useApp((s) => s.device.spotify);
   const wdPending = useApp((s) => !!s.withdrawPending);
   // The prototype's connect screen has no back bar (title at 58, :505): on the first run nothing is behind it; from settings it has one.
-  const firstRun = useApp((s) => s.firstRun);
+  // As it was when the page opened: the start's read may end the first run under the page, and a bar must not appear under the finger.
+  const firstNow = useApp((s) => s.firstRun);
+  const [firstRun] = useState(firstNow);
   const [why, setWhy] = useState(false);
   const connected = sp === 'connected';
   return (

@@ -194,6 +194,11 @@ function WeekSentence({ points }: { points: Tap[] }) {
       </View>
     );
   }
+  if (s.pleasant === null) {
+    // RA-6: "most of your points" is true of neither side. Every sentence there is joins the side and the energy, so what stays is its count.
+    const count = tr('archive.sum.body.pleasantMore', { n: s.n }).split('. ').pop() ?? '';
+    return <View testID="week-sentence" style={{ flex: 1 }}><PGText step="label" tone={2} style={{ lineHeight: pm.n20, textAlign: 'left' }}>{count}</PGText></View>;
+  }
   const side = s.pleasant ? 'pleasant' : 'unpleasant';
   return (
     <View testID="week-sentence" style={{ flex: 1 }}>

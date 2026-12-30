@@ -168,18 +168,19 @@ describe('the source: what the pool holds of one artist', () => {
     expect(pool.filter((t) => !t.side).length).toBeGreaterThanOrEqual(20);
   });
 
-  test('a set that stays, the first playlist all one artist: the next ones are read, two at the most', async () => {
+  test('a set that stays, the first playlist all one artist: the next one is read, inside the five requests', async () => {
     playlists = { 'deep_focus~0': allOne('deep_focus~0') };
     const pool = await fetch();
-    expect(reads()).toEqual(['read deep_focus~0', 'read deep_focus~1']);
+    expect(asked).toEqual([...Q.slice(0, 3).map((q) => `search ${q}`), 'read deep_focus~0', 'read deep_focus~1']);
     expect(pool).toHaveLength(60);
     expect(countOf(pool, 'one')).toBe(4);
   });
 
-  test('all the playlists one artist: the reads stop at two more, and the pool is still served full', async () => {
+  test('all the playlists one artist: the pass stops at five requests, and the pool is still served full', async () => {
     for (const q of Q) for (let n = 0; n < 3; n += 1) { const id = `${q.replace(/ /g, '_')}~${n}`; playlists[id] = allOne(id); }
     const pool = await fetch();
-    expect(reads()).toHaveLength(3);
+    expect(reads()).toHaveLength(2);
+    expect(asked).toHaveLength(5);
     expect(pool).toHaveLength(60);
   });
 
@@ -187,6 +188,7 @@ describe('the source: what the pool holds of one artist', () => {
     playlists = { 'deep_focus~0': allOne('deep_focus~0') };
     const pool = await fetch({ variety: 'close' });
     expect(reads()).toEqual(['read deep_focus~0', 'read deep_focus~1']);
+    expect(asked.length).toBeLessThanOrEqual(5);
     expect(countOf(pool, 'one')).toBeLessThanOrEqual(4);
   });
 
@@ -194,18 +196,154 @@ describe('the source: what the pool holds of one artist', () => {
     playlists = { 'deep_focus~0': [...allOne('deep_focus~0').slice(0, 40), ...distinct('deep_focus~0').slice(40)] };
     const pool = await fetch();
     expect(reads()).toEqual(['read deep_focus~0']);
+    expect(asked.length).toBeLessThanOrEqual(5);
     expect(countOf(pool, 'one')).toBe(4);
   });
 
-  test('a playlist of many artists: the requests are what they were', async () => {
+  test('a playlist of many artists: three searches and one read', async () => {
     await fetch();
-    expect(asked).toEqual([...Q.map((q) => `search ${q}`), 'read deep_focus~0']);
+    expect(asked).toEqual([...Q.slice(0, 3).map((q) => `search ${q}`), 'read deep_focus~0']);
+  });
+
+  test('three searches that find no playlist: the fourth words are searched, still inside five', async () => {
+    const real = axios.get.getMockImplementation();
+    axios.get.mockImplementation(async (url, cfg = {}) => {
+      const r = await real(url, cfg);
+      if (cfg.params?.type === 'playlist' && cfg.params.q !== Q[3]) return { data: { playlists: { items: [] } } };
+      return r;
+    });
+    const pool = await fetch();
+    expect(asked).toEqual([...Q.map((q) => `search ${q}`), 'read focus_flow~0']);
+    expect(pool).toHaveLength(60);
+  });
+
+  test('every step, softer or not, with every playlist one artist: never more than five searches and reads', async () => {
+    for (const q of [...Q, END.query]) for (let n = 0; n < 3; n += 1) { const id = `${q.replace(/ /g, '_')}~${n}`; playlists[id] = allOne(id); }
+    for (const variety of ['very_close', 'close', 'middle', 'varied', 'very_varied', null]) {
+      for (const slope of [null, END]) {
+        asked = [];
+        await fetch({ variety, ...(slope ? { slope } : {}) });
+        expect([variety, !!slope, asked.filter((r) => r.startsWith('search') || r.startsWith('read')).length <= 5]).toEqual([variety, !!slope, true]);
+      }
+    }
   });
 
   test('a short playlist of many artists is not thin: nothing more is read for it', async () => {
     playlists = { 'ambient_chill~0': distinct('ambient_chill~0').slice(0, 10) };
     await fetch({ slope: END });
     expect(asked).toHaveLength(4);
+  });
+});
+
+// A read past the pass's share is a bonus: it must never cost the pass what it already has.
+describe('the extra reads', () => {
+  const Q = ['deep focus', 'instrumental study', 'concentration', 'focus flow'];
+  const QUERY = toDiscoveryQuery({ seed_genres: ['ambient'], mood_keywords: ['calm'], playlist_queries: Q });
+  const END = { side: -1, level: 0.1, query: 'ambient chill' };
+  const item = (name, artist) => ({ item: { id: name, uri: `spotify:track:${name}`, type: 'track', name, artists: [{ id: `a-${artist}`, name: artist }] } });
+  const allOne = (pl) => ({ data: { items: Array.from({ length: 100 }, (_, i) => item(`${pl}_${i}`, 'one')) } });
+  const HANG = () => new Promise(() => {});
+  const fail = (status, headers = {}) => () => Promise.reject(Object.assign(new Error(`${status}`), { isAxiosError: true, response: { status, data: {}, headers } }));
+  const after = (ms, value) => () => new Promise((r) => { setTimeout(() => r(value), ms); });
+
+  let reads;
+  let answer; // read number (from 1) -> how that read answers; the others are one artist's page at once
+  let probe;
+  beforeEach(() => {
+    spotify._resetProcessState();
+    reads = []; answer = {};
+    probe = { start: jest.fn(), end: jest.fn() };
+    axios.get.mockImplementation(async (url, { params = {} }) => {
+      const pl = /\/playlists\/([^/]+)\/items/.exec(url)?.[1];
+      if (pl) { reads.push(pl); return answer[reads.length] ? answer[reads.length]() : allOne(pl); }
+      const words = params.q.replace(/ /g, '_');
+      return { data: { playlists: { items: [0, 1, 2].map((n) => ({ id: `${words}~${n}`, owner: { id: 'x' } })) } } };
+    });
+    jest.useFakeTimers({ now: NOW });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  /** The pass under the handler's own budget for the step: what came back, and how long it took. */
+  async function pass(over) {
+    const started = Date.now();
+    let out = null;
+    let at = null;
+    spotify.fetchVibeDiscovery('tok', QUERY, { limit: 60, variety: 'middle', probe, ...over }).then((r) => { out = r; at = Date.now() - started; });
+    await jest.advanceTimersByTimeAsync(18_000);
+    return { out, at };
+  }
+
+  test.each([
+    ['a set that stays', {}, 2],
+    ['a softer set', { slope: END }, 3],
+    ['a close set', { variety: 'close' }, 2],
+  ])('%s: a hung extra read is cut at 2.5 s, the pool in hand is served, and nothing is paused or blamed', async (_name, over, nth) => {
+    for (let i = nth; i < nth + 4; i += 1) answer[i] = HANG;
+    const { out, at } = await pass(over);
+    expect(out).toHaveLength(60);
+    expect(at).toBeLessThanOrEqual(2600);
+    expect(reads).toHaveLength(nth); // the first failure ends them
+    expect(spotify.discoveryPaused()).toBe(false);
+    // the caller's stall clock and tally never see the extra read
+    expect(probe.start.mock.calls.length).toBe(probe.end.mock.calls.length);
+    expect(probe.end.mock.calls.every(([err]) => err === null)).toBe(true);
+  });
+
+  test('two extra reads share the one deadline', async () => {
+    answer[2] = () => after(2000, allOne('second'))();
+    answer[3] = HANG;
+    const { out, at } = await pass({ variety: 'close' });
+    expect(reads).toHaveLength(3);
+    expect(out).toHaveLength(60);
+    expect(at).toBeLessThanOrEqual(2600);
+  });
+
+  test.each([403, 500])('an extra read answered %i: no further one, the pool in hand, nothing paused or blamed', async (status) => {
+    answer[2] = fail(status);
+    const { out } = await pass({ variety: 'close' });
+    expect(reads).toHaveLength(2);
+    expect(out).toHaveLength(60);
+    expect(spotify.discoveryPaused()).toBe(false);
+    expect(probe.end.mock.calls.every(([err]) => err === null)).toBe(true);
+  });
+
+  test.each([
+    ['a set that stays', {}, 2],
+    ['a softer set', { slope: END }, 3],
+    ['a close set', { variety: 'close' }, 2],
+  ])('%s: a 429 on an extra read is a 429: discovery pauses, and what was in hand is kept', async (_name, over, nth) => {
+    answer[nth] = fail(429, { 'retry-after': '30' });
+    const { out } = await pass(over);
+    expect(reads).toHaveLength(nth);
+    expect(out.length).toBeGreaterThan(0);
+    expect(spotify.discoveryPaused()).toBe(true);
+  });
+});
+
+describe('who counts as one artist', () => {
+  const t = (id, over) => ({ id, side: 0, ...over });
+  test('a song with no artist is nobody\'s: it is never held back and holds nobody back', () => {
+    const input = [t('1', {}), t('2', {}), t('3', { artist: '' }), t('4', { artists: [] })];
+    expect(spaceArtists(input)).toEqual(input);
+  });
+  test('several artists: the lead one counts, in either shape', () => {
+    const input = [t('1', { artists: [{ name: 'A' }, { name: 'B' }] }), t('2', { artist: 'A' }), t('3', { artists: [{ name: 'B' }, { name: 'A' }] })];
+    expect(spaceArtists(input).map((s) => s.id)).toEqual(['1', '3', '2']);
+  });
+  test('a difference of case or of spaces at the ends is the same artist', () => {
+    const input = [t('1', { artist: 'The Band' }), t('2', { artist: 'the band ' }), t('3', { artist: 'Other' })];
+    expect(spaceArtists(input).map((s) => s.id)).toEqual(['1', '3', '2']);
+  });
+  test('five hundred candidates are built inside the budget', async () => {
+    const perf = require('../jest/perfBudget');
+    jest.useRealTimers();
+    const pool = Array.from({ length: 500 }, (_, i) => ({ id: `p${i}`, uri: `spotify:track:p${i}`, provider: 'spotify', name: `S${i}`, artists: [{ id: `a${i % 60}`, name: `artist ${i % 60}` }], genres: [], isDiscovery: true }));
+    const build = () => generateV2({ userId: 'u-perf', musicProfile: { library: [], lastAnalyzed: new Date(NOW) }, moodKey: 'focus', provider: 'spotify', aiParams: {}, targets: {}, discoveryTracks: pool, k: 50, now: NOW, variety: 'middle' });
+    const m = await perf.measure(build, { label: 'artistSpread.500', samples: 5, warmup: 2 });
+    perf.expectWithinBudget(m, { budgetMs: perf.COLLAPSE_BUDGET_MS, strictMs: perf.SLO_MS });
+    const out = (await build()).merged;
+    expect(out).toHaveLength(50);
+    expect(Math.max(...perArtist(out).values())).toBeLessThanOrEqual(4);
   });
 });
 
@@ -223,6 +361,31 @@ describe('after a press', () => {
     expect(needlessPairs(out)).toBe(0);
     expect(countOf(out.slice(0, 10), 'one')).toBeLessThanOrEqual(2);
     expect(new Set(out.map((t) => t.id)).size).toBe(N);
+  });
+
+  // Every built set of five over the three sides, two changes in a row with the second song played between them: no song is lost and none is doubled.
+  test('whatever the built sides are, a press and the one after it keep every song of the set, once', () => {
+    const wrong = [];
+    for (let m = 0; m < 243; m += 1) {
+      const sides = [0, 1, 2, 3, 4].map((i) => (Math.floor(m / 3 ** i) % 3) - 1);
+      const pool = poolOf(sides.map((side, i) => song(`b${i}`, { side })));
+      const press = (order, from, by, heard) => pickTail({ pool, size: 5, order, from, shiftAt: () => by * P.STEER_STEP, heard, dir: Math.sign(by) }).order;
+      for (const first of [-2, -1, 1, 2]) {
+        for (const second of [-2, -1, 0, 1, 2]) {
+          const a = press([0, 1, 2, 3, 4], 1, first, [0]);
+          const b = press(a, 2, second, [0, a[1]]);
+          for (const order of [a, b]) if (order.length !== 5 || new Set(order).size !== 5) wrong.push({ sides, first, second, order });
+        }
+      }
+    }
+    expect(wrong.slice(0, 3)).toEqual([]);
+  });
+
+  test('four songs of one artist already played: the press takes none of that artist from the reserve while there are others', () => {
+    const before = [...many('x', 4, { artist: 'one' }), ...planned.slice(4)];
+    const pool = poolOf([...before, ...many('y', 4, { side: -1, artist: 'one' }), ...many('s', 10, { side: -1 })]);
+    const r = pickTail({ pool, size: pool.tracks.length, order: [...Array(N).keys()], from: 4, shiftAt: () => -2 * P.STEER_STEP, dir: -1 });
+    expect(countOf(r.order.slice(4).map((i) => pool.tracks[i]), 'one')).toBe(0);
   });
 
   test('the songs already played count: an artist heard just before the change does not come next', () => {

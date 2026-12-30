@@ -90,6 +90,10 @@ const P = Object.freeze({
   // (owner ruling 2026-12-22, BE-568).
   LEARN_RETENTION_DAYS: 90,
   HR_ROW_RETENTION_DAYS: 30,
+  // The playlist searches and reads one discovery pass may make, on every step (P-36), and the one deadline, in ms, that all its
+  // reads past the pass's own share share: they widen a pool already in hand and may never cost it (PROPOSED).
+  DISCOVERY_REQUEST_CEILING: 5,
+  DISCOVERY_EXTRA_READ_MS: 2500,
 });
 
 module.exports = P;

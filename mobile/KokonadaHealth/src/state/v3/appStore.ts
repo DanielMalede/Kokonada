@@ -572,11 +572,13 @@ export const ONB_SEEN_KEY = 'pebble.onb.seen';
 /** MB-840: Android's notification question was answered on this phone: a permission that is off now was refused, not "never asked". */
 const NTF_ANSWERED_KEY = 'pebble.ntf.answered';
 /**
- * The board's first-run coach was finished or skipped on this phone, and whose first run is over: the account's id ('1' with no account,
- * and on a phone from before the id was kept), or COACH_LEFT once that person signed out, so the next account starts as a first run.
+ * The board's first-run coach was seen on this phone (any value), and whose first run is over: the account's id ('1' with no account, and on
+ * a phone from before the id was kept). COACH_SEEN: the coach was skipped or read to its end, and nothing was made yet (RA-4). COACH_LEFT:
+ * that person signed out. After either, the start is a first run.
  */
 export const COACH_DONE_KEY = 'pebble.coach.done';
 const COACH_LEFT = 'left';
+const COACH_SEEN = 'seen';
 const ANYONE = '1';
 /** Whether this account's first run is over, as the phone kept it. */
 const pastFirstRun = (local: LocalStore | undefined, accountId: string | null): boolean => {
@@ -587,6 +589,14 @@ const pastFirstRun = (local: LocalStore | undefined, accountId: string | null): 
 export const LANG_KEY = 'pebble.lang.v1';
 /** L916: the server that did not answer at the start is asked again on its own after this. */
 const START_RETRY_MS = 60_000;
+/** RA-2: the start's missed reads are asked for again after 1, 2, 4, 8, 16 and then 30 minutes. */
+const START_RETRY_MAX_MS = 30 * 60_000;
+/** After this many, only what the app cannot do without is still asked for; the rest waits for the line to come back. */
+const START_RETRY_TRIES = 6;
+type StartRead = 'plan' | 'consent' | 'features' | 'spotify' | 'orphan' | 'moments';
+const START_NEEDED: readonly StartRead[] = ['plan', 'consent', 'spotify'];
+/** No answer, a 5xx, a 408 or a 429: the next answer may be another one. A refusal, or a body that is not ours, will not be. */
+const mayPass = (r: { ok: boolean; status?: number; malformed?: true }): boolean => !r.ok && !r.malformed && (r.status === undefined || r.status >= 500 || r.status === 408 || r.status === 429);
 /** MB-801: how long "down for everyone" is said when the server named no wait, and the longest one it can name. */
 const PROVIDER_DOWN_MS = 5 * 60_000;
 const PROVIDER_DOWN_MAX_MS = 60 * 60_000;
@@ -1012,7 +1022,7 @@ export function createAppStore(svc: AppServices): AppStore {
       if (disposed || markedSet() !== left) return;
       if (r.ok && r.data.status === 'playing') setS({ orphanSet: left });
       else if (r.ok || r.status === 404) { rememberSet(null); if (r.ok) endExpired(left); }
-      else { missed.add('orphan'); noteWait(r); }
+      else if (mayPass(r)) { missed.add('orphan'); noteWait(r); }
     };
     /** MB-600: this account left a set playing, and Android says how that run ended. The person's own close says nothing. */
     const tellCut = async () => {
@@ -1023,7 +1033,10 @@ export function createAppStore(svc: AppServices): AppStore {
       if (!disposed && (why === 'system' || why === 'crash') && get().set.phase === 'idle') setS({ bgKilled: why });
     };
     /** What this start asked the server and got no answer to (P3): asked again when the server answers. */
-    const missed = new Set<'plan' | 'consent' | 'features' | 'spotify' | 'orphan' | 'moments'>();
+    const missed = new Set<StartRead>();
+    let redoTries = 0;
+    /** What is still asked for on a timer: all of it at first, then only what is needed. */
+    const stillAsks = () => [...missed].some((k) => redoTries < START_RETRY_TRIES || START_NEEDED.includes(k));
     let redoing = false;
     let redoTimer: ReturnType<typeof setTimeout> | null = null;
     const stopRedo = () => { if (redoTimer) clearTimeout(redoTimer); redoTimer = null; };
@@ -1079,27 +1092,34 @@ export function createAppStore(svc: AppServices): AppStore {
     };
     const redoFeatures = async () => {
       missed.delete('features');
-      const features = await svc.offers.features((r) => { missed.add('features'); noteWait(r); });
-      if (!disposed && !missed.has('features')) setS({ features });
+      let unread = false;
+      const features = await svc.offers.features((r) => { unread = true; if (mayPass(r)) missed.add('features'); noteWait(r); });
+      if (!disposed && !unread) setS({ features });
     };
-    const redoStart = async () => {
-      if (redoing || disposed || !missed.size || !reachable() || (svc.account && !get().session)) return;
+    const redoStart = async (byTimer = false) => {
+      if (!byTimer) redoTries = 0; // the line came back: everything has its tries again
+      if (redoing || disposed || !stillAsks() || !reachable() || (svc.account && !get().session)) return;
       stopRedo();
       if (holdLeft()) { armRedo(); return; }
+      if (byTimer) redoTries += 1;
+      const asks = (k: StartRead) => missed.has(k) && (redoTries <= START_RETRY_TRIES || START_NEEDED.includes(k));
       redoing = true;
       try {
         await Promise.all([
-          missed.has('plan') ? reloadPlan() : null,
-          missed.has('consent') ? redoConsent() : null, missed.has('features') ? redoFeatures() : null,
-          missed.has('spotify') ? get().loadDevice() : null, missed.has('orphan') ? findOrphan() : null,
-          missed.has('moments') ? get().loadMoments(true) : null,
+          asks('plan') ? reloadPlan() : null,
+          asks('consent') ? redoConsent() : null, asks('features') ? redoFeatures() : null,
+          asks('spotify') ? get().loadDevice() : null, asks('orphan') ? findOrphan() : null,
+          asks('moments') ? get().loadMoments(true) : null,
         ]);
       } finally { redoing = false; }
+      if (!missed.size) redoTries = 0;
       armRedo();
     };
     const armRedo = () => {
-      if (redoTimer || disposed || !missed.size || !reachable()) return;
-      redoTimer = setTimeout(() => { redoTimer = null; void redoStart(); }, holdLeft() || START_RETRY_MS);
+      if (redoing || redoTimer || disposed || !stillAsks() || !reachable()) return; // while it asks, it arms itself at its end
+      const grown = Math.min(START_RETRY_MS * 2 ** redoTries, START_RETRY_MAX_MS);
+      // What the server asked for comes first; after that it is only ever later.
+      redoTimer = setTimeout(() => { redoTimer = null; void redoStart(true); }, redoTries ? Math.max(holdLeft(), grown) : holdLeft() || grown);
     };
     const sendEnd = async (setId: string, reason: SetEndReasonPhone, at?: string): Promise<Awaited<ReturnType<SetClient['end']>>> => {
       const id = accountId();
@@ -1212,6 +1232,15 @@ export function createAppStore(svc: AppServices): AppStore {
     };
     /** The server's id of each moment that went up in this session, by client id: its delete dialog may still be open (MB-820). */
     const arrived = new Map<string, string>();
+    /** RA-1: the moments that reached the server in this run: an archive read as empty before one of them is not empty now. */
+    let made = 0;
+    const madeOne = () => {
+      made += 1;
+      const { moments, screen } = get();
+      if (moments.items.length || (moments.state !== 'empty' && moments.state !== 'list')) return;
+      setS({ moments: { state: 'idle', items: [] } });
+      if (screen === 'archive') void get().loadMoments(); // it reads as it opens only, and it is open
+    };
     /** A waiting moment is on the server now: it leaves the queue, and one saved offline is remembered as such. */
     const wentUp = (item: PendingMoment, momentId: string) => {
       arrived.set(item.clientId, momentId);
@@ -1220,6 +1249,7 @@ export function createAppStore(svc: AppServices): AppStore {
         ...(item.offline ? { offlineSaved: st.offlineSaved.filter((k) => k !== momentId).concat(momentId).slice(-OFFLINE_SAVED_MAX) } : {}),
       }));
       keepPending();
+      madeOne();
     };
     const markItem = (clientId: string, patch: Partial<PendingMoment>) => {
       setS((st) => ({ pendingMoments: st.pendingMoments.map((m) => (m.clientId === clientId ? { ...m, ...patch } : m)) }));
@@ -1720,7 +1750,7 @@ export function createAppStore(svc: AppServices): AppStore {
       rememberSet(setId);
       if (wordsOf && wordsOf.reqId === get().set.reqId) attachWords(ack.momentId, wordsOf.words);
       wordsOf = null;
-      finishCoach();
+      firstRunOver();
       if (earlyOffer?.setId === setId) { dispatch({ type: 'offer_candidate', offer: earlyOffer.offer }); }
       earlyOffer = null;
       setS((st) => ({
@@ -1729,11 +1759,17 @@ export function createAppStore(svc: AppServices): AppStore {
         firstRun: false,
         lastSetMomentId: ack.momentId,
       }));
+      madeOne();
     };
 
-    const finishCoach = () => {
-      const mine = accountId() ?? ANYONE;
-      if (svc.local && svc.local.getItem(COACH_DONE_KEY) !== mine) svc.local.setItem(COACH_DONE_KEY, mine);
+    const coachSeen = () => {
+      if (svc.local && !svc.local.getItem(COACH_DONE_KEY)) svc.local.setItem(COACH_DONE_KEY, COACH_SEEN);
+      if (!get().coachDone) rawSet({ coachDone: true });
+    };
+    /** Something of this account exists: a set that played, a moment, an archive that is not empty. */
+    const firstRunOver = () => {
+      const mine = accountId() ?? (svc.account ? null : ANYONE); // RA-5: with accounts and nobody signed in it is nobody's
+      if (svc.local && mine && svc.local.getItem(COACH_DONE_KEY) !== mine) svc.local.setItem(COACH_DONE_KEY, mine);
       if (!get().coachDone) rawSet({ coachDone: true });
     };
 
@@ -2259,15 +2295,16 @@ export function createAppStore(svc: AppServices): AppStore {
         const leaving = heldDeletion();
         if (leaving) { setS({ ready: true }); get().resumeDeletion(leaving); return; } // nothing of a deleted account is read or sent
         kept(); // another account's words go, and what is past its 30 days
-        if (!get().firstRun) finishCoach(); // a mark from before it named its account
+        if (!get().firstRun) firstRunOver(); // a mark from before it named its account
         missed.clear();
+        redoTries = 0;
         // RA-A16, RA-A19: what the last run left is known before anything waits: every write of the queue writes what is held
         // here, and a consent given meanwhile lets the owed withdrawal go first.
         const wdBefore = owed();
         setS({ ...(wdBefore ? { withdrawPending: wdBefore } : {}), ...readWithdrawInfo(svc.local, accountId()), consentRecord: readConsentRecord(svc.local, accountId()) });
         loadPending();
         const consentAsked = consentMoves;
-        const [plan, features, consent] = await Promise.all([svc.plan.get(), svc.offers.features((r) => { missed.add('features'); noteWait(r); }), svc.consent.status()]);
+        const [plan, features, consent] = await Promise.all([svc.plan.get(), svc.offers.features((r) => { if (mayPass(r)) missed.add('features'); noteWait(r); }), svc.consent.status()]);
         if (disposed) return;
         // SEC-378-2: a withdrawal owed from before (an offline withdrawal, then a sign-out, a remote end or a kill):
         // that grant stays withdrawn on the phone whatever the server still says, until the server took it.
@@ -2302,6 +2339,7 @@ export function createAppStore(svc: AppServices): AppStore {
         void get().loadDevice();
         void tellCut();
         await findOrphan();
+        if (disposed) return;
         if (accountId()) void get().loadMoments(true); // the first screen is up: "continue the last set" and the archive have their list
         if (connects > connectsBefore) void redoStart(); else armRedo();
         // lateDeletes too: a phone closed within the minute after a deletion owes only its second one (MB-780).
@@ -2479,7 +2517,7 @@ export function createAppStore(svc: AppServices): AppStore {
         setS((st) => ({ taps: [], lastMood: meanOf(st.taps), firstRun: false, pendingMoments: st.pendingMoments.concat(item) }));
         const onPhone = keepPending();
         if (onPhone) attachWords(item.clientId, words);
-        finishCoach();
+        firstRunOver();
         if (direct) {
           const r = await sendNote(item);
           if (disposed || accountId() !== who) return; // left meanwhile: the queue on the phone is its account's
@@ -2489,6 +2527,7 @@ export function createAppStore(svc: AppServices): AppStore {
             if (onPhone) kept()?.move(item.clientId, r.data.momentId); else attachWords(r.data.momentId, words);
             setS((st) => ({ saveBlocked: false, pendingMoments: st.pendingMoments.filter((m) => m.clientId !== item.clientId) }));
             keepPending();
+            madeOne();
             toast(retried ? 'save.done' : 'toast.savedOnline');
             return;
           }
@@ -2809,13 +2848,16 @@ export function createAppStore(svc: AppServices): AppStore {
         if (quiet && !reachable()) { missed.add('moments'); return; }
         momentsRead += 1;
         const mine = momentsRead;
+        const who = accountId();
+        const madeBefore = made;
         if (!quiet) setS((st) => ({ moments: { ...st.moments, state: 'loading' }, momentsMore: 'idle' }));
         const clean = hrGate();
         const r = await svc.moments.list();
-        if (mine !== momentsRead) return; // a newer read, or the person left
-        if (!r.ok && quiet) { noteWait(r); missed.add('moments'); armRedo(); return; }
-        if (!r.ok) { setS((st) => ({ moments: { ...st.moments, state: 'error' } })); return; }
+        if (mine !== momentsRead || disposed || accountId() !== who) return; // a newer read, or the person left (RA-5)
+        const unread = !r.ok || !Array.isArray(r.data?.items);
         missed.delete('moments');
+        if (unread && quiet) { noteWait(r); if (mayPass(r)) { missed.add('moments'); armRedo(); } return; }
+        if (!r.ok || unread) { setS((st) => ({ moments: { ...st.moments, state: 'error' } })); return; }
         const { next } = r.data;
         const first = r.data.items.map(clean);
         // C-4: the older pages already read stay, when the newest page still joins them; else a gap would be hidden.
@@ -2823,18 +2865,20 @@ export function createAppStore(svc: AppServices): AppStore {
         const ids = new Set(first.map((m) => m.momentId));
         const older = next !== null && held.some((m) => ids.has(m.momentId)) ? held.filter((m) => !ids.has(m.momentId) && Date.parse(m.createdAt) < Date.parse(next)) : [];
         const items = stillThere([...first, ...older]);
+        if (!items.length && made !== madeBefore) { if (!quiet) await get().loadMoments(); return; } // RA-1: one was made while this was out
         setS((st) => ({ moments: { state: items.length ? 'list' : 'empty', items }, momentsNext: older.length ? st.momentsNext : next }));
-        if (items.length && get().firstRun) { finishCoach(); setS({ firstRun: false }); } // moments made on another phone, or before a sign-out
+        if (items.length && get().firstRun) { firstRunOver(); setS({ firstRun: false }); } // moments made on another phone, or before a sign-out
       },
 
       async loadMoreMoments() {
         const { momentsNext: from, momentsMore: more, moments } = get();
         if (!from || more === 'loading' || moments.state === 'loading') return;
         const mine = momentsRead;
+        const who = accountId();
         setS({ momentsMore: 'loading' });
         const clean = hrGate();
         const r = await svc.moments.list(from);
-        if (mine !== momentsRead) return;
+        if (mine !== momentsRead || disposed || accountId() !== who) return;
         if (!r.ok) { setS({ momentsMore: 'error' }); return; }
         setS((st) => {
           const ids = new Set(st.moments.items.map((m) => m.momentId));
@@ -2925,8 +2969,8 @@ export function createAppStore(svc: AppServices): AppStore {
       },
       async reminderOff() { await get().setPrefs({ reminder: false }); toast('notif.reminderOff'); },
 
-      coachNext() { if (get().coachAck >= 2) finishCoach(); else setS({ coachAck: 2 }); },
-      coachSkip() { finishCoach(); },
+      coachNext() { if (get().coachAck >= 2) coachSeen(); else setS({ coachAck: 2 }); },
+      coachSkip() { coachSeen(); },
 
       async retryStart() {
         if (get().startDown !== 'down') return;

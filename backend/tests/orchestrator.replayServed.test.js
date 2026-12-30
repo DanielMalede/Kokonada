@@ -139,8 +139,52 @@ test('the step\'s per-artist cap holds: the extras of one artist go to the tail'
   await served(others, 'set-2', 5);
   await served([song('last')], 'set-3', 1);
   const out = await build({ discoveryTracks: [...same, ...others, song('last')], variety: 'very_varied' }); // two per artist
-  // the older ones first (the extras of the band at their tail), then, being eight, the set just played fills in
-  expect(ids(out)).toEqual(['s0', 's1', 'o0', 'o1', 'o2', 'o3', 's2', 's3', 'last']);
+  // the older ones first (the extras of the band at their tail), then, being eight, the set just played fills in; the band's own are not
+  // back to back while others are left (RA-4: replayed songs are spaced too)
+  expect(ids(out)).toEqual(['s0', 'o0', 's1', 'o1', 'o2', 'o3', 'last', 's2', 's3']);
+});
+
+// The limits of a set hold for the replayed songs too; "served longest ago" stays the order among songs the limits treat alike.
+const bandPool = () => [
+  ...Array.from({ length: 20 }, (_, i) => song(`x${String(i).padStart(2, '0')}`, { artist: 'One Band' })),
+  ...Array.from({ length: 30 }, (_, i) => song(`o${String(i).padStart(2, '0')}`)),
+];
+const band = (t) => t.artist === 'One Band';
+const follows = (list) => list.filter((t, i) => i > 0 && band(t) && band(list[i - 1]) && list.slice(i + 1).some((x) => !band(x))).length;
+
+test('a replay of older songs, twenty of one artist among them: two in the first ten, never back to back while others are left', async () => {
+  const pool = bandPool();
+  await served(pool, 'set-1', 7);
+  await served(Array.from({ length: 10 }, (_, i) => song(`l${i}`)), 'set-2', 1); // the set just played, none of it among the candidates
+  const out = (await build({ discoveryTracks: pool, variety: 'middle' })).merged;
+  expect(out).toHaveLength(50);
+  expect(out.slice(0, 10).filter(band)).toHaveLength(2);
+  expect(follows(out)).toBe(0);
+  const fifth = out.map((t, i) => [t, i]).filter(([t]) => band(t))[4][1];
+  expect(out.slice(fifth).every(band)).toBe(true); // every other song comes before the artist's fifth
+  expect(out.filter((t) => !band(t)).map((t) => t.id)).toEqual(pool.slice(20).map((t) => t.id)); // the others keep longest-ago order
+});
+
+test('the fill from the set just played takes two of the one artist and still makes ten', async () => {
+  const pool = bandPool();
+  await served(pool, 'set-1', 1);
+  const out = (await build({ discoveryTracks: pool, variety: 'middle' })).merged;
+  expect(out).toHaveLength(10);
+  expect(out.filter(band)).toHaveLength(2);
+  expect(follows(out)).toBe(0);
+});
+
+test('nothing but one artist, a step without a limit of its own: still ten', async () => {
+  const only = Array.from({ length: 12 }, (_, i) => song(`b${i}`, { artist: 'One Band' }));
+  await served(only, 'set-1', 1);
+  expect((await build({ discoveryTracks: only, variety: 'middle' })).merged).toHaveLength(10);
+});
+
+test('the first replayed song does not repeat the artist of the last fresh one', async () => {
+  await served([song('r1', { artist: 'One Band' }), song('r2')], 'set-1', 7);
+  const fresh = song('f1', { artist: 'One Band' });
+  const out = (await build({ discoveryTracks: [fresh, song('r1', { artist: 'One Band' }), song('r2')], variety: 'middle' })).merged;
+  expect(out.map((t) => t.id)).toEqual(['f1', 'r2', 'r1']);
 });
 
 test('ten or more unserved candidates: nothing is replayed', async () => {

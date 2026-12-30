@@ -57,7 +57,7 @@ describe('what a build asks for, before (level) and after (sloped)', () => {
   test.each([
     ['very_close', [S0, 'read deep_focus~0'], [S0, 'read deep_focus~0', ...E]],
     ['close', [S0, 'read deep_focus~0'], [S0, 'read deep_focus~0', ...E]],
-    ['middle', [...Q.map((q) => `search ${q}`), 'read deep_focus~0'], [S0, 'read deep_focus~0', ...E]],
+    ['middle', [...Q.slice(0, 3).map((q) => `search ${q}`), 'read deep_focus~0'], [S0, 'read deep_focus~0', ...E]], // three searches: five requests in all (P-36)
     ['varied', [S0, `search ${Q[1]}`, 'read deep_focus~0', 'read instrumental_study~0'], [S0, 'read deep_focus~0', ...E]],
     ['very_varied', [S0, `search ${Q[1]}`, 'read deep_focus~0', 'read instrumental_study~0', 'read deep_focus~1'], [S0, 'read deep_focus~0', 'read deep_focus~1', ...E]],
   ])('%s: exactly these requests, and never more than five', async (step, before, after) => {

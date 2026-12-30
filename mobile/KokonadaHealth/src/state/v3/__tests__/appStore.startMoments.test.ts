@@ -66,7 +66,8 @@ it('the archive opened meanwhile has its own read, and the quiet one never write
   await h.s().boot();
   h.svc.moments.list = real;
   await h.s().loadMoments();
-  late({ ok: false, status: 500 }); await tick();
+  late({ ok: true, status: 200, data: { items: [{ ...h.s().moments.items[0], momentId: 'old-page' }], next: null } }); await tick(); // RA-7: a good answer, and another page
+  expect(h.s().moments.items.map((m) => m.momentId)).toEqual([id]);
   expect([h.s().moments.state, lastSetOf(h.s())]).toEqual(['list', id]);
 });
 

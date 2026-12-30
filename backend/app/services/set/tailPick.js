@@ -63,15 +63,19 @@ function pickLevel({ pool, size, order, from, shiftAt, heard }) {
   const { fresh, again } = freeIndexes({ size, order, from, heard });
   const banned = excludedBy(pool);
   const cap = Math.min(CAP[pool.variety] ?? Infinity, ARTIST_CAP_SET);
+  const nameOf = (i) => lower(pool.tracks[i].artist ?? '');
+  // The songs already ahead of `from` were heard: they count toward an artist's limit.
+  const played = new Map();
+  for (const i of order.slice(0, from)) if (nameOf(i)) played.set(nameOf(i), (played.get(nameOf(i)) ?? 0) + 1);
   const lists = new Map();
   for (const s of [-1, 0, 1]) {
     const kept = [];
     const over = [];
-    const per = new Map();
+    const per = new Map(played);
     for (const i of fresh) {
       const t = pool.tracks[i];
       if (sideOf(t) !== s) continue;
-      const a = lower(t.artist ?? '');
+      const a = nameOf(i);
       const had = a ? per.get(a) ?? 0 : 0;
       if (a) per.set(a, had + 1);
       // The built order already carries the variety step; the cap and the exclusions judge only what the reserve brought.
@@ -93,12 +97,21 @@ function pickLevel({ pool, size, order, from, shiftAt, heard }) {
     // A side that runs out: the base side goes on, then any built song still unheard, then a heard one. The side nobody
     // asked for is never opened from the reserve.
     const s = [want, base].find((x) => lists.get(x).length > 0) ?? [0, dir, -dir].find((x) => lists.get(x).some((i) => i < n));
-    out.push(s === undefined ? again.shift() ?? order[p] : takeFrom(lists.get(s), s === want || s === base ? null : n));
+    out.push(s === undefined ? spare(lists, again, out, n) : takeFrom(lists.get(s), s === want || s === base ? null : n));
   }
   // The sides are filled blind to artists, so what comes after `from` is spaced against what was already played
   const at = new Map(out.slice(from).map((i) => [pool.tracks[i], i]));
   const spaced = spaceArtists([...at.keys()], { before: out.slice(0, from).map((i) => pool.tracks[i]), cap });
   return [...out.slice(0, from), ...spaced.map((t) => at.get(t))];
+}
+
+// Nothing on the sides this place may use: the earliest built song still unheard (whatever its side), then a heard one; never one
+// the order already holds, so no song is served twice and none is lost.
+function spare(lists, again, out, n) {
+  const unheard = [...lists.values()].flat().filter((i) => i < n).sort((a, b) => a - b)[0];
+  if (unheard === undefined) return again.shift() ?? [...Array(n).keys()].find((i) => !out.includes(i));
+  for (const list of lists.values()) if (list.includes(unheard)) list.splice(list.indexOf(unheard), 1);
+  return unheard;
 }
 
 // The first index of a side's list, or its first built one (`below`), taken out of it.

@@ -189,24 +189,24 @@ describe('null and middle are what discovery does today', () => {
     }
   });
 
-  test('a null call is today\'s pass: every playlist query searched, one playlist read, one artists batch', () => {
-    expect(stat.null[0].kinds).toEqual({ '/search:playlist': 4, '/playlists/pl-peacefulpiano-0/items': 1, '/artists': 1 });
+  test('a null call is middle\'s pass: three of the playlist queries searched, one playlist read, one artists batch', () => {
+    expect(stat.null[0].kinds).toEqual({ '/search:playlist': 3, '/playlists/pl-peacefulpiano-0/items': 1, '/artists': 1 });
   });
 });
 
 describe('the request budget', () => {
-  test('no step sends more requests than middle, on any seed, and none adds an endpoint', () => {
+  test('no step sends more than five searches and reads, on any seed, and none adds an endpoint', () => {
     for (let i = 0; i < SEEDS.length; i++) {
       for (const s of STEPS) {
-        expect([s, stat[s][i].requests <= stat.middle[i].requests]).toEqual([s, true]);
+        expect([s, stat[s][i].requests - (stat[s][i].kinds['/artists'] ?? 0) <= 5]).toEqual([s, true]);
         const endpoints = (r) => new Set(Object.keys(r.kinds).map((k) => (k.startsWith('/playlists/') ? '/playlists/items' : k)));
         for (const e of endpoints(stat[s][i])) expect(endpoints(stat.middle[i])).toContain(e);
       }
     }
   });
 
-  test('the widest step spends exactly what middle spends: more reads, fewer searches', () => {
-    expect(mean(stat.very_varied.map((r) => r.requests))).toBe(mean(stat.middle.map((r) => r.requests)));
+  test('the widest step spends the five: more reads, fewer searches', () => {
+    expect(mean(stat.very_varied.map((r) => r.requests - (r.kinds['/artists'] ?? 0)))).toBe(5);
   });
 
   test('every list is served whole: 50 tracks at every step', () => {

@@ -126,7 +126,7 @@ test.each([[20, 'SSSEEE'], [60, 'SSSSSSSESESEEEEEEE']])('%i minutes, going livel
 
 test.each(['stay', 'auto'])('%s: today\'s requests, and no song has a side', async (dir) => {
   const { pool } = await build({ dir });
-  expect(asked).toEqual(['search deep focus', 'search instrumental study', 'search concentration', 'search focus flow', 'read deep_focus']);
+  expect(asked).toEqual(['search deep focus', 'search instrumental study', 'search concentration', 'read deep_focus']);
   expect(pool.tracks.every((t) => t.side === 0)).toBe(true);
 });
 

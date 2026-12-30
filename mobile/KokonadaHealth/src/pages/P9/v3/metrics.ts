@@ -47,11 +47,13 @@ export const ICON_RADIUS = ICON_SIZE / 2;
 /** The loading tiles of a page (prototype L919: `[110,64,64,150]`, radius 20). */
 export const LOADING_TILES = [110, 64, 64, 150] as const;
 /**
- * The room under the pebble before a page's words (PebbleSpace's tail; the page's own 12 gap follows it), against the prototype's 844 high
- * frame: "אישי" names the account 10 under the pebble (L579), "אודות" 16 (L631), the centred pages 26 (L627, L1041), the message screens 36
- * (PLAIN at 400 and 20 of padding, L885 and L941).
+ * The room under the pebble before a page's words (PebbleSpace's tail; the gap of the container it stands in follows it), against the
+ * prototype's 844 high frame: "אישי" names the account 10 under the pebble (L579), "אודות" 16 (L631), the centred pages 26 (L627, L1041),
+ * the message screens 36 (PLAIN at 400 and 20 of padding, L885 and L941). "אישי" has no gap after the space, the other pages 12.
  */
-export const YOU_PEBBLE_TAIL = -2;
+export const YOU_PEBBLE_TAIL = 10;
+/** "אישי": the account block and the room under it, from the name at 178 to the list at 236 (L579, `.scr top:236`). */
+export const YOU_BLOCK_MIN = 58;
 export const ABOUT_PEBBLE_TAIL = 4;
 export const CENTRED_PEBBLE_TAIL = 14;
 export const PLAIN_PEBBLE_TAIL = 24;
