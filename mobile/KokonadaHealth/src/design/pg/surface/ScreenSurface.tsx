@@ -108,6 +108,8 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
   const frameValue = useMemo<SurfaceFrame>(() => ({ width: size.width, height: size.height, place: settled }), [size.width, size.height, settled.cx, settled.cy, settled.r, settled.opacity]); // eslint-disable-line react-hooks/exhaustive-deps
   // The picture behind the overlays: the canvas and the content, never the overlays themselves (glass -> surface).
   const behind = useRef<React.ComponentRef<typeof View>>(null);
+  // This surface's own view: the one that holds the screen and the overlays alike, so any of them can be placed against it.
+  const outer = useRef<React.ComponentRef<typeof View>>(null);
   // The three-blob fallback is the only thing the JS clock moves; with the shader it never starts.
   const tMs = useInkClock(frozen || field !== null);
 
@@ -185,6 +187,7 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
     },
     origin: () => origin.current,
     backdrop: () => behind.current,
+    root: () => outer.current,
     moved(committed = false) {
       if (movers.size === 0 || measuring.current) return;
       laidOut.current = true;
@@ -213,6 +216,8 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
   return (
     <PrimaryScope>
       <View
+        ref={outer}
+        collapsable={false}
         testID={testID}
         style={[styles.root, { backgroundColor: rgbaString(env.t.ground) }]}
         onLayout={(e) => {

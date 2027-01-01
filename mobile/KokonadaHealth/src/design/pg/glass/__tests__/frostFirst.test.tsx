@@ -7,19 +7,19 @@ import { byTestId, mount, opacityOf, rerender } from '../../__tests__/__fixtures
 import { DialogCard, LayerSetOff, RisingSheet, Scrim } from '../../components/layers';
 import { Toast } from '../../components/Toast';
 import { FROST_CEILING_MS } from '../frostFirst';
-import { GlassSinkContext, type GlassSink } from '../GlassPanel';
+import { GlassSinkContext } from '../GlassPanel';
+import { placedAt, surfaceWith } from './__fixtures__/fabric';
 
 const mockCapture = jest.fn();
 const mockMakeFrost = jest.fn();
 jest.mock('@shopify/react-native-skia', () => ({ ...require('../../__tests__/__fixtures__/skiaMock').skiaMock(), makeImageFromView: (ref: unknown) => mockCapture(ref) }));
 jest.mock('../frost', () => ({ ...jest.requireActual('../frost'), makeFrost: (...args: unknown[]) => mockMakeFrost(...args) }));
 
-const SCREEN = { name: 'screen' } as never;
-const sink: GlassSink = { set: () => true, remove: () => undefined, origin: () => ({ x: 0, y: 0 }), backdrop: () => SCREEN };
+const { Surface } = surfaceWith();
 const FROST = { uri: 'data:image/png;base64,AAAA', width: 390, height: 844, cols: 1, rows: 1, pixels: new Uint8Array([0, 0, 0, 255]) };
 const HEIGHT = 300;
 const FADE_MS = 150;
-const over = (el: React.ReactNode, by: GlassSink | null = sink) => <GlassSinkContext.Provider value={by}>{el}</GlassSinkContext.Provider>;
+const over = (el: React.ReactNode, on = true) => (on ? <Surface>{el}</Surface> : <GlassSinkContext.Provider value={null}>{el}</GlassSinkContext.Provider>);
 const sheet = (props: Partial<React.ComponentProps<typeof RisingSheet>> = {}) => <LayerSetOff><Scrim /><RisingSheet testID="s" onPull={() => undefined} {...props}><Text>א</Text></RisingSheet></LayerSetOff>;
 const LAYERS = [
   ['sheet', 's.panel', 380, 0, (): React.ReactElement => sheet()],
@@ -42,10 +42,10 @@ describe('the frosted picture comes before the rise', () => {
   /** The runs that bring the layer in: by where they go and how long they take. The sheet's scrim (300 to 1) is no run of the sheet (380 to 0). */
   const runs = (ms: number, to: number) => timing.mock.calls.filter(([, c]) => c.duration === ms && c.toValue === to);
   /** Open and laid out, with the picture still on its way. */
-  function open(el: React.ReactElement, panel: string, env = {}, by: GlassSink | null = sink) {
-    const m = mount(over(el, by), { blur: true, ...env });
+  function open(el: React.ReactElement, panel: string, env = {}, on = true) {
+    const m = mount(over(el, on), { blur: true, ...env });
     const node = m.root.findAll((n) => n.props?.testID === panel && n.instance && typeof n.instance.measureLayout === 'function')[0];
-    if (node) node.instance.measureLayout = (_to: unknown, place: (...box: number[]) => void) => place(0, 400, 390, HEIGHT);
+    if (node) placedAt(node.instance, [0, 400, 390, HEIGHT]);
     act(() => byTestId(m.root, panel).props.onLayout?.({ nativeEvent: { layout: { width: 390, height: HEIGHT } } }));
     const body = m.root.findAll((n) => n.props?.testID === 'sheet-body' && typeof n.type === 'string')[0];
     if (body) act(() => body.props.onLayout({ nativeEvent: { layout: { width: 390, height: HEIGHT } } }));
@@ -98,7 +98,7 @@ describe('the frosted picture comes before the rise', () => {
       open(el(), panel, { blur: false });
       expect(runs(ms, to)).toHaveLength(1);
       timing.mockClear();
-      open(el(), panel, {}, null);
+      open(el(), panel, {}, false);
       expect(runs(ms, to)).toHaveLength(1);
       expect(mockCapture).not.toHaveBeenCalled();
     });

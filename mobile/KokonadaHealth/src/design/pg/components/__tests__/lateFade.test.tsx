@@ -4,7 +4,8 @@ import React from 'react';
 import { View } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import { DEFAULT_ENV } from '../../__tests__/__fixtures__/render';
-import { GlassPanel, GlassSinkContext, type GlassSink } from '../../glass/GlassPanel';
+import { GlassPanel } from '../../glass/GlassPanel';
+import { placedAt, surfaceWith } from '../../glass/__tests__/__fixtures__/fabric';
 import { GlassRegistry } from '../../glass/glassModel';
 import { EnterView } from '../../motion/Enter';
 import { PGProvider } from '../../theme/PGProvider';
@@ -35,12 +36,11 @@ function draw(el: React.ReactElement, env: Partial<React.ComponentProps<typeof P
   mockRuns.length = 0;
   mockStyles.length = 0;
   const registry = new GlassRegistry({ width: 390, height: 844 });
-  const surface = { name: 'surface' };
-  const sink: GlassSink = { set: (id, r) => registry.set(id, r), remove: (id) => registry.remove(id), origin: () => ({ x: 0, y: 0 }), backdrop: () => surface as never };
+  const { Surface } = surfaceWith({ set: (id, r) => registry.set(id, r), remove: (id) => registry.remove(id) });
   let tree!: renderer.ReactTestRenderer;
-  act(() => { tree = renderer.create(<PGProvider {...DEFAULT_ENV} blur {...env}><GlassSinkContext.Provider value={sink}>{el}</GlassSinkContext.Provider></PGProvider>); });
+  act(() => { tree = renderer.create(<PGProvider {...DEFAULT_ENV} blur {...env}><Surface>{el}</Surface></PGProvider>); });
   const host = tree.root.findAll((n) => n.props?.testID === 'card' && n.instance && typeof n.instance.measureLayout === 'function')[0];
-  host.instance.measureLayout = (_: unknown, cb: (...a: number[]) => void) => cb(20, 100, 350, 68);
+  placedAt(host.instance, [20, 100, 350, 68]);
   act(() => tree.root.findAll((n) => n.props?.testID === 'card' && typeof n.type === 'string')[0].props.onLayout({ nativeEvent: { layout: { x: 20, y: 100, width: 350, height: 68 } } }));
   return { rect: () => registry.rects()[0] };
 }

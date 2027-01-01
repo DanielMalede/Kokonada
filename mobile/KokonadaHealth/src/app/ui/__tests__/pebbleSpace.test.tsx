@@ -1,8 +1,8 @@
 // The v3 screens no longer draw a pebble: the Pebble & Glass surface draws it where the contract places it per screen
 // (layout.pebblePlacement), and a screen keeps that band clear with PebbleSpace.
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { GlassSinkContext, type GlassSink } from '../../../design/pg/glass/GlassPanel';
+import { liesIn, surfaceWith } from '../../../design/pg/glass/__tests__/__fixtures__/fabric';
 import { harness } from './__fixtures__/harness';
 import { SurfaceFrameContext } from '../../../design/pg/surface/ScreenSurface';
 import { placementFor } from '../../../design/pg/surface/screens';
@@ -65,24 +65,29 @@ describe('PebbleSpace in a surface, while the page is still coming in', () => {
   const frame = { width: 390, height: 844, place: placementFor('you', 390, 844) };
   const RESTS_AT = 112;
   const ENTERING = 10;
-  const root = {} as never;
-  const sink = (backdrop: () => never | null): GlassSink => ({ set: () => true, remove: () => undefined, origin: () => ({ x: 0, y: 0 }), backdrop });
   let fallbacks = 0;
   const Fallback = () => { useEffect(() => { fallbacks += 1; }, []); return <View testID="fallback" />; };
   const space = (r: { root: import('./__fixtures__/rt').Node }) => r.root.findAll((n) => n.props.testID === 'pebble-space' && typeof n.type === 'string')[0];
-  const tree = (s: GlassSink | null) => (
-    <GlassSinkContext.Provider value={s}>
+  const tree = (
       <SurfaceFrameContext.Provider value={frame}>
         <SurfaceScreenContext.Provider value="you">
           <PebbleSpace fallback={<Fallback />}>{({ cy }) => <View testID="on-pebble" style={{ top: cy }} />}</PebbleSpace>
         </SurfaceScreenContext.Provider>
       </SurfaceFrameContext.Provider>
-    </GlassSinkContext.Provider>
   );
+  /** The screen comes onto a surface that stands already, as every screen but the first does. */
+  const onto = async (el: React.ReactElement) => {
+    const { Surface } = surfaceWith();
+    let arrives!: (there: boolean) => void;
+    const Stands = () => { const [there, set] = useState(false); arrives = set; return <Surface>{there ? el : null}</Surface>; };
+    const r = await (await harness()).mount(<Stands />);
+    await act(() => arrives(true));
+    return r;
+  };
   const answers = () => {
     // As the phone answers: in the same commit. Against the surface's view the entrance's offset is left out; in the window it is in.
     jest.spyOn(View.prototype as unknown as { measureLayout: (...a: unknown[]) => void }, 'measureLayout')
-      .mockImplementation(((_root: unknown, ok: (x: number, y: number) => void) => ok(22, RESTS_AT)) as never);
+      .mockImplementation((function answer(this: unknown, rel: unknown, ok: (x: number, y: number) => void, fail: () => void) { if (liesIn(rel, this)) ok(22, RESTS_AT); else fail(); }) as never);
     jest.spyOn(View.prototype as unknown as { measureInWindow: (...a: unknown[]) => void }, 'measureInWindow')
       .mockImplementation(((ok: (x: number, y: number) => void) => ok(22, RESTS_AT + ENTERING)) as never);
   };
@@ -93,8 +98,7 @@ describe('PebbleSpace in a surface, while the page is still coming in', () => {
 
   it('has its room and puts its content on the pebble in the first drawn frame, at the place it rests, with no onLayout and no fallback', async () => {
     answers();
-    const h = await harness();
-    const r = await h.mount(tree(sink(() => root)));
+    const r = await onto(tree);
     expect(space(r).props.style.height).toBe(pebbleSpaceHeight(RESTS_AT, frame.place, layout.gap));
     const on = r.root.findAll((n) => n.props.testID === 'on-pebble' && typeof n.type === 'string')[0];
     expect(StyleSheet.flatten(on.props.style).top).toBe(frame.place.cy - RESTS_AT);
@@ -103,25 +107,21 @@ describe('PebbleSpace in a surface, while the page is still coming in', () => {
 
   it('with the surface\'s view not attached yet (mounted in the same commit) it asks again after the commit, with no fallback', async () => {
     answers();
-    let asked = 0;
     const h = await harness();
-    const r = await h.mount(tree(sink(() => (asked++ === 0 ? null : root) as never)));
+    const { Surface } = surfaceWith();
+    const r = await h.mount(<Surface>{tree}</Surface>);
     expect(space(r).props.style.height).toBe(pebbleSpaceHeight(RESTS_AT, frame.place, layout.gap));
     expect(fallbacks).toBe(0);
   });
 
   it('a phone that does not answer keeps the fallback, as before', async () => {
-    const h = await harness();
-    const r = await h.mount(tree(sink(() => root)));
+    await onto(tree);
     expect(fallbacks).toBe(1);
   });
 
   it('under the pebble it keeps the room the screen asks for', async () => {
     answers();
-    const h = await harness();
-    const r = await h.mount(
-      <GlassSinkContext.Provider value={sink(() => root)}><SurfaceFrameContext.Provider value={frame}><SurfaceScreenContext.Provider value="you"><PebbleSpace tail={-2} /></SurfaceScreenContext.Provider></SurfaceFrameContext.Provider></GlassSinkContext.Provider>,
-    );
+    const r = await onto(<SurfaceFrameContext.Provider value={frame}><SurfaceScreenContext.Provider value="you"><PebbleSpace tail={-2} /></SurfaceScreenContext.Provider></SurfaceFrameContext.Provider>);
     expect(space(r).props.style.height).toBe(pebbleSpaceHeight(RESTS_AT, frame.place, -2));
   });
 });

@@ -6,7 +6,8 @@ import { ScrollView, View } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import { DEFAULT_ENV } from '../../__tests__/__fixtures__/render';
 import { PGProvider } from '../../theme/PGProvider';
-import { GlassPanel, GlassSinkContext, type GlassSink } from '../GlassPanel';
+import { GlassPanel } from '../GlassPanel';
+import { placedAt, surfaceWith } from './__fixtures__/fabric';
 import { GlassScrollView } from '../GlassScrollView';
 import { GlassRegistry, placeTile, type GlassRect } from '../glassModel';
 
@@ -47,17 +48,16 @@ type Host = { props: any; instance: any };
 function scene(count: number, props: Partial<React.ComponentProps<typeof GlassScrollView>> = {}) {
   const registry = new GlassRegistry({ width: 390, height: 844 });
   const sets = jest.fn();
-  const surface = { name: 'surface' };
-  const sink: GlassSink = { set: (id, r) => { sets(id, r); return registry.set(id, r); }, remove: (id) => registry.remove(id), origin: () => ({ x: 0, y: 0 }), backdrop: () => surface as never };
+  const { Surface, root } = surfaceWith({ set: (id, r) => { sets(id, r); return registry.set(id, r); }, remove: (id) => registry.remove(id) });
   let tree!: renderer.ReactTestRenderer;
   act(() => {
     tree = renderer.create(
       <PGProvider {...DEFAULT_ENV} blur>
-        <GlassSinkContext.Provider value={sink}>
+        <Surface>
           <GlassScrollView testID="list" {...props}>
             {Array.from({ length: count }, (_, i) => <GlassPanel key={i} usage="tiles" radius={20} testID={`t${i}`}><View /></GlassPanel>)}
           </GlassScrollView>
-        </GlassSinkContext.Provider>
+        </Surface>
       </PGProvider>,
     );
   });
@@ -67,11 +67,11 @@ function scene(count: number, props: Partial<React.ComponentProps<typeof GlassSc
     instance: tree.root.findAll((n) => n.props?.testID === id && n.instance && typeof n.instance.measureLayout === 'function')[0].instance,
   });
   const list = host('list');
-  list.instance.measureLayout = (rel: unknown, cb: (...a: number[]) => void) => { expect(rel).toBe(surface); cb(0, 100, 390, 600); };
+  placedAt(list.instance, [0, 100, 390, 600], (rel) => expect(rel === root.current).toBe(true));
   act(() => tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 600 } } }));
   for (let i = 0; i < count; i++) {
     const h = host(`t${i}`);
-    h.instance.measureLayout = (rel: unknown, cb: (...a: number[]) => void) => { expect(rel).not.toBe(surface); measured(); cb(20, 16 + i * 76, 350, 68); };
+    placedAt(h.instance, [20, 16 + i * 76, 350, 68], (rel) => { expect(rel === root.current).toBe(false); measured(); });
     act(() => h.props.onLayout({ nativeEvent: { layout: { width: 350, height: 68 } } }));
   }
   const scroll = (y: number) => act(() => tree.root.findByType(ScrollView).props.onScroll({ nativeEvent: { contentOffset: { x: 0, y } } }));

@@ -46,7 +46,7 @@ export const GlassScrollView = React.forwardRef<ScrollView, GlassScrollViewProps
   const place = useCallback(() => {
     const view = node.current as unknown as HostNode | null;
     // Against the surface's view measureLayout gives the size: the list can find its place in the commit that mounted it (T-5).
-    const known = size.current ?? (sink?.backdrop?.() ? { width: 0, height: 0 } : null);
+    const known = size.current ?? (sink?.root?.() ? { width: 0, height: 0 } : null);
     if (!sink || !view || !known) return;
     placeOnSurface(view, sink, known, (rect) => {
       box.current = rect;

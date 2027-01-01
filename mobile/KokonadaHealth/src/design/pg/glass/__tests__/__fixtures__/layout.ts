@@ -6,6 +6,7 @@ import type { Mounted } from '../../../__tests__/__fixtures__/render';
 import { InkCanvas } from '../../../ink/InkCanvas';
 import type { FrameScheduler } from '../../../surface/ScreenSurface';
 import { placeTile, type GlassRect } from '../../glassModel';
+import { liesIn } from './fabric';
 
 type Frame = { x: number; y: number; width: number; height: number };
 /** Every view's frame in its parent, by testID: [parent, frame]. */
@@ -47,8 +48,9 @@ export function layoutOf(m: Mounted) {
   const nodeOf = (id: string) => m.root.findAll((n) => n.props?.testID === id && n.instance && typeof n.instance.measureLayout === 'function')[0]?.instance;
   const nameOf = (node: unknown) => Object.keys(now).find((id) => nodeOf(id) === node);
   let measured = 0;
-  const answer = (id: string, rel: unknown, ok: (...a: number[]) => void) => {
+  const answer = (node: unknown, id: string, rel: unknown, ok: (...a: number[]) => void, fail: () => void) => {
     measured += 1;
+    if (!liesIn(rel, node)) { fail(); return; }
     const base = nameOf(rel) ?? (rel as { props?: { testID?: string } } | null)?.props?.testID;
     const from = base && now[base] ? at(base) : box(0, 0, 0, 0);
     const own = at(id);
@@ -68,14 +70,14 @@ export function layoutOf(m: Mounted) {
         const was = proto.measureLayout as ((...a: unknown[]) => void) | undefined;
         proto.measureLayout = function measureLayout(this: { props?: { testID?: string } }, rel: unknown, ok: (...a: number[]) => void, fail: () => void) {
           const id = this.props?.testID;
-          if (id && now[id]) answer(id, rel, ok); else was?.call(this, rel, ok, fail);
+          if (id && now[id]) answer(this, id, rel, ok, fail); else was?.call(this, rel, ok, fail);
         };
         undo.push(() => { proto.measureLayout = was; });
       }
     }
     for (const id of Object.keys(next)) {
       const node = nodeOf(id);
-      if (node) node.measureLayout = (rel: unknown, ok: (...a: number[]) => void) => answer(id, rel, ok);
+      if (node) node.measureLayout = (rel: unknown, ok: (...a: number[]) => void, fail: () => void) => answer(node, id, rel, ok, fail);
     }
   };
   const lay = (next: Layout) => {

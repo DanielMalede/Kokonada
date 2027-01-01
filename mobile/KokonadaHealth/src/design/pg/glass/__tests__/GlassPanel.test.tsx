@@ -9,7 +9,9 @@ import { PEBBLE } from '../../tokens/pebble.generated';
 import { byTestId, flat, mount } from '../../__tests__/__fixtures__/render';
 import { PGProvider } from '../../theme/PGProvider';
 import { glassLook } from '../../components/glassStyle';
+import { BORDER_DP } from '../../components/metrics';
 import { GlassPanel, GlassScrollContext, GlassSinkContext, type GlassScrollBus, type GlassSink } from '../GlassPanel';
+import { placedAt, surfaceWith } from './__fixtures__/fabric';
 const mockCapture = jest.fn();
 const mockMakeFrost = jest.fn();
 const mockCeiling = jest.fn((): object | null => null);
@@ -234,7 +236,6 @@ describe('text stays readable on the glass (T-10): text.1, text.2 and text.3 at 
 describe('an overlay frosts the screen behind it', () => {
   const { dialog, sheetTop } = PEBBLE.radius;
   const square = 0;
-  const surface = { name: 'surface' };
   const shot = { id: 'shot', dispose: jest.fn() };
   const frosted = { uri: 'data:image/png;base64,AAAA', width: 390, height: 844, cols: 1, rows: 1, pixels: new Uint8Array([0, 0, 0, 255]) };
   beforeEach(() => {
@@ -243,10 +244,10 @@ describe('an overlay frosts the screen behind it', () => {
     mockMakeFrost.mockReset().mockReturnValue(frosted);
   });
   const open = async (props: Partial<React.ComponentProps<typeof GlassPanel>> = {}, env = {}, sinkOver: Partial<GlassSink> = {}) => {
-    const sink: GlassSink = { set: jest.fn(() => true), remove: jest.fn(), origin: () => ({ x: 0, y: 0 }), backdrop: () => surface as never, ...sinkOver };
-    const m = mount(<GlassSinkContext.Provider value={sink}><GlassPanel usage="dialogs" radius={dialog} testID="g" {...props}><GlassPanel usage="secondaryCta" radius={25} testID="inner"><View /></GlassPanel></GlassPanel></GlassSinkContext.Provider>, { blur: true, ...env });
+    const { Surface, sink, root } = surfaceWith({ set: jest.fn(() => true), remove: jest.fn(), ...sinkOver });
+    const m = mount(<Surface><GlassPanel usage="dialogs" radius={dialog} testID="g" {...props}><GlassPanel usage="secondaryCta" radius={25} testID="inner"><View /></GlassPanel></GlassPanel></Surface>, { blur: true, ...env });
     const view = m.root.findAll((n) => n.props?.testID === 'g' && n.instance && typeof n.instance.measureLayout === 'function')[0];
-    view.instance.measureLayout = (rel: unknown, cb: (...a: number[]) => void) => { expect(rel).toBe(surface); cb(22, 200, 346, 300); };
+    placedAt(view.instance, [22, 200, 346, 300], (rel) => expect(rel === root.current).toBe(true));
     await act(async () => { byTestId(m.root, 'g').props.onLayout({ nativeEvent: { layout: { width: 346, height: 300 } } }); });
     return { ...m, sink };
   };
@@ -257,7 +258,7 @@ describe('an overlay frosts the screen behind it', () => {
     expect(frostOf(root)).toHaveLength(1);
     // 22 from each side and 1 of border, so a mirrored layout gives the same place
     expect(flat(byTestId(root, 'glass.frost.picture').props.style)).toMatchObject({ left: -23, right: -23, top: -201, bottom: -(844 - 500 + 1) });
-    expect(flat(byTestId(root, 'glass.frost.fill').props.style)).toMatchObject({ borderRadius: dialog, backgroundColor: rgbaString(PEBBLE.themes.night.glass.fill.base) });
+    expect(flat(byTestId(root, 'glass.frost.fill').props.style)).toMatchObject({ borderRadius: dialog - BORDER_DP, backgroundColor: rgbaString(PEBBLE.themes.night.glass.fill.base) });
   });
   it('shows the picture made in memory and refuses any other address: this Image can never load from the network or a file', async () => {
     const { root } = await open();
@@ -286,9 +287,14 @@ describe('an overlay frosts the screen behind it', () => {
     await open();
     expect(shot.dispose).toHaveBeenCalledTimes(2);
   });
+  it('its corners are the inside of the border: a fill as round as the panel itself left a dark hairline along it (F-15)', async () => {
+    const { root } = await open();
+    const panel = flat(byTestId(root, 'g').props.style);
+    expect(flat(byTestId(root, 'glass.frost.fill').props.style).borderRadius).toBe(Number(panel.borderRadius) - Number(panel.borderWidth));
+  });
   it('keeps the corners its style squares', async () => {
     const { root } = await open({ usage: 'sheets', radius: sheetTop, style: { borderBottomLeftRadius: square, borderBottomRightRadius: square } });
-    expect(flat(byTestId(root, 'glass.frost.fill').props.style)).toMatchObject({ borderRadius: sheetTop, borderBottomLeftRadius: square, borderBottomRightRadius: square });
+    expect(flat(byTestId(root, 'glass.frost.fill').props.style)).toMatchObject({ borderRadius: sheetTop - BORDER_DP, borderBottomLeftRadius: square, borderBottomRightRadius: square });
   });
   it('keeps the solid fill when the capture fails, with blur off, and with no surface to picture', async () => {
     mockCapture.mockRejectedValueOnce(new Error('no view'));

@@ -2,11 +2,13 @@
 // is behind it is blurred by whoever owns that: the ink canvas for a panel over the ink (it registers its rectangle with the
 // surface), a frosted picture of the screen for a panel over other views (FrostLayer). Either one arriving late, or never,
 // changes only how sharp the backdrop is: the fill, the sheen, the border and the shadow are there from the first frame.
-import React, { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { glassLook, overlayLook, type GlassKind } from '../components/glassStyle';
 import { usePG } from '../theme/PGProvider';
+import { BORDER_DP } from '../components/metrics';
 import { ceilingEffect } from './ceiling';
+import { FROST_CEILING_MS } from './frostFirst';
 import { FrostLayer } from './FrostLayer';
 import { glassSpec, isOverlayUsage, type GlassEnterLink, type GlassRect, type GlassScrollLink, type GlassUsage } from './glassModel';
 
@@ -20,6 +22,11 @@ export type GlassSink = {
   origin(): { x: number; y: number };
   /** The view holding everything an overlay lies over (the ink canvas and the screen), and none of the overlays. Without it an overlay keeps its solid fill. */
   backdrop?(): HostNode | null;
+  /**
+   * The surface's own view, which holds the pictured view and the overlays: what every place on the surface is measured against. Fabric
+   * places a node only against a view it lies in, and an overlay does not lie in `backdrop` (F-15). The two start at the same point.
+   */
+  root?(): HostNode | null;
   /**
    * Something on the surface was laid out. React Native tells a view only of a layout of its own, never that what stands around it moved it,
    * so whoever hears of a layout says so here, and on the next frame every tile and every list measures again where it stands (UI-1175).
@@ -58,11 +65,21 @@ const SCROLL_THROTTLE_MS = 16;
 const noop = () => undefined;
 const sameBox = (a: Box | null, b: Box): boolean => a !== null && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
+/** A place that was refused is said, so that a trace never reads as if the glass were there (F-15). */
+function notPlaced(what: string): void {
+  if (__DEV__) console.log(`[koko-frost] not placed: ${what}`);
+}
+
+/** Where a node stands now, seen from the surface: with its transforms, so only for one that stands still. */
+function placeInWindow(node: HostNode, root: HostNode, place: (box: Box) => void): void {
+  root.measureInWindow((left, top) => node.measureInWindow((x, y, width, height) => { if (width > 0 && height > 0) place({ x: x - left, y: y - top, width, height }); }));
+}
+
 /** Where a node rests on the surface. Measured against the surface's own view when it has one: that leaves out a transform, so a page or a sheet that is still moving in gives the place it will rest at. */
-export function placeOnSurface(node: HostNode, sink: GlassSink, size: { width: number; height: number }, place: (box: Box) => void): void {
-  const root = sink.backdrop?.();
+export function placeOnSurface(node: HostNode, sink: GlassSink, size: { width: number; height: number }, place: (box: Box) => void, refused: () => void = () => notPlaced('a view of the page')): void {
+  const root = sink.root?.();
   if (root) {
-    node.measureLayout(root, (x, y, width, height) => place({ x, y, width, height }), noop);
+    node.measureLayout(root, (x, y, width, height) => place({ x, y, width, height }), refused);
     return;
   }
   node.measureInWindow((x, y) => {
@@ -110,15 +127,26 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
   const frosted = env.blur && spec.kind === 'solid' && (usage !== 'tabBar' || over === 'content');
   const source = frosted ? sink?.backdrop?.() ?? null : null;
   const [rest, setRest] = useState<Box | null>(null);
+  /** The wait for a layer to stand, when its place was refused; its longest way in is a sheet's. */
+  const standing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const { riseMs } = env.motion.sheet;
 
   const measure = useCallback(() => {
     const node = ref.current;
     // Against the surface's own view measureLayout gives the size too, so a tile can measure before its first onLayout: in the layout
     // effects of the commit that mounted it, where Fabric has laid it out already (T-5). Measured in the window, it needs its onLayout.
-    const last = size.current ?? (sink?.backdrop?.() || list ? { width: 0, height: 0 } : null);
+    const last = size.current ?? (sink?.root?.() || list ? { width: 0, height: 0 } : null);
     if (!sink || !last || !node) return;
     if (frosted) {
-      if (sink.backdrop?.()) placeOnSurface(node, sink, last, (box) => setRest((was) => (sameBox(was, box) ? was : box)));
+      const root = sink.root?.();
+      if (!root) return;
+      const put = (box: Box) => setRest((was) => (sameBox(was, box) ? was : box));
+      placeOnSurface(node, sink, last, put, () => {
+        if (standing.current !== undefined) return;
+        notPlaced(usage);
+        // In the window its place holds the way it still has to go: asked there once the layer stands, by then the frost fades in.
+        standing.current = setTimeout(() => { standing.current = undefined; placeInWindow(node, root, put); }, FROST_CEILING_MS + riseMs);
+      });
       return;
     }
     if (!onInk) return;
@@ -132,13 +160,17 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
     if (!content || !box) return; // the list tells its tiles when it knows its own place
     node.measureLayout(content, (x, y, width, height) => {
       setRefused(sink.set(id, { x: box.x + x, y: box.y + y, width, height, radius, usage: drawnAs, link: list.link, clipTop: box.y, clipBottom: box.y + box.height, ...own }) === false);
-    }, noop);
-  }, [sink, list, enter, onInk, frosted, id, radius, drawnAs, blurDp]);
+    }, () => notPlaced('a tile in its list'));
+  }, [sink, list, enter, onInk, frosted, id, radius, usage, drawnAs, blurDp, riseMs]);
 
   // Layout effects, all of them (T-5): the plate leaves the canvas in the commit that removes the tile, and a new tile is measured,
   // and listens, before the commit that mounted it is over, so its plate comes with it. A passive effect waits for a painted frame.
   useLayoutEffect(() => () => sink?.remove(id), [sink, id]);
   useLayoutEffect(() => { if (!onInk) sink?.remove(id); else measure(); }, [onInk, sink, id, measure]);
+  // An overlay is moved by its holder (a keyboard lifts the sheet's dock, a toast goes to another edge) with no layout of its own to hear of: its
+  // place is asked in every commit that draws it, from the layout of that commit, or its picture would travel with it.
+  useLayoutEffect(() => { if (frosted) measure(); });
+  useEffect(() => () => clearTimeout(standing.current), []);
   // A tile in a GlassScrollView moves with it and measures again only when the list itself does; in any other list, on every signal.
   const signal = list ?? bus;
   useLayoutEffect(() => (onInk && signal ? signal.subscribe(measure) : undefined), [onInk, signal, measure]);
@@ -164,11 +196,12 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
 }
 
 const CORNERS = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius'] as const;
-/** The panel's corners with its style's own over them (a sheet squares its bottom ones). */
+/** The inside of the panel's border, corner by corner, its style's own over its radius (a sheet squares its bottom ones): what lies in the border and is as round as its outside leaves a dark line along it. */
 function cornersOf(radius: number, style: StyleProp<ViewStyle>): ViewStyle {
   const own = StyleSheet.flatten(style) ?? {};
-  const squared = CORNERS.filter((k) => own[k] !== undefined).map((k) => [k, own[k]]);
-  return { borderRadius: own.borderRadius ?? radius, ...(Object.fromEntries(squared) as ViewStyle) };
+  const inside = (r: unknown) => (typeof r === 'number' ? Math.max(0, r - BORDER_DP) : r);
+  const squared = CORNERS.filter((k) => own[k] !== undefined).map((k) => [k, inside(own[k])]);
+  return { borderRadius: inside(own.borderRadius ?? radius) as ViewStyle['borderRadius'], ...(Object.fromEntries(squared) as ViewStyle) };
 }
 
 const styles = StyleSheet.create({ clip: { overflow: 'hidden' } });

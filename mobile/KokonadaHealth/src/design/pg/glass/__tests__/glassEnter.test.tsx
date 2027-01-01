@@ -9,7 +9,8 @@ import { InkCanvas } from '../../ink/InkCanvas';
 import { EnterView } from '../../motion/Enter';
 import { PGProvider } from '../../theme/PGProvider';
 import { ceilingEdge } from '../ceiling';
-import { GlassPanel, GlassSinkContext, type GlassSink } from '../GlassPanel';
+import { GlassPanel } from '../GlassPanel';
+import { placedAt, surfaceWith } from './__fixtures__/fabric';
 import { GlassScrollView } from '../GlassScrollView';
 import { GlassRegistry, glassClip, type ClipSkia, type GlassRect } from '../glassModel';
 
@@ -43,20 +44,19 @@ function enter(inList: boolean, env: Partial<React.ComponentProps<typeof PGProvi
   mockEntrances.length = 0;
   mockStyles.length = 0;
   const registry = new GlassRegistry(FULL);
-  const surface = { name: 'surface' };
-  const sink: GlassSink = { set: (id, r) => registry.set(id, r), remove: (id) => registry.remove(id), origin: () => ({ x: 0, y: 0 }), backdrop: () => surface as never };
+  const { Surface } = surfaceWith({ set: (id, r) => registry.set(id, r), remove: (id) => registry.remove(id) });
   const tile = <GlassPanel usage="tiles" radius={20} testID="tile"><View /></GlassPanel>;
   let tree!: renderer.ReactTestRenderer;
   act(() => {
     tree = renderer.create(
       <PGProvider {...DEFAULT_ENV} blur {...env}>
-        <GlassSinkContext.Provider value={sink}><EnterView testID="enter">{inList ? <GlassScrollView testID="list">{tile}</GlassScrollView> : tile}</EnterView></GlassSinkContext.Provider>
+        <Surface><EnterView testID="enter">{inList ? <GlassScrollView testID="list">{tile}</GlassScrollView> : tile}</EnterView></Surface>
       </PGProvider>,
     );
   });
   const place = (id: string, at: number[]) => {
     const host = tree.root.findAll((n) => n.props?.testID === id && n.instance && typeof n.instance.measureLayout === 'function')[0];
-    host.instance.measureLayout = (_: unknown, cb: (...a: number[]) => void) => cb(...at);
+    placedAt(host.instance, at);
     act(() => tree.root.findAll((n) => n.props?.testID === id && typeof n.type === 'string')[0].props.onLayout({ nativeEvent: { layout: { x: at[0], y: at[1], width: at[2], height: at[3] } } }));
   };
   if (inList) place('list', [0, 100, 390, 600]);

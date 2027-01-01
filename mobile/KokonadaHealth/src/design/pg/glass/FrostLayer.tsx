@@ -20,7 +20,7 @@ export type FrostLayerProps = {
   panel: { x: number; y: number; width: number; height: number } | null;
   /** The theme's scrim lies between the screen and this overlay (a sheet, a dialog); false for a toast. */
   dimmed: boolean;
-  /** The overlay's own corners. */
+  /** The corners of the room it fills, inside the overlay's border. */
   corners: ViewStyle;
 };
 
@@ -200,6 +200,7 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
   const show = () => {
     if (going) return;
     shown.current = true;
+    if (__DEV__) console.log('[koko-frost] shown');
     keep();
     // In time: it is simply there, and the overlay sets off with it.
     if (gate?.waiting()) { opacity.setValue(1); gate.settle(); return; }

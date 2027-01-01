@@ -62,9 +62,9 @@ export function PebbleSpace({ children, fallback, tail = layout.gap }: { childre
     let asked: Asked = 'silent';
     const put = (x: number, y: number) => { asked = 'answered'; setAt((prev) => (prev && prev.x === x && prev.y === y ? prev : { x, y })); };
     const inWindow = () => node.measureInWindow?.((x, y) => { const o = sink?.origin() ?? { x: 0, y: 0 }; put(x - o.x, y - o.y); });
-    const root = sink?.backdrop?.();
+    const root = sink?.root?.();
     if (root && node.measureLayout) node.measureLayout(root, put, inWindow);
-    else if (sink?.backdrop) return 'early';
+    else if (sink?.root) return 'early';
     else inWindow();
     return asked;
   }, [sink]);

@@ -14,6 +14,7 @@ import { Sheet } from '../../components/Sheet';
 import { ErasureDialog } from '../../components/ErasureDialog';
 import { byTestId, flat, mount, rerender } from '../../__tests__/__fixtures__/render';
 import { usePG } from '../../theme/PGProvider';
+import { liesIn, placedAt } from '../../glass/__tests__/__fixtures__/fabric';
 import { InkCanvas } from '../../ink/InkCanvas';
 import { inkOpacity } from '../../ink/inkModel';
 import { LEGAL_SURFACE_SCREENS, SCREENS, firstPlacement, isLegalScreen, placementFor, type ScreenId } from '../screens';
@@ -214,8 +215,8 @@ describe('a list in the surface tells the glass tiles in it that it scrolled (A2
     const { root } = mount(<ScreenSurface screen="session"><List /></ScreenSurface>, { blur: true });
     // The surface names its backdrop (glass -> surface), so a tile measures itself against that view, not the window.
     const view = root.findAll((n) => n.props?.testID === 'tile' && n.instance && typeof n.instance.measureLayout === 'function')[0];
-    const measured = jest.fn((_root: unknown, cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 10, 200, 60));
-    view.instance.measureLayout = measured;
+    const measured = jest.fn();
+    placedAt(view.instance, [0, 10, 200, 60], measured);
     const tile = root.findAll((n) => n.props?.testID === 'tile' && typeof n.type === 'string')[0];
     act(() => tile.props.onLayout({ nativeEvent: { layout: { width: 200, height: 60 } } }));
     expect(measured).toHaveBeenCalledTimes(1);
@@ -514,6 +515,16 @@ describe('the sink names the picture behind the overlays', () => {
     expect(behind.findAllByProps({ testID: 'an-overlay' })).toHaveLength(0);
     expect(typeof out.sink?.backdrop).toBe('function');
     expect(behind.props.collapsable).toBe(false);
+  });
+  it('root() is the view that holds both: what an overlay is placed against, because a view is placed only against one it lies in (F-15)', () => {
+    const out: { sink?: GlassSink } = {};
+    const { root } = mount(<ScreenSurface screen="session" overlays={<View testID="an-overlay" />}><SinkProbe out={out} /></ScreenSurface>);
+    const inTree = (id: string) => root.findAll((n) => n.props?.testID === id && n.instance && typeof n.instance.measureLayout === 'function')[0].instance;
+    const outer = out.sink?.root?.();
+    expect(outer === inTree('screenSurface')).toBe(true); // compared here: a failure that prints a view breaks jest's worker
+    for (const id of ['an-overlay', 'screenSurface.behind', 'screenSurface.content']) expect(liesIn(outer, inTree(id))).toBe(true);
+    expect(liesIn(out.sink?.backdrop?.(), inTree('an-overlay'))).toBe(false);
+    expect(root.findAll((n) => n.props?.testID === 'screenSurface' && typeof n.type === 'string')[0].props.collapsable).toBe(false);
   });
 });
 

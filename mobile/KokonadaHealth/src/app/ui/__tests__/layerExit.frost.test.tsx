@@ -4,7 +4,8 @@ import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { LayerExitHost } from '../../../design/pg/components/layers';
-import { GlassPanel, GlassSinkContext, type GlassSink } from '../../../design/pg/glass/GlassPanel';
+import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
+import { placedAt, surfaceWith } from '../../../design/pg/glass/__tests__/__fixtures__/fabric';
 import { FROST_CEILING_MS } from '../../../design/pg/glass/frostFirst';
 import { opacityOf } from '../../../design/pg/__tests__/__fixtures__/render';
 import { ErasureDialog, Sheet, UiProvider } from '../primitives';
@@ -19,10 +20,8 @@ const mounted: ReactTestRenderer.ReactTestRenderer[] = [];
 afterEach(async () => { for (const r of mounted.splice(0)) await act(() => r.unmount()); });
 
 const URI = 'data:image/png;base64,AAAA';
-// One view for as long as the surface lives, as ScreenSurface gives its own ref: an object made on each call would be a new screen to picture.
-const SCREEN = { name: 'screen' } as never;
-const sink: GlassSink = { set: () => true, remove: () => undefined, origin: () => ({ x: 0, y: 0 }), backdrop: () => SCREEN };
-const tree = (el: React.ReactNode, owner: string) => <UiProvider theme="night" lang="he"><GlassSinkContext.Provider value={sink}>{el}<LayerExitHost owner={owner} /></GlassSinkContext.Provider></UiProvider>;
+const { Surface } = surfaceWith();
+const tree = (el: React.ReactNode, owner: string) => <UiProvider theme="night" lang="he"><Surface>{el}<LayerExitHost owner={owner} /></Surface></UiProvider>;
 const LAYERS = [
   ['sheet', 'sheet-leaving', <Sheet key="s" onClose={() => {}}><Text>א</Text></Sheet>],
   ['dialog', 'dialog-leaving', <ErasureDialog key="d" title="ב" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" onConfirm={() => {}} onCancel={() => {}} />],
@@ -42,7 +41,7 @@ describe.each(LAYERS)('a %s that closes', (_kind, leavingId, layer) => {
     await act(() => { r = ReactTestRenderer.create(tree(layer, 'u1')); });
     mounted.push(r);
     const panel = r.root.findAllByType(GlassPanel)[0].findAll((n) => n.instance && typeof n.instance.measureLayout === 'function' && n.props.onLayout)[0];
-    panel.instance.measureLayout = (_to: unknown, place: (...box: number[]) => void) => place(0, 400, 390, 444);
+    placedAt(panel.instance, [0, 400, 390, 444]);
     await act(() => panel.props.onLayout({ nativeEvent: { layout: { width: 390, height: 444 } } }));
     if (frosted) {
       await act(() => arrive({ dispose: () => undefined }));

@@ -7,6 +7,7 @@ import { act } from 'react-test-renderer';
 import { mount, rerender, type Mounted } from '../../__tests__/__fixtures__/render';
 import { PGText } from '../../components/PGText';
 import { DialogCard, LayerExitHost, LayerExitProvider, useLeaving } from '../../components/layers';
+import { placedAt } from '../../glass/__tests__/__fixtures__/fabric';
 import { InkCanvas } from '../../ink/InkCanvas';
 import { ScreenSurface } from '../ScreenSurface';
 import { useQuietFoot, useQuietText } from '../quietText';
@@ -28,7 +29,7 @@ function Foot({ present = true }: { present?: boolean }) {
 /** Every text says where it lies on the surface, as the phone's own measureLayout does. */
 function placed(m: Mounted, id: string, y: number, height: number): void {
   const node = m.root.findAll((n) => n.props?.testID === id && n.instance && typeof n.instance.measureLayout === 'function')[0];
-  node.instance.measureLayout = (_root: unknown, done: (x: number, y: number, w: number, h: number) => void) => done(22, y, 300, height);
+  placedAt(node.instance, [22, y, 300, height]);
 }
 
 const screen = (kids: React.ReactNode) => <ScreenSurface screen="vault">{kids}</ScreenSurface>;
