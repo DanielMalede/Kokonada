@@ -234,7 +234,7 @@ describe('W4-013 · dispatchReward composes the weight step', () => {
   });
 });
 
-describe('W4-013 · the reward worker writes the overlay', () => {
+describe('R-17 · the reward worker drains the overlay without writing', () => {
   const load = (repo, weights) => {
     jest.resetModules();
     jest.doMock('../app/repositories/rewardRepo', () => repo);
@@ -262,15 +262,13 @@ describe('W4-013 · the reward worker writes the overlay', () => {
   const bucket = { stateDomain: 'stress', targetBand: 'resting', hourBin: 2 };
   const step = { taste: -0.01, feature: 0.01, genre: 0, rotation: 0 };
 
-  test('a job carrying a weight step applies it to the listener own row', async () => {
+  // R-17 (DEC-213, ADR-0019): the ledger replaced the reward lane; personalweights receives no write.
+  test('a job carrying a weight step writes nothing to the listener row', async () => {
     const weights = spyWeights();
     const worker = load(spyRepo(), weights);
     const out = await worker.process({ data: { userId: 'u1', bucket, reward: -1, weightStep: step, at: T0 } });
-    expect(out.weights).toBe(true);
-    expect(weights.calls).toHaveLength(1);
-    expect(weights.calls[0].userId).toBe('u1');
-    expect(weights.calls[0].step).toEqual(step);
-    expect(weights.calls[0].at.getTime()).toBe(T0);
+    expect(out).toEqual({ bucket: false, posterior: false, novelty: false, weights: false });
+    expect(weights.calls).toHaveLength(0);
   });
 
   test('a job with no weight step writes none', async () => {
@@ -285,7 +283,8 @@ describe('W4-013 · the reward worker writes the overlay', () => {
     const weights = spyWeights();
     const worker = load(spyRepo(), weights);
     const out = await worker.process({ data: { userId: 'u1', bucket, reward: 0.5, at: T0 } });
-    expect(out).toEqual({ bucket: true, posterior: false, novelty: false, weights: false });
+    expect(out).toEqual({ bucket: false, posterior: false, novelty: false, weights: false }); // R-17: an old job in flight completes and writes nothing
+    expect(weights.calls).toHaveLength(0);
   });
 
   test('a bad clock writes nothing at all, the overlay included', async () => {
@@ -296,13 +295,14 @@ describe('W4-013 · the reward worker writes the overlay', () => {
     expect(weights.calls).toHaveLength(0);
   });
 
-  test('a job with ONLY a weight step still writes it — the four stores are independent', async () => {
+  test('a job with ONLY a weight step writes nothing either', async () => {
     // The orphan case from the dispatch suite, arriving at the worker: no bucket, no posterior,
     // no novelty. ADR-0012 keeps these stores separate precisely so one can be absent.
     const weights = spyWeights();
     const worker = load(spyRepo(), weights);
     const out = await worker.process({ data: { userId: 'u1', bucket: null, reward: 0, weightStep: step, at: T0 } });
-    expect(out).toEqual({ bucket: false, posterior: false, novelty: false, weights: true });
+    expect(out).toEqual({ bucket: false, posterior: false, novelty: false, weights: false });
+    expect(weights.calls).toHaveLength(0);
   });
 });
 
@@ -314,7 +314,7 @@ describe('W4-013 · the step rule is the engine own, not a second copy', () => {
     expect(personalization.stepFrom({ gradient: g({ taste: 0.5 }), reward: -1 }).taste).toBeCloseTo(-0.01, 12);
   });
 
-  test('the socket hands the window the gradients the ORCHESTRATOR returned', () => {
+  test('R-05, R-17: the socket opens no play window, so no gradient or discovery key reaches the old lane', () => {
     // A source-level pin, and named as one: the alternative is booting a socket, a generation and
     // a playlist_ready to observe one property assignment. It is the same seam `discoveryKeys`
     // crosses one line above it, and the two are pinned to the same standard — the honest
@@ -322,8 +322,9 @@ describe('W4-013 · the step rule is the engine own, not a second copy', () => {
     // (`orchestrator.test.js`), the window side has real tests here, and this one line between
     // them is grepped. Kept adjacent so a change to one is visibly a change to both.
     const src = require('fs').readFileSync(require.resolve('../app/sockets/biometricHandler'), 'utf8');
-    expect(src).toMatch(/gradients:\s*gradientsOf\(builtPlaylist\.gradients\)/);
-    expect(src).toMatch(/discoveryKeys:\s*discoveryKeysOf\(builtPlaylist\.merged\)/);
+    for (const gone of ['gradientsOf(', 'discoveryKeysOf(', 'openWindow(', 'dispatchReward(', 'recordSample(']) {
+      expect(src).not.toContain(gone);
+    }
   });
 
   test('the serve-time capture and the event-time lookup agree on what a track is called', () => {

@@ -11,7 +11,7 @@
 //
 // Kept on purpose (DEC-118): the session itself and its time, the emotion taps, a preset moodKey, the
 // free text on its own 30-day clock (C1), the provider, the skip count, the flags, and the tracks on
-// HX-2's 29-day clocks (T1). A heart-rate session keeps the mark `bio:`, which only says it was Live.
+// HX-2's 29-day clocks (T1). A heart-rate session's moodKey goes to null (BE-567: not even the Live mark `bio:` stays).
 
 const mongoose = require('mongoose');
 const User = require('../../models/User');
@@ -87,7 +87,7 @@ async function eraseSessionHealth(userId, windows, { purgeRedis = false } = {}) 
   }
   if (purgeRedis) {
     try {
-      counts.redisKeys = await purgeUserKeysStrict(String(id));
+      counts.redisKeys = await purgeUserKeysStrict(String(id), { scope: 'health' });
     } catch (e) {
       failedSteps.push(`redisKeys:${errorType(e)}`);
     }

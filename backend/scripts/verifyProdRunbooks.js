@@ -122,6 +122,9 @@ function checkLegacyIndexAbsent(indexes = [], { legacyName = LEGACY_PLAYLIST_IND
     : { status: 'PASS', message: `legacy index "${legacyName}" is absent` };
 }
 
+// The models' window (models/RewardEvent.js, models/PersonalWeights.js); shadow.learnedTtlRunbook.test.js holds them equal.
+const LEARNED_TTL_SECONDS = 90 * 24 * 3600;
+
 // TTL windows that production must carry. Each is read with getIndexes (collection.indexes()).
 const TTL_INDEX_RUNBOOKS = Object.freeze([
   Object.freeze({
@@ -135,6 +138,20 @@ const TTL_INDEX_RUNBOOKS = Object.freeze([
     collection: 'unclassifiedtracks',
     field: 'createdAt',
     expectedSeconds: UNCLASSIFIED_TTL_SECONDS,
+  }),
+  // BE-573: learned records expire after 90 days of inactivity (they were 365). A redeploy does not change an
+  // existing index, so a database built before it reports here with its collMod command.
+  Object.freeze({
+    name: 'Runbook 5c — RewardEvent TTL is 90 days of inactivity',
+    collection: 'rewardevents',
+    field: 'updatedAt',
+    expectedSeconds: LEARNED_TTL_SECONDS,
+  }),
+  Object.freeze({
+    name: 'Runbook 5d — PersonalWeights TTL is 90 days of inactivity',
+    collection: 'personalweights',
+    field: 'updatedAt',
+    expectedSeconds: LEARNED_TTL_SECONDS,
   }),
 ]);
 

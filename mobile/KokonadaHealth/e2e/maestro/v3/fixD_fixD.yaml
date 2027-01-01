@@ -1,0 +1,50 @@
+# Port of docs/build-plan/tests/fixD_fixD.js, the parts a black-box flow can drive.
+#   8  naming: the tab "עכשיו" and the start button "ליצור סט" — ported.
+#   10 a finished set reaches the archive with its answer — ported.
+#   82 withdrawal erases heart-rate rows from saved moments — the dialog is ported; the erased rows need a strap.
+#   5/6 connect, 7 body empty state, 18 year picker, 19 avatar, 11 English main flows — screens not built this
+#   round (see docs/build-plan/progress/bp-t2-screens-state.md).
+appId: com.kokonadahealth
+name: v3 fixD_fixD (8, 10, withdrawal dialog)
+---
+- runFlow: subflows/onboard_to_board.yaml
+# 8
+- assertVisible: "עכשיו"
+- tapOn:
+    id: "plate"
+- assertVisible: "ליצור סט"
+- tapOn: "הסט הבא: אורך וכיוון"
+- tapOn: "20 דק׳"
+- tapOn: "לשמור לסט הבא"
+- tapOn: "ליצור סט"
+- extendedWaitUntil:
+    visible: "לכוון מהשיר הבא"
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      text: "הסט הסתיים.*"
+    timeout: 1500000
+- runFlow:
+    when:
+      visible: "הסט הסתיים. הוא התאים לרגע?"
+    commands:
+      - tapOn: "כן"
+# 10
+- tapOn: "ארכיון"
+- extendedWaitUntil:
+    visible:
+      id: "moment-row"
+    timeout: 10000
+- assertVisible:
+    text: ".*כן.*"
+# the withdrawal dialog: two equal buttons and "אי אפשר לשחזר"; "להשאיר" keeps the consent
+- tapOn: "אישי"
+- runFlow:
+    when:
+      visible: "ביטול ההסכמה לנתוני בריאות"
+    commands:
+      - tapOn: "ביטול ההסכמה לנתוני בריאות"
+      - tapOn: "לבטל את ההסכמה"
+      - assertVisible: "אי אפשר לשחזר אותם."
+      - tapOn: "להשאיר"
+      - assertVisible: "לבטל את ההסכמה"

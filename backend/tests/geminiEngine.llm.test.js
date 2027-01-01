@@ -62,7 +62,8 @@ describe('OpenAI-compatible LLM provider (e.g. Groq)', () => {
     ).rejects.toThrow('empty response');
   });
 
-  it('threads a variety seed into the prompt so repeated presses differ', async () => {
+  // DEC-215: the prompt is a pure function of the user's choices; a seed is not one of them, so it never enters.
+  it('ignores a variety seed: repeated presses with the same choices send the same prompt', async () => {
     axios.post.mockResolvedValue({ data: { choices: [{ message: { content: JSON.stringify(VALID) } }] } });
     const fetchTracks = jest.fn().mockResolvedValue([]);
 
@@ -71,8 +72,8 @@ describe('OpenAI-compatible LLM provider (e.g. Groq)', () => {
 
     const content1 = axios.post.mock.calls[0][1].messages[0].content;
     const content2 = axios.post.mock.calls[1][1].messages[0].content;
-    expect(content1).toContain('press-1');
-    expect(content1).not.toEqual(content2); // different seed → different prompt → different cache key
+    expect(content1).not.toContain('press-1');
+    expect(content1).toEqual(content2);
   });
 
   it('surfaces the status and provider error code on a model 404, never the provider message text', async () => {

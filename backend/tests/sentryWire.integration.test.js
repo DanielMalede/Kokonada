@@ -37,6 +37,7 @@ function runHarness(extraEnv = {}) {
         GARMIN_WEBHOOK_SECRET: 'CANARY-SECRET',
         CANARY_IP: CLIENT_IP,
         SENTRY_WIRE_OUT: out,
+        EMAIL_ACCOUNTS_ENABLED: 'true', // the harness posts to /api/auth/login, which answers 404 while the flag is off
         ...extraEnv,
       },
     });

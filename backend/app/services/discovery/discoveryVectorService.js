@@ -11,6 +11,7 @@ const { withVectorBudget, withVectorBudgetTimed, firstNonEmpty } = require('./wi
 const { withinBand } = require('../selection/biosonicBand');
 const { featuresOf } = require('../features/featureProvider');
 const mmr = require('../selection/mmr');
+const { lambdaFor } = require('../selection/variety');
 
 const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const fin = (v) => Number.isFinite(Number(v));
@@ -128,6 +129,8 @@ async function find(opts = {}) {
   const {
     targetFeatures = {}, seedGenres = [], excludeCanonicalKeys = new Set(),
     targets = null,
+    // "כמה גיוון": null (the v2 path, and every caller before the field) is exactly today's pick, with no extra read.
+    variety = null,
     queryGenres = [], // dormant genre-relevance seam — no current caller passes this (see _scoreTotal)
     k = num(process.env.DISCOVERY_K, 30),
     overfetch = num(process.env.DISCOVERY_OVERFETCH, 6),
@@ -140,6 +143,13 @@ async function find(opts = {}) {
     budgetMs = queryBudgetMs(),
   } = opts || {};
   const t0 = Date.now();
+  // An unknown step serves like no variety: this call never throws into the generation (a typo upstream must not
+  // switch discovery off). A fixed line, no value.
+  let lambda = lambdaFor(null);
+  let useVariety = false;
+  if (variety != null) {
+    try { lambda = lambdaFor(variety); useVariety = true; } catch { console.warn('[discovery] variety refused, served as none'); }
+  }
   // Band-aware post-filter: when ON, over-fetch more (the band drops candidates) and align
   // to the SAME band the pipeline enforces so survivors are not all discarded downstream.
   const bandAware = bandAwareEnabled() && hasUsableBand(targets);
@@ -199,8 +209,9 @@ async function find(opts = {}) {
     // withinBand/filterBand treat them. Hydrating ONLY survivors cuts catalog reads vs today.
     let survivors = kept;
     let bandKept = -1;
+    let featureMap = null; // the band's batch, reused by the variety similarity below
     if (bandAware) {
-      const featureMap = await audioFeatureRepo.getMany(kept.map(h => h.recordingKey));
+      featureMap = await audioFeatureRepo.getMany(kept.map(h => h.recordingKey));
       survivors = kept.filter(h => withinBand({ features: featuresOf(featureMap.get(h.recordingKey)) }, targets));
       bandKept = survivors.length;
       if (!survivors.length) { emit([], hits, kept, bandKept); return []; } // starve, never widen the band
@@ -225,8 +236,28 @@ async function find(opts = {}) {
     }
     if (!candidates.length) { emit(candidates, hits, kept, bandKept); return []; }
 
+    // With a variety the candidates carry the audio features the band already reads, so the similarity MMR
+    // spends the choice on sees more than "same artist" and a sliver of genre (the corpus is ~98% genre-less).
+    // The features sit on a copy used for the pick only: the tracks returned are the same objects as without it.
+    let pickFrom = candidates;
+    let original = null;
+    if (useVariety) {
+      let features = featureMap;
+      if (!features) {
+        try { features = await audioFeatureRepo.getMany(survivors.map(h => h.recordingKey)); } catch { features = null; } // a failed read serves without
+      }
+      if (features) {
+        original = new Map();
+        pickFrom = candidates.map((c) => {
+          const withFeatures = { ...c.track, features: featuresOf(features.get(c.track.recordingKey)) };
+          original.set(withFeatures, c.track);
+          return { track: withFeatures, total: c.total };
+        });
+      }
+    }
+
     // MMR diversify to k (reuses the hardened selector).
-    const result = mmr.select(candidates, { k, lambda: 0.7 }).map(s => s.track);
+    const result = mmr.select(pickFrom, { k, lambda }).map(s => (original ? original.get(s.track) : s.track));
     emit(candidates, hits, kept, bandKept);
     return result;
   } catch {

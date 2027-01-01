@@ -100,52 +100,41 @@ describe('summarizeSleepIntervals (authoritative HealthKit intervals)', () => {
   });
 });
 
-describe('persistMetrics — lastNightSleep persistence', () => {
+// R-16 (DEC-212): no sleep is stored. These cases used to pin the latest-night sums, the backfill guard on a
+// fresher night and the recompute a sleep batch queued; a sleep batch now writes and queues nothing.
+describe('persistMetrics — a sleep batch stores nothing (R-16)', () => {
   const batch = [
     sleep('sleepDeep', 60, '2026-07-01T06:00:00Z'),
     sleep('sleepLight', 200, '2026-07-01T06:00:00Z'),
     sleep('sleepRem', 45, '2026-07-01T06:00:00Z'),
   ];
 
-  it('persists RAW latest-night sums alongside the median baseline (the setter encrypts once)', async () => {
-    await persistMetrics('u1', batch);
+  it('writes no MedicalProfile field and queues no recompute', async () => {
+    const res = await persistMetrics('u1', batch);
 
-    const $set = MedicalProfile.findOneAndUpdate.mock.calls[0][1].$set;
-    // RAW numbers — Mongoose 9 runs the encryptedNumber setter on $set (encrypts once).
-    // Pre-encrypting double-encrypted, so the getter read NaN and Pulse showed "—".
-    expect($set['lastNightSleep.deep']).toBe(60);
-    expect($set['lastNightSleep.light']).toBe(200);
-    expect($set['lastNightSleep.rem']).toBe(45);
-    expect($set['lastNightSleep.date']).toEqual(new Date('2026-07-01'));
-    expect($set.sleepUpdatedAt).toBeInstanceOf(Date);
-    // The median baseline fields still write (backward-compatible).
-    expect($set['sleepStages.deep']).toBeDefined();
+    expect(MedicalProfile.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(res).toEqual(expect.objectContaining({ inserted: 0, profileMetrics: {} }));
   });
 
-  it('a 6-month backfill can never overwrite a fresher night', async () => {
-    mockExistingNight('2026-07-02'); // profile already has a newer night
-    await persistMetrics('u1', batch); // batch's latest night: 2026-07-01
+  it('beside a resting rate, only the resting rate is written and the recompute is queued for it', async () => {
+    await persistMetrics('u1', [...batch, sleep('restingHeartRate', 55, '2026-07-01T06:00:00Z')]);
 
     const $set = MedicalProfile.findOneAndUpdate.mock.calls[0][1].$set;
-    expect($set['lastNightSleep.deep']).toBeUndefined();
-    expect($set['sleepStages.deep']).toBeDefined(); // baseline median still updates
-  });
-
-  it('enqueues a state-vector recompute so backfill finally influences generation', async () => {
-    await persistMetrics('u1', batch);
-
+    expect(Object.keys($set)).toEqual(['restingHeartRate']);
     expect(enqueue).toHaveBeenCalledWith(
       'state-vector-recompute',
       { userId: 'u1' },
-      expect.objectContaining({ jobId: stateVectorJobId('u1') })
+      expect.objectContaining({ jobId: stateVectorJobId('u1') }),
     );
   });
 
   it('a queue failure never breaks ingestion', async () => {
     enqueue.mockRejectedValueOnce(new Error('redis down'));
 
-    await expect(persistMetrics('u1', batch)).resolves.toEqual(
-      expect.objectContaining({ inserted: 0 })
+    await expect(persistMetrics('u1', [sleep('restingHeartRate', 55, '2026-07-01T06:00:00Z')])).resolves.toEqual(
+      expect.objectContaining({ inserted: 0 }),
     );
   });
 });
+

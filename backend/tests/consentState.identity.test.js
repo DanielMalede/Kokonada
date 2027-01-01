@@ -64,6 +64,15 @@ describe('the other modules re-export the same objects', () => {
     expect(gate.isCurrentGrant).toBe(consentState.isCurrentGrant);
     expect(gate.healthWriteFence).toBe(fenceModule.healthWriteFence);
   });
+
+  it('consent.js: the Garmin version gate is garminConsentGate\'s own, defined once and requiring nothing', () => {
+    const garminGate = require('../app/services/privacy/garminConsentGate');
+    expect(consent.garminSpecialCategoryAllowed).toBe(garminGate.garminSpecialCategoryAllowed);
+    expect(consent.GARMIN_CONSENT_MIN_VERSION).toBe(garminGate.GARMIN_CONSENT_MIN_VERSION);
+    expect(definers('garminSpecialCategoryAllowed')).toEqual(['services/privacy/garminConsentGate.js']);
+    expect(definers('GARMIN_CONSENT_MIN_VERSION')).toEqual(['services/privacy/garminConsentGate.js']);
+    expect(relativeRequires('services/privacy/garminConsentGate.js')).toEqual([]);
+  });
 });
 
 describe('the two new modules stay import-light', () => {

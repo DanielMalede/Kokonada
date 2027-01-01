@@ -18,6 +18,7 @@
 const User = require('../../models/User');
 const ConsentRecord = require('../../models/ConsentRecord');
 const { disabled } = require('../../utils/envFlag');
+const { userLogId } = require('./logId');
 const { windowsFor } = require('./sessionHealthPolicy');
 const { eraseSessionHealth, readHistory, errorType } = require('./sessionHealthErasure');
 
@@ -75,9 +76,10 @@ async function sweepOwedHealthErasures({ now = new Date() } = {}) {
       if (owedSince || changedAnything(counts)) erased += 1;
     } catch (err) {
       failed += 1; // the owed record stays for the next run
-      // One closed line per failed account (round 1, N6): the module's step:Type tokens, never a message.
+      // One closed line per failed account (round 1, N6): the module's step:Type tokens, never a message, and the
+      // user's keyed pseudonym, never the id (./logId, owner ruling 2026-12-22).
       const steps = Array.isArray(err?.failedSteps) && err.failedSteps.length ? err.failedSteps.join(',') : `unknown:${errorType(err)}`;
-      console.error(`[sessionHealth] sweep failed user=${id} steps=${steps}`);
+      console.error(`[sessionHealth] sweep failed user=${userLogId(id)} steps=${steps}`);
     }
   }
   return { count: erased, failed };

@@ -18,6 +18,13 @@ describe('parseSpotifyConnectReturn', () => {
     expect(parseSpotifyConnectReturn('kokonada://integrations?error=spotify_failed')).toEqual({ kind: 'failed', reason: 'spotify_failed' });
   });
 
+  // MB-809: the backend's own closed code for "this Spotify account is not on the app's tester list" (development mode).
+  it('error=spotify_not_listed is a failure of kind not_listed, not "other"', () => {
+    expect(parseSpotifyConnectReturn('kokonada://integrations?error=spotify_not_listed')).toEqual({ kind: 'failed', reason: 'not_listed' });
+    expect(parseSpotifyConnectReturn('kokonada://integrations?error=SPOTIFY_NOT_LISTED')).toEqual({ kind: 'failed', reason: 'not_listed' });
+    expect(parseSpotifyConnectReturn('kokonada://integrations?error=spotify_not_listed_x')).toEqual({ kind: 'failed', reason: 'other' });
+  });
+
   it('error=spotify_state (the signed state did not verify or was replayed) is a failure of kind spotify_state', () => {
     expect(parseSpotifyConnectReturn('kokonada://integrations?error=spotify_state')).toEqual({ kind: 'failed', reason: 'spotify_state' });
   });

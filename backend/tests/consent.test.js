@@ -8,6 +8,7 @@ process.env.NODE_ENV = 'test';
 jest.mock('../app/models/ConsentRecord', () => ({
   create:    jest.fn().mockResolvedValue({ _id: 'c1' }),
   latestFor: jest.fn(),
+  updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }), // the erasure state written on the withdrawal row (D-08)
 }));
 jest.mock('../app/models/User', () => ({
   findById: jest.fn(),
@@ -48,6 +49,34 @@ jest.mock('../app/queues/userJobPurge', () => ({
     removed: 0, inFlight: 0, byQueue: { 'reward-ingest': { removed: 0, inFlight: 0 }, 'state-vector-recompute': { removed: 0, inFlight: 0 } },
   }),
 }));
+// Track 3's momentRepo is present at the build-plan integration, so a withdrawal now erases the `src:'hr'` rows
+// through it (track 4's port). This unit suite has no database, like every other erasure module it mocks; the
+// real erasure is proved against Mongo by withdraw.grantBinding and withdraw.otherPhone.
+jest.mock('../app/services/offers/momentPort', () => ({
+  present: true,
+  appendRow: jest.fn().mockResolvedValue({ ok: true }),
+  eraseHrRows: jest.fn().mockResolvedValue({ deleted: 0 }),
+  eraseOffers: jest.fn().mockResolvedValue({ moments: 0 }),
+  mirrorOffers: jest.fn().mockResolvedValue(undefined),
+}));
+// BE-567: the other two ports a withdrawal reaches track 3 through. With track 3's set engine and learningRepo on the
+// tree they resolve the real modules, whose Mongo calls wait on mongoose's buffer in this database-less suite (10 s,
+// past the 5 s test timeout). Mocked here like every other erasure module; their steps are proved on real Mongo by
+// withdraw.hrDerivedTraces and on track 3's real modules by withdraw.acrossTracks.integration.
+jest.mock('../app/services/offers/setPort', () => ({
+  bind: jest.fn(),
+  eraseHrShifts: jest.fn().mockResolvedValue({ erased: 0 }),
+}));
+jest.mock('../app/services/privacy/hrLearningPort', () => ({
+  eraseHrLearning: jest.fn().mockResolvedValue({ deleted: 0 }),
+}));
+// BE-876: the sentence-reports step. consent.js requires it at the moment of the step, and the real module holds the SentenceReport model,
+// whose deleteMany waits on mongoose's buffer in this database-less suite (10 s, past the 5 s test timeout: the 20 withdrawal cases
+// that timed out after BE-876). Mocked like every other erasure module; the rows are proved gone on real Mongo by
+// sentenceReport.withdrawal.integration.test.js.
+jest.mock('../app/services/privacy/sentenceReportErasure', () => ({
+  eraseHealthReports: jest.fn().mockResolvedValue({ deleted: 0 }),
+}));
 
 const ConsentRecord = require('../app/models/ConsentRecord');
 const User = require('../app/models/User');
@@ -55,6 +84,7 @@ const { purgeUserJobs } = require('../app/queues/userJobPurge');
 const { WEARABLE_PROVIDERS, eraseWearableProvider } = require('../app/services/privacy/wearableErasure');
 const { purgeLearnedPersonalization } = require('../app/services/privacy/learningErasure');
 const { eraseSessionHealthOnWithdrawal } = require('../app/services/privacy/sessionHealthErasure');
+const { eraseHealthReports } = require('../app/services/privacy/sentenceReportErasure');
 const consent = require('../app/services/privacy/consent');
 
 const PURPOSE = 'health_biometric_processing';
@@ -130,7 +160,7 @@ describe('getConsentStatus', () => {
   it('granted=true when the latest row is a grant at the current version', async () => {
     ConsentRecord.latestFor.mockResolvedValue({ status: 'granted', consentVersion: consent.CURRENT_CONSENT_VERSION });
     const s = await consent.getConsentStatus(USER, PURPOSE);
-    expect(s).toEqual({ granted: true, currentVersion: consent.CURRENT_CONSENT_VERSION, staleVersion: false });
+    expect(s).toEqual({ granted: true, currentVersion: consent.CURRENT_CONSENT_VERSION, staleVersion: false, record: 'granted' });
   });
 
   it('granted=false when the latest row is a withdrawal (never reads a stale granted row)', async () => {
@@ -204,6 +234,37 @@ describe('withdrawConsent', () => {
     // The failure is surfaced (not silently swallowed) so an operator can see incomplete erasure,
     // but withdrawConsent itself does not throw — the consent withdrawal already succeeded.
     expect(result.erasureFailures).toEqual([WEARABLE_PROVIDERS[1]]);
+  });
+});
+
+// BE-876 / SEC-BP-25: the step that deletes the heart-rate-telling sentence reports has its own name, and its failure leaves the
+// withdrawal standing. WHAT BOUNDS IT in production: nothing of its own, and it needs nothing of its own. It is one deleteMany on the
+// account and shares the bounds of every other step (hr-rows, biometric-logs, health-samples): the driver's server selection
+// (5 s, config/db.js) and mongoose's buffer timeout (10 s) when there is no connection. Steps run one after another, each in its own
+// try, so a step that fails costs its bound and no more, and the withdrawal row was written before any of them.
+describe('withdrawConsent — the sentence-reports step (BE-876, SEC-BP-25)', () => {
+  it('runs once for the user on a withdrawal of the health consent', async () => {
+    User.findById.mockResolvedValue(null);
+    await consent.withdrawConsent(USER, PURPOSE);
+    expect(eraseHealthReports).toHaveBeenCalledTimes(1);
+    expect(eraseHealthReports).toHaveBeenCalledWith({ userId: USER });
+  });
+
+  it('a step that fails is attributed to itself: its name is in the failures and on the withdrawal row, the withdrawal stands, the other steps ran', async () => {
+    User.findById.mockResolvedValue({ _id: USER, save: jest.fn() });
+    eraseHealthReports.mockRejectedValueOnce(new Error('mongo hung up'));
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+
+    const result = await consent.withdrawConsent(USER, PURPOSE);
+
+    expect(result.erasureFailures).toEqual(['sentence-reports']); // not a provider, not 'learning'
+    expect(ConsentRecord.create).toHaveBeenCalledWith(expect.objectContaining({ status: 'withdrawn', purpose: PURPOSE })); // recorded
+    expect(eraseWearableProvider).toHaveBeenCalledTimes(WEARABLE_PROVIDERS.length); // the rest was not aborted
+    expect(ConsentRecord.updateOne).toHaveBeenCalledWith({ _id: 'c1' }, { $set: { erasure: expect.objectContaining({ state: 'pending', failed: ['sentence-reports'] }) } });
+    const line = info.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith('[consent-withdrawal]'));
+    expect(line).toContain('providerErasureFailures=0'); // never counted as a provider
+    expect(line).not.toContain('mongo hung up'); // never an error message
+    info.mockRestore();
   });
 });
 

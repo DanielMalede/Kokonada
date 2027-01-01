@@ -141,7 +141,8 @@ describe('W4-011 · RewardEvent (ADR-0012 Track A — context buckets, all users
     const ttl = RewardEvent.schema.indexes().find(([, o]) => o && o.expireAfterSeconds != null);
     expect(ttl).toBeTruthy();
     expect(ttl[0]).toEqual({ updatedAt: 1 });
-    expect(ttl[1].expireAfterSeconds).toBe(365 * 24 * 3600);
+    // Owner ruling 2026-12-22 (round 2): 90 days of inactivity, the learning window (was 365).
+    expect(ttl[1].expireAfterSeconds).toBe(90 * 24 * 3600);
   });
 });
 
@@ -246,5 +247,32 @@ describe('W4-011 · TrackPosterior (ADR-0012 Track B — CC0 mbid: ONLY, fail-cl
     // The bucket collection IS user-scoped and must stay discoverable by the S5 erasure guards,
     // which key off the literal `userId:` in this file.
     expect(raw).toMatch(/userId\s*:/);
+  });
+});
+
+// security-auditor on #379 at 69b5039 (S3): the env value may shorten the window, never lengthen it past the 90 days
+// the declarations state (the providerContentRetentionDays rule).
+describe('REWARD_EVENT_RETENTION_DAYS is capped at 90 days', () => {
+  const ttlWith = (value) => {
+    const saved = process.env.REWARD_EVENT_RETENTION_DAYS;
+    let seconds;
+    try {
+      if (value === undefined) delete process.env.REWARD_EVENT_RETENTION_DAYS; else process.env.REWARD_EVENT_RETENTION_DAYS = value;
+      jest.isolateModules(() => {
+        const mod = require('../app/models/RewardEvent');
+        const M = ((m) => m.RewardEvent || m)(mod);
+        seconds = M.schema.indexes().find(([k, o]) => k.updatedAt === 1 && o && o.expireAfterSeconds != null)[1].expireAfterSeconds;
+      });
+    } finally {
+      if (saved === undefined) delete process.env.REWARD_EVENT_RETENTION_DAYS; else process.env.REWARD_EVENT_RETENTION_DAYS = saved;
+    }
+    return seconds;
+  };
+  it('365 in env still gives 90 days; 30 shortens it; nonsense falls back to 90', () => {
+    expect(ttlWith('365')).toBe(7776000);
+    expect(ttlWith('30')).toBe(30 * 86400);
+    expect(ttlWith('abc')).toBe(7776000);
+    expect(ttlWith('-5')).toBe(7776000);
+    expect(ttlWith(undefined)).toBe(7776000);
   });
 });

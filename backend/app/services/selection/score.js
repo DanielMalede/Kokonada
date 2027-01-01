@@ -5,6 +5,7 @@ const { measured } = require('../features/featureProvider');
 const { tempoKernel } = require('./tempo');
 const { sameFamilyAny } = require('./genreFamilies');
 const { disabled } = require('../../utils/envFlag');
+const { genresNameStyle } = require('../discovery/styleWords');
 
 // Weighted candidate scoring.
 //
@@ -212,6 +213,16 @@ function _moodGenreFit(genres, allow, allowGenres, legacy) {
   return sameFamilyAny(genres, allowGenres) ? 0.7 : 0.3;
 }
 
+// BE-897: the styles the person chose. A song whose artist genres NAME a chosen style (whole word, discovery/styleWords) has the full
+// genre fit; a song that only fits the mood's own list is capped below it, so the mood's list cannot rank the choice away. A song with no
+// genres stays at the neutral 0.5 as today, and a miss stays at 0.3. Never a filter. With nothing chosen this function is not reached.
+const OTHER_THAN_CHOSEN_CAP = 0.6;
+function _genreFit(genres, allow, allowGenres, legacy, chosenStyles) {
+  const base = _moodGenreFit(genres, allow, allowGenres, legacy);
+  if (!chosenStyles.length || !genres.length) return base;
+  return genresNameStyle(genres, chosenStyles) ? 1 : Math.min(base, OTHER_THAN_CHOSEN_CAP);
+}
+
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 // v1's numeric guard, kept verbatim for the legacy path. It cannot distinguish "absent" from
 // "zero" (`Number(null) === 0`); v2 reads through `measured` instead.
@@ -354,6 +365,7 @@ function scoreTrack(track, {
   now = Date.now(),
   version = null,
   weights = null,
+  chosenStyles = [],
 } = {}) {
   // An EXPLICIT version is how S12 scores a pool both ways without mutating process.env
   // mid-generation (which would be a global, racy side effect on the serving path for the
@@ -397,7 +409,7 @@ function scoreTrack(track, {
 
   const allow = _allowSet(allowGenres);
   const genres = (track.genres || []).map(g => String(g).toLowerCase().trim());
-  const moodGenreFit = _moodGenreFit(genres, allow, allowGenres, legacy);
+  const moodGenreFit = _genreFit(genres, allow, allowGenres, legacy, Array.isArray(chosenStyles) ? chosenStyles : []);
 
   const serves = exposure.get(track.canonicalKey) ?? [];
   const rawExposure = serves.length

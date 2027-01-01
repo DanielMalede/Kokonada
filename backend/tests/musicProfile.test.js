@@ -73,10 +73,6 @@ function makeTrack(id, artistName = 'Artist') {
   return { id, name: `Song ${id}`, artists: [{ name: artistName }], album: { genres: [] } };
 }
 
-function makeFeature(id, overrides = {}) {
-  return { id, tempo: 120, energy: 0.7, valence: 0.6, acousticness: 0.2, danceability: 0.65, ...overrides };
-}
-
 function makeYouTubeVideo(id, tags = [], channelTitle = 'ArtistChannel') {
   return {
     id,
@@ -300,49 +296,6 @@ describe('spotify.paginatePlaylistTracks', () => {
   });
 });
 
-// ── spotify.batchAudioFeatures ────────────────────────────────────────────────
-
-describe('spotify.batchAudioFeatures', () => {
-  beforeEach(() => axios.get.mockReset());
-
-  it('returns empty array for empty input', async () => {
-    const result = await spotify.batchAudioFeatures('token', []);
-    expect(result).toEqual([]);
-    expect(axios.get).not.toHaveBeenCalled();
-  });
-
-  it('fetches all features in one request when ids <= 100', async () => {
-    const ids = Array.from({ length: 50 }, (_, i) => `id${i}`);
-    const features = ids.map(id => makeFeature(id));
-    axios.get.mockResolvedValueOnce({ data: { audio_features: features } });
-    const result = await spotify.batchAudioFeatures('token', ids);
-    expect(result).toHaveLength(50);
-    expect(axios.get).toHaveBeenCalledTimes(1);
-  });
-
-  it('splits into two requests when ids > 100', async () => {
-    const ids = Array.from({ length: 150 }, (_, i) => `id${i}`);
-    const batch1 = ids.slice(0, 100).map(id => makeFeature(id));
-    const batch2 = ids.slice(100).map(id => makeFeature(id));
-    axios.get
-      .mockResolvedValueOnce({ data: { audio_features: batch1 } })
-      .mockResolvedValueOnce({ data: { audio_features: batch2 } });
-    const result = await spotify.batchAudioFeatures('token', ids);
-    expect(result).toHaveLength(150);
-    expect(axios.get).toHaveBeenCalledTimes(2);
-  });
-
-  it('filters out null entries from Spotify response', async () => {
-    const ids = ['id1', 'id2'];
-    axios.get.mockResolvedValueOnce({
-      data: { audio_features: [makeFeature('id1'), null] }, // null = track has no features
-    });
-    const result = await spotify.batchAudioFeatures('token', ids);
-    expect(result).toHaveLength(1);
-    expect(result[0].id).toBe('id1');
-  });
-});
-
 // ── youtube.paginateLikedVideos ───────────────────────────────────────────────
 
 describe('youtube.paginateLikedVideos', () => {
@@ -442,7 +395,6 @@ describe('buildProfile', () => {
     jest.spyOn(spotify, 'getRecentlyPlayed').mockResolvedValue([spTrack('t3', 'a1', 'Bonobo')]);
     jest.spyOn(spotify, 'paginatePlaylistTracks').mockResolvedValue([]);
     jest.spyOn(spotify, 'getArtistsGenres').mockResolvedValue({ a2: ['ambient'] });
-    jest.spyOn(spotify, 'batchAudioFeatures');
     jest.spyOn(youtube, 'paginateLikedVideos').mockResolvedValue([]);
     jest.spyOn(youtube, 'paginatePlaylistItems').mockResolvedValue([]);
     jest.spyOn(youtube, 'paginateSubscriptions').mockResolvedValue([]);
@@ -513,7 +465,7 @@ describe('buildProfile', () => {
   // taste; the row is still written, so generation does not wait on a build that never lands.
   it('a Spotify-linked build calls no Spotify read endpoint (OPS-587)', async () => {
     await buildProfile('user123', makeMockUser({ hasSpotify: true }));
-    for (const fn of ['getTopTracks', 'getTopArtists', 'paginateLikedSongs', 'getRecentlyPlayed', 'paginatePlaylistTracks', 'getArtistsGenres', 'batchAudioFeatures']) {
+    for (const fn of ['getTopTracks', 'getTopArtists', 'paginateLikedSongs', 'getRecentlyPlayed', 'paginatePlaylistTracks', 'getArtistsGenres']) {
       expect(spotify[fn]).not.toHaveBeenCalled();
     }
   });

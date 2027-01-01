@@ -3,7 +3,7 @@
 const { peekAffectState, saveAffectState } = require('./affectCache');
 const { localHour } = require('../../agents/runtime/physiology/baselineEngine');
 const { updateAffect } = require('../../agents/runtime/physiology/affectEngine');
-const { STATES } = require('../../agents/runtime/knowledge/stateTaxonomy');
+const { HR_PATH_STATES, HR_PATH_WITHHELD_AXES } = require('../../agents/runtime/knowledge/stateTaxonomy');
 const { disabled } = require('../../utils/envFlag');
 
 /**
@@ -70,8 +70,8 @@ async function resolveAffect({
     const carried = await peekAffectState(userId, { now });
     const step = updateAffect(
       carried,
-      { live, baselines: baselines ?? {}, state, sleep, taps, tzOffsetMinutes },
-      { now, states: STATES },
+      { live, baselines: baselines ?? {}, state, sleep, taps, tzOffsetMinutes, withhold: HR_PATH_WITHHELD_AXES },
+      { now, states: HR_PATH_STATES }, // R-07: never a stress or emotional state
     );
     if (persist === 'await') {
       // J2 (BE-087, DT-5 W-c): the state-recompute job re-checks consent once it has written and undoes

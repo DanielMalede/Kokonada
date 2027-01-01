@@ -30,7 +30,7 @@ const { RewardEvent } = require('../app/models/RewardEvent');
 const { purgeLearnedPersonalization } = require('../app/services/privacy/learningErasure');
 const { PersonalWeights } = require('../app/models/PersonalWeights');
 const {
-  withdrawConsent, recordConsent, HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION,
+  withdrawConsent, recordConsent, HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION, withdrawalLogId,
 } = require('../app/services/privacy/consent');
 
 jest.setTimeout(120000);
@@ -118,7 +118,8 @@ describe('withdrawConsent — erases the learned personalization (real Mongo)', 
 
     const lines = withdrawalLogLines();
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(`user=${user._id}`);
+    expect(lines[0]).toContain(`user=${withdrawalLogId(user._id)}`);
+    expect(lines[0]).not.toContain(String(user._id));
     expect(lines[0]).toContain(`purpose=${PURPOSE}`);
     expect(lines[0]).toContain('learning=purged');
     expect(lines[0]).toContain('rewardEvents=1');

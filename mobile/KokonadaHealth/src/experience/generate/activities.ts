@@ -13,12 +13,13 @@ export const ACTIVITIES: Activity[] = [
   { key: 'walking', label: 'Walking', emoji: '🚶' },
   { key: 'commuting', label: 'Commuting', emoji: '🚆' },
   { key: 'workout', label: 'Workout', emoji: '🏋️' },
-  { key: 'winding down', label: 'Winding down', emoji: '🌙' },
 ];
 
 // DEC-062: the work and study contexts are no longer offered. An older build stored and sent these
 // keys, so every place a choice enters the cold lane (setActivity, rehydrate) clears them to null.
-export const RETIRED_ACTIVITY_KEYS: readonly string[] = ['working', 'focus'];
+// R-25 (spec r20, OPEN-25): "winding down" left the v3 contextKey list and the server drops it (chipActivities.js),
+// so it is retired the same way.
+export const RETIRED_ACTIVITY_KEYS: readonly string[] = ['working', 'focus', 'winding down'];
 
 export function isRetiredActivity(key: unknown): boolean {
   return typeof key === 'string' && RETIRED_ACTIVITY_KEYS.includes(key.trim().toLowerCase());

@@ -10,6 +10,7 @@
 type Listener = (err: unknown, characteristic: { value: string } | null) => void;
 
 class FakeDevice {
+  id = 'AA:BB:CC:DD:EE:FF'; // the associated strap (R-08: the feed connects to nothing else)
   connectGate!: (d: FakeDevice) => void;
   discoverGate!: (d: FakeDevice) => void;
   monitored: Listener | null = null;
@@ -31,9 +32,11 @@ jest.mock('react-native-ble-plx', () => ({
   BleManager: jest.fn().mockImplementation(() => mockManager),
 }));
 
-import { startBleHeartRate } from '../bleHeartRate';
+import { RELINK_MS, startBleHeartRate } from '../bleHeartRate';
 
 const settle = () => new Promise((r) => setImmediate(r));
+// R-08: the feed connects only to the CompanionDeviceManager association.
+const ASSOCIATED = { associated: async () => ['AA:BB:CC:DD:EE:FF'] };
 // 0x2A37 payload: flags 0 (8-bit HR), 72 bpm → base64 of [0x00, 0x48].
 const HR_72 = Buffer.from([0x00, 72]).toString('base64');
 
@@ -52,7 +55,8 @@ beforeEach(() => {
 });
 
 async function monitored(onHr: (hr: number) => void = () => {}) {
-  const ctrl = startBleHeartRate(sender, { onHr });
+  const ctrl = startBleHeartRate(sender, { onHr }, ASSOCIATED);
+  await settle();
   const dev = new FakeDevice();
   mockManager.scanCb!(null, dev);
   dev.connectGate(dev);
@@ -62,10 +66,33 @@ async function monitored(onHr: (hr: number) => void = () => {}) {
   return { ctrl, beat: async (v: string) => { dev.monitored!(null, { value: v }); await settle(); } };
 }
 
+describe('MB-625: each reading as measured, for the v3 sender', () => {
+  it('onSample carries the bpm, the wall-clock time of the notification and when this link began; a relink starts a new link', async () => {
+    const samples: Array<{ bpm: number; at: number; linkedAt: number }> = [];
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      const ctrl = startBleHeartRate(sender, { onSample: (s) => samples.push(s) }, ASSOCIATED);
+      await settle();
+      const dev = new FakeDevice();
+      mockManager.scanCb!(null, dev);
+      dev.connectGate(dev);
+      await settle();
+      dev.discoverGate(dev);
+      await settle();
+      clock.mockReturnValue(1_045_000);
+      dev.monitored!(null, { value: HR_72 });
+      await settle();
+      expect(samples).toEqual([{ bpm: 72, at: 1_045_000, linkedAt: 1_000_000 }]);
+      ctrl.stop();
+    } finally { clock.mockRestore(); }
+  });
+});
+
 describe('startBleHeartRate — a stop() during connect/discover never leaves a live link', () => {
   it('control: an uninterrupted connect is monitored and a reading reaches onHr and the push', async () => {
     const onHr = jest.fn();
-    const ctrl = startBleHeartRate(sender, { onHr });
+    const ctrl = startBleHeartRate(sender, { onHr }, ASSOCIATED);
+    await settle();
     const dev = new FakeDevice();
     mockManager.scanCb!(null, dev);
     dev.connectGate(dev);
@@ -82,7 +109,8 @@ describe('startBleHeartRate — a stop() during connect/discover never leaves a 
 
   it('stop() while connect() is pending: the device is cancelled when it resolves and never monitored', async () => {
     const onHr = jest.fn();
-    const ctrl = startBleHeartRate(sender, { onHr });
+    const ctrl = startBleHeartRate(sender, { onHr }, ASSOCIATED);
+    await settle();
     const dev = new FakeDevice();
     mockManager.scanCb!(null, dev);
     expect(dev.connect).toHaveBeenCalledTimes(1);
@@ -99,7 +127,8 @@ describe('startBleHeartRate — a stop() during connect/discover never leaves a 
   });
 
   it('stop() while services are being discovered: the device is cancelled and never monitored', async () => {
-    const ctrl = startBleHeartRate(sender, {});
+    const ctrl = startBleHeartRate(sender, {}, ASSOCIATED);
+    await settle();
     const dev = new FakeDevice();
     mockManager.scanCb!(null, dev);
     dev.connectGate(dev);
@@ -138,5 +167,41 @@ describe('startBleHeartRate — item 124: the phone reads, and pushes only while
     expect(sender.push).toHaveBeenCalledTimes(1);
     expect(sender.push).toHaveBeenCalledWith(72);
     ctrl.stop();
+  });
+});
+
+describe('startBleHeartRate — the strap that went away is looked for again (MB-557)', () => {
+  it('a lost link starts one new search after the wait, connects to the same strap, and its readings go on', async () => {
+    const onHr = jest.fn();
+    const onError = jest.fn();
+    const ctrl = startBleHeartRate(sender, { onHr, onError }, ASSOCIATED);
+    await settle();
+    const dev = new FakeDevice();
+    mockManager.scanCb!(null, dev);
+    dev.connectGate(dev);
+    await settle();
+    dev.discoverGate(dev);
+    await settle();
+    const scans = mockManager.startDeviceScan.mock.calls.length;
+    jest.useFakeTimers();
+    try {
+      dev.monitored!(new Error('device disconnected'), null);
+      dev.monitored!(new Error('device disconnected'), null);
+      expect(onError).toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(RELINK_MS);
+      expect(mockManager.startDeviceScan.mock.calls.length).toBe(scans + 1);
+      const back = new FakeDevice();
+      mockManager.scanCb!(null, back);
+      back.connectGate(back);
+      await jest.advanceTimersByTimeAsync(0);
+      back.discoverGate(back);
+      await jest.advanceTimersByTimeAsync(0);
+      back.monitored!(null, { value: HR_72 });
+      expect(onHr).toHaveBeenLastCalledWith(72);
+      back.monitored!(new Error('device disconnected'), null);
+      ctrl.stop();
+      await jest.advanceTimersByTimeAsync(RELINK_MS * 2);
+      expect(mockManager.startDeviceScan.mock.calls.length).toBe(scans + 1); // stopped: no search is left behind
+    } finally { jest.useRealTimers(); }
   });
 });

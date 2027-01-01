@@ -1,6 +1,5 @@
-import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
+import React, { useMemo, useEffect, useState, useCallback } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Keyboard, AccessibilityInfo, useWindowDimensions } from 'react-native';
-import type { NativeSyntheticEvent, NativeScrollEvent } from 'react-native';
 import { useStore, useSelector } from 'react-redux';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSystemInsets } from '../../design/v2/insets/systemInsets';
@@ -9,7 +8,6 @@ import { BioAura } from '../aura/BioAura';
 import { LivingAurora } from '../aurora/LivingAurora';
 import { AuroraGradientFill } from '../aurora/AuroraGradientFill';
 import { ActivityChips } from './ActivityChips';
-import { PromptBox } from './PromptBox';
 import { EmotionListSelector } from './EmotionListSelector';
 import { GenerateController, type SocketApi } from './generateController';
 import { NeuralAnalysisLoader } from './NeuralAnalysisLoader';
@@ -126,50 +124,16 @@ export function GenerateScreen({ socket = playbackSocket }: { socket?: SocketApi
     return playbackErrorStore.subscribe((s) => setErrorMessage(s.message));
   }, []);
 
-  // Keyboard focus collapses the wheel to a display-only mini-ring (Fork 3A: onFocus/onBlur is
-  // primary, the Keyboard listener the fallback — BOTH torn down on unmount).
-  //
-  // The same two listeners keep the focused prompt clear of the keyboard. targetSdk 36 is
-  // edge-to-edge, so adjustResize no longer shrinks the ScrollView: the keyboard simply covers its
-  // bottom, and the typing layout is shorter than the viewport, so there is nothing to scroll. On
-  // show, the content gets a bottom inset of the part of the viewport the keyboard covers (what
-  // adjustResize used to take away). Once that layout lands (onContentSizeChange; a scroll issued
-  // earlier is clamped to the old range), the prompt scrolls so its bottom sits space.lg above the
-  // keyboard's top edge: endCoordinates.screenY, in the window space measureInWindow reports.
+  // The keyboard collapses the wheel to a display-only mini-ring (Fork 3A), and both listeners are torn down on
+  // unmount. MB-491 took the text box off this screen, so only a keyboard from outside it can reach this layout;
+  // UI-739 retires it with the box. The scroll-to-prompt code that lived here (the bottom inset, the prompt's
+  // measureInWindow and the scroll above the keyboard) went with the prompt (RA-5).
   const [typing, setTyping] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
-  const promptRef = useRef<View>(null);
-  const scrollY = useRef(0);
-  const pendingKeyboardTop = useRef<number | null>(null);
-  const [keyboardInset, setKeyboardInset] = useState(0);
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', (e) => {
-      setTyping(true);
-      const keyboardTop = e.endCoordinates.screenY;
-      scrollRef.current?.getNativeScrollRef()?.measureInWindow((_x, viewportTop, _w, viewportHeight) => {
-        pendingKeyboardTop.current = keyboardTop;
-        setKeyboardInset(Math.max(0, viewportTop + viewportHeight - keyboardTop));
-      });
-    });
-    const hide = Keyboard.addListener('keyboardDidHide', () => {
-      setTyping(false);
-      pendingKeyboardTop.current = null;
-      setKeyboardInset(0);
-    });
+    const show = Keyboard.addListener('keyboardDidShow', () => { setTyping(true); });
+    const hide = Keyboard.addListener('keyboardDidHide', () => { setTyping(false); });
     return () => { show.remove(); hide.remove(); };
   }, []);
-  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrollY.current = e.nativeEvent.contentOffset.y;
-  }, []);
-  const onContentSizeChange = useCallback(() => {
-    const keyboardTop = pendingKeyboardTop.current;
-    if (keyboardTop === null) return;
-    pendingKeyboardTop.current = null;
-    promptRef.current?.measureInWindow((_x, promptTop, _w, promptHeight) => {
-      const overlap = promptTop + promptHeight + space.lg - keyboardTop;
-      if (overlap > 0) scrollRef.current?.scrollTo({ y: scrollY.current + overlap, animated: !reduced });
-    });
-  }, [reduced]);
 
   // The wheel's list alternative is gated behind a quiet affordance, but AUTO-OPENS under a
   // screen reader so the full a11y path is always reachable. Listener cleaned up on unmount.
@@ -198,14 +162,12 @@ export function GenerateScreen({ socket = playbackSocket }: { socket?: SocketApi
     return () => clearTimeout(id);
   }, [genesisPhase, reduced]);
 
-  // `engagement` (0..1 prompt richness) lives in a SharedValue so the Genesis animation reads it
-  // on the UI thread without a React re-render each keystroke.
+  // `engagement` (0..1 richness of the committed intent: the chip and the taps) lives in a SharedValue so the Genesis
+  // animation reads it on the UI thread. The typed words never weigh in (MB-491, RA-5): they shape nothing.
   const engagement = useSharedValue(0);
   useEffect(() => {
-    const len = emotion.textPrompt?.length ?? 0;
-    const base = Math.pow(len / 60, 0.8);
     const extra = (emotion.activity ? 0.2 : 0) + Math.min(0.2, (emotion.taps?.length ?? 0) * 0.08);
-    engagement.value = Math.min(1, base + extra);
+    engagement.value = Math.min(1, extra);
   }, [emotion, engagement]);
 
   const onCommit = useCallback((committed: Tap) => {
@@ -251,11 +213,8 @@ export function GenerateScreen({ socket = playbackSocket }: { socket?: SocketApi
           cutout, and clears a side navigation bar in landscape (RA-5); the aurora above stays full-bleed
           under the bars (DEC-173 ruling 5). */}
       <ScrollView
-        ref={scrollRef}
         style={[styles.scroll, { marginTop: insets.top, marginStart: insets.start, marginEnd: insets.end }]}
-        contentContainerStyle={[styles.scrollContent, keyboardInset > 0 && { paddingBottom: space['3xl'] + keyboardInset }]}
-        onScroll={onScroll}
-        onContentSizeChange={onContentSizeChange}
+        contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -353,7 +312,7 @@ export function GenerateScreen({ socket = playbackSocket }: { socket?: SocketApi
         </Pressable>
 
         <View style={[styles.fullWidth, styles.gap24]}><ActivityChips /></View>
-        <View ref={promptRef} testID="generate-prompt" style={[styles.fullWidth, styles.gap16]}><PromptBox onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} /></View>
+        {/* MB-491: no text box. The words shape nothing and never leave the phone (owner ruling 2026-12-22). */}
 
         <Pressable
           testID="generate-list-toggle"

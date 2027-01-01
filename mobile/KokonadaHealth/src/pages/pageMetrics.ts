@@ -1,0 +1,36 @@
+// The measurements of the prototype's page screens (P3 Playing, P4 Receipt, P7 Body, P8 Archive) that no spacing, radius or type step of the
+// design system carries: padding, gaps, corner radii, font sizes, line heights and letter spacings, in dp or sp, each named by its value so a
+// reader sees the number. A value that gets a step in the scale moves to the scale and leaves this list. Lengths on the scale are read from
+// `space` and `radius` (app/theme/pebble) instead.
+export const pm = {
+  n0: 0,
+  n0p4: 0.4,
+  n0p6: 0.6,
+  n1: 1,
+  n3: 3,
+  n4: 4,
+  n6: 6,
+  n8: 8,
+  n10: 10,
+  n12p5: 12.5,
+  n13: 13,
+  n14: 14,
+  n15: 15,
+  n17: 17,
+  n17p4: 17.4,
+  n18: 18,
+  n18p85: 18.85,
+  n20: 20,
+  n21: 21,
+  n22: 22,
+  n24: 24,
+  n25: 25,
+  n26: 26,
+  n28p8: 28.8,
+  n29: 29,
+  n30: 30,
+  n34: 34,
+  n44: 44,
+  n95: 95,
+  n110: 110,
+} as const;

@@ -28,14 +28,17 @@ export function enumerateSources(dir, appRoot, out = { sources: [], foreign: [] 
  * @param {{ lintFiles(targets: string[]): Promise<any[]> }} eslint
  * @param {string} appRoot absolute root the baseline keys are relative to
  * @param {{ rulePrefix?: string, sourceDir?: string, targets?: string[],
- *           enforced?: Record<string, string[]> }} [options]
+ *           enforced?: Record<string, string[]>,
+ *           scoped?: Record<string, string[]> }} [options]
  *   `sourceDir` is the directory that must be FULLY covered — every source file in it has to
  *   appear in the lint results, or it is unchecked rather than clean.
  *   `enforced` maps each rule that must be an ERROR under sourceDir to the globs where it is
  *   DELIBERATELY off. Anything else that reaches severity 0 was disarmed by config, not policy.
+ *   `scoped` maps a rule enforced in ONE subtree to the globs of that subtree: it is checked
+ *   there and not asked of any other file.
  */
 export async function collectFindings(eslint, appRoot, {
-  rulePrefix = 'kokonada/', sourceDir = 'src', targets = ['.'], enforced = {},
+  rulePrefix = 'kokonada/', sourceDir = 'src', targets = ['.'], enforced = {}, scoped = {},
 } = {}) {
   const results = await eslint.lintFiles(targets);
 
@@ -97,6 +100,10 @@ export async function collectFindings(eslint, appRoot, {
       catch { continue; }
       for (const [rule, exemptGlobs] of Object.entries(enforced)) {
         if (exemptGlobs.some((glob) => matchesGlob(file, glob))) { continue; }
+        if (severityOf((config.rules || {})[rule]) !== 2) { disarmed.push({ file, rule }); }
+      }
+      for (const [rule, globs] of Object.entries(scoped)) {
+        if (!globs.some((glob) => matchesGlob(file, glob))) { continue; }
         if (severityOf((config.rules || {})[rule]) !== 2) { disarmed.push({ file, rule }); }
       }
     }

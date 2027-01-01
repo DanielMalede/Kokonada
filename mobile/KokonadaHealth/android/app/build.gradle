@@ -156,6 +156,40 @@ android {
     }
 }
 
+// Tester build: the bundled faces (assets/fonts, each file pinned to its upstream by src/design/__tests__/fontLicence.test.ts) are
+// staged into generated folders at build time, so no second copy of a font is tracked. Two forms, because the app names a face two
+// ways: res/font under Android's names (lowercase, underscores), which res/font/<family>.xml groups by weight and MainApplication
+// hands to React Native ('Heebo' + fontWeight); and assets/fonts under the files' own names, which React Native loads for a face
+// named by its file ('Heebo-Medium'), with each family's OFL text beside them. Checked by src/design/__tests__/androidFonts.test.ts.
+def fontsDir = file("../../assets/fonts")
+def stagedFontRes = layout.buildDirectory.dir("generated/kokonada-fonts/res").get().asFile
+def stagedFontAssets = layout.buildDirectory.dir("generated/kokonada-fonts/assets").get().asFile
+def stageFontRes = tasks.register("stageKokonadaFontRes", Sync) {
+    from(fontsDir) {
+        include "*.ttf"
+        into "font"
+        rename { String n -> n.toLowerCase().replace('-', '_') }
+    }
+    into stagedFontRes
+}
+def stageFontAssets = tasks.register("stageKokonadaFontAssets", Sync) {
+    from(fontsDir) {
+        include "*.ttf", "OFL-*.txt"
+        into "fonts"
+    }
+    into stagedFontAssets
+}
+android {
+    sourceSets {
+        main {
+            res.srcDir(stagedFontRes)
+            assets.srcDir(stagedFontAssets)
+        }
+    }
+}
+// The Android plugin takes a source folder as a path and drops any task its files come from, so the staging runs by its own dependency.
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn(stageFontRes, stageFontAssets) }
+
 // Two refusals for the Design Lab (MB-084), decided from the task graph so they hold on every run,
 // a dry run included, whatever Gradle considers up to date:
 //   · an App Bundle is the format Play Console takes, and the lab is never uploaded, so it is never one;
@@ -202,4 +236,12 @@ dependencies {
     } else {
         implementation jscFlavor
     }
+
+    // ADR-0022 (track 5, N-02 and N-04): the outbox's background sending and the Kokonada lock. Rows J6/J7.
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
+    implementation("androidx.biometric:biometric:1.1.0")
+
+    // JVM unit tests of the native layer (android/app/src/test). org.json replaces android.jar's stubs there.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20260719")
 }

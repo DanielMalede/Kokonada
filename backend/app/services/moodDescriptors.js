@@ -1,5 +1,7 @@
 'use strict';
 
+const { STYLE_GENRES, styleKeys, styleWordsOf, textNamesStyle, stripStyleWords } = require('./discovery/styleWords');
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Mood descriptors — the backend half of the strict, zero-tolerance vibe matcher.
 //
@@ -89,6 +91,35 @@ const MOOD_DESCRIPTORS = {
   },
 };
 
+// BE-417: the mood one step softer and one step livelier than each mood, and the playlist search that brings its songs.
+// Closed, and only words already above. `focus` is nobody's neighbour: its words ask for study music.
+const STEER_NEIGHBOURS = Object.freeze({
+  calm:     Object.freeze({ softer: null, livelier: Object.freeze({ mood: 'unwind', query: 'acoustic chill' }) }),
+  unwind:   Object.freeze({ softer: Object.freeze({ mood: 'calm', query: 'calm vibes' }), livelier: Object.freeze({ mood: 'uplift', query: 'good vibes' }) }),
+  focus:    Object.freeze({ softer: Object.freeze({ mood: 'calm', query: 'ambient chill' }), livelier: Object.freeze({ mood: 'uplift', query: 'good vibes' }) }),
+  uplift:   Object.freeze({ softer: Object.freeze({ mood: 'unwind', query: 'chill evening' }), livelier: Object.freeze({ mood: 'energize', query: 'upbeat hits' }) }),
+  energize: Object.freeze({ softer: Object.freeze({ mood: 'uplift', query: 'feel good' }), livelier: Object.freeze({ mood: 'intense', query: 'adrenaline workout', withoutMetal: 'cardio' }) }),
+  intense:  Object.freeze({ softer: Object.freeze({ mood: 'energize', query: 'power workout' }), livelier: null }),
+});
+
+/**
+ * The neighbour of a mood on one side (-1 softer, 1 livelier), or null when there is none. The set's own choices shape
+ * the words: the first chosen style that is not excluded goes before them; nothing else is read (no reading, no offer).
+ * @returns {null | { mood: string, level: number, query: string }}
+ */
+function neighbourOf(moodKey, side, { styles = [], excludeStyles = [] } = {}) {
+  if (!Object.hasOwn(STEER_NEIGHBOURS, moodKey ?? '')) return null;
+  const next = STEER_NEIGHBOURS[moodKey][side < 0 ? 'softer' : 'livelier'];
+  if (!next) return null;
+  const excluded = styleKeys(excludeStyles);
+  const base = next.withoutMetal && excluded.includes('metal') ? next.withoutMetal : next.query;
+  // BE-835: a style the person excluded is not in the words either ("ambient chill" without ambient is "chill"); a mood's own word stands in
+  // when nothing is left.
+  const words = stripStyleWords(base, excluded) || MOOD_DESCRIPTORS[next.mood].mood_keywords[0];
+  const style = styles.find((s) => Object.hasOwn(STYLE_GENRES, s) && !excluded.includes(s));
+  return { mood: next.mood, level: MOOD_DESCRIPTORS[next.mood].energy_floor, query: style ? `${STYLE_GENRES[style]} ${words}` : words };
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────────────────
 
 function _uniqLower(arr) {
@@ -149,14 +180,22 @@ function _descriptorTargets(desc) {
  *     is still constrained by the strict mood
  * Always attaches `exclude_genres` for the mixer's hard filter. Never mutates input.
  */
-function applyMoodFallback(params, taps, textPrompt, musicProfile = {}) {
+function applyMoodFallback(params, taps, textPrompt, musicProfile = {}, { styles = [], excludeStyles = [] } = {}) {
   const key = resolveMoodKey(taps);
   if (!key) return params;
 
   const desc = MOOD_DESCRIPTORS[key];
-  const allow = _uniqLower(desc.allow_genres);
+  // BE-835: the person's styles reach the asks. A style they excluded is in none of the words (seeds, allow-list, playlist searches,
+  // keywords) and is named in `exclude_styles` for the filter that follows; the styles they chose lead the seeds and begin the searches.
+  const excludedKeys = styleKeys(excludeStyles);
+  const chosenKeys = styleKeys(styles).filter((k) => !excludedKeys.includes(k));
+  const chosenWords = styleWordsOf(chosenKeys);
+  const keepWord = (w) => !excludedKeys.length || !textNamesStyle(w, excludedKeys);
+  const allowAll = _uniqLower(desc.allow_genres);
+  const allow = allowAll.filter(keepWord);
   const topGenres = _uniqLower(musicProfile.topGenres);
   const onTaste = allow.filter((g) => topGenres.includes(g));
+  const mix = (list) => _uniqLower([...chosenWords, ...list]);
   const hasText = typeof textPrompt === 'string' && textPrompt.trim().length > 0;
 
   const out = { ...params };
@@ -165,26 +204,32 @@ function applyMoodFallback(params, taps, textPrompt, musicProfile = {}) {
   out.tempo_category = TEMPO_CATEGORIES.includes(params.tempo_category)
     ? params.tempo_category
     : _categoryFromEnergy(desc.energy_floor);
-  out.exclude_genres = _uniqLower([...(params.exclude_genres || []), ...desc.exclude_genres]);
+  out.exclude_genres = _uniqLower([...(params.exclude_genres || []), ...desc.exclude_genres, ...styleWordsOf(excludedKeys)]);
+  if (excludedKeys.length) out.exclude_styles = excludedKeys;
+  if (chosenKeys.length) out.chosen_styles = chosenKeys; // BE-897: read by the score; never sent (toDiscoveryQuery's allow-list)
   // The FULL on-vibe allow-list (seed_genres is capped at 3); the mixer uses this to
   // judge which familiar library tracks are strictly eligible for an on-vibe mood.
-  out.allow_genres = allow;
+  out.allow_genres = allow.length ? allow : allowAll;
   // Layer-1 sourcing seed: the vibe-playlist search terms for this mood. Present only
   // when a mood is resolved (the HR branch returns early above), so the discovery
   // fetcher knows to source from curated playlists instead of plain genre search.
-  out.playlist_queries = _uniqLower(desc.playlist_queries);
+  const queries = _uniqLower(desc.playlist_queries).map((q) => stripStyleWords(q, excludedKeys)).filter(Boolean);
+  const queriesOf = queries.length ? queries : [_uniqLower(desc.mood_keywords)[0]];
+  // The chosen styles begin the searches in turn (query i takes style i mod n), so two styles are both asked for inside today's count.
+  out.playlist_queries = chosenWords.length ? queriesOf.map((q, i) => `${chosenWords[i % chosenWords.length]} ${q}`) : queriesOf;
 
+  const keywords = _uniqLower(desc.mood_keywords).filter(keepWord);
   if (!hasText) {
-    out.seed_genres   = (onTaste.length ? onTaste : allow).slice(0, 3);
-    out.mood_keywords = _uniqLower(desc.mood_keywords).slice(0, 4);
+    out.seed_genres   = mix(onTaste.length ? onTaste : allow).slice(0, 3);
+    out.mood_keywords = keywords.slice(0, 4);
   } else {
-    out.seed_genres   = _uniqLower([...(params.seed_genres || []), ...(onTaste.length ? onTaste : allow)]).slice(0, 3);
-    out.mood_keywords = _uniqLower([...(params.mood_keywords || []), ...desc.mood_keywords]).slice(0, 4);
+    out.seed_genres   = mix([...(params.seed_genres || []).filter(keepWord), ...(onTaste.length ? onTaste : allow)]).slice(0, 3);
+    out.mood_keywords = _uniqLower([...(params.mood_keywords || []).filter(keepWord), ...keywords]).slice(0, 4);
   }
 
   // A strict mood must never collapse to an empty genre seed (Spotify discovery
   // early-returns [] on no genres), so guarantee at least the allow-list.
-  if (out.seed_genres.length === 0) out.seed_genres = allow.slice(0, 3);
+  if (out.seed_genres.length === 0) out.seed_genres = (allow.length ? allow : allowAll).slice(0, 3);
   return out;
 }
 
@@ -194,7 +239,7 @@ function applyMoodFallback(params, taps, textPrompt, musicProfile = {}) {
  * strictly on-vibe instead of falling back to off-vibe top-affinity tracks.
  * Returns null when there is no resolvable mood (caller keeps its own fallback).
  */
-function buildMoodParams(taps, musicProfile = {}) {
+function buildMoodParams(taps, musicProfile = {}, choice = {}) {
   const key = resolveMoodKey(taps);
   if (!key) return null;
 
@@ -204,7 +249,9 @@ function buildMoodParams(taps, musicProfile = {}) {
     seed_genres:   [],
     mood_keywords: [],
   };
-  return applyMoodFallback(base, taps, '', musicProfile);
+  // BE-669: `context` (a chosen context key) counts as intent exactly as it does after a model answer: the strict mood merges.
+  const context = typeof choice.context === 'string' ? choice.context : '';
+  return applyMoodFallback(base, taps, context, musicProfile, choice);
 }
 
 // ── Mood coordinates + synthetic bio moods (variance engine, Phase 3) ─────────
@@ -471,6 +518,8 @@ function extractIntent(text) {
 module.exports = {
   MOODS,
   MOOD_DESCRIPTORS,
+  STEER_NEIGHBOURS,
+  neighbourOf,
   TEMPO_CATEGORIES,
   resolveMoodKey,
   applyMoodFallback,

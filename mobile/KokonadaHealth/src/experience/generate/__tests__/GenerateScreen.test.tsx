@@ -78,6 +78,11 @@ afterEach(async () => {
 // UI-528 T4 (UI-023, the designer's spec): the window is edge to edge on every API, so the scroll content
 // starts below the status bar and the cutout (marginTop: insets.top, paddingTop: space.xl), while the
 // aurora field stays full-bleed under the bars (DEC-173 ruling 5).
+// MB-491: the text box is gone, so the only thing left that puts the screen in its typing layout is the
+// keyboard's own event (a focus on the old prompt used to). These drive that event.
+const showKeyboard = () => RN.DeviceEventEmitter.emit('keyboardDidShow', { duration: 0, easing: 'keyboard', endCoordinates: { screenX: 0, screenY: 500, width: 400, height: 300 } });
+const hideKeyboard = () => RN.DeviceEventEmitter.emit('keyboardDidHide', { duration: 0, easing: 'keyboard', endCoordinates: { screenX: 0, screenY: 800, width: 400, height: 0 } });
+
 describe('GenerateScreen — the top inset (UI-528, UI-023)', () => {
   it('the ScrollView starts at the top inset with space.xl above its content; the aurora stays full-bleed', async () => {
     const tree = await mount('dark', makeStore(), makeSocket(), { top: 24, left: 0, right: 0, bottom: 48 });
@@ -147,7 +152,7 @@ describe('GenerateScreen — submit fires the right socket request, disabled/liv
     const store = makeStore();
     const socket = makeSocket();
     const tree = await mount('dark', store, socket);
-    await ReactTestRenderer.act(async () => { store.dispatch(setTextPrompt('rainy')); });
+    await ReactTestRenderer.act(async () => { store.dispatch(addTap({ x: 0.3, y: 0.2 })); });
     await ReactTestRenderer.act(async () => { byId(tree, 'generate-cta').props.onPress(); });
     expect(socket.requestPlaylist).toHaveBeenCalledTimes(1);
     await ReactTestRenderer.act(async () => { tree.unmount(); });
@@ -205,15 +210,26 @@ describe('GenerateScreen — undo / clear controls (§5) preserve activity + pro
   });
 });
 
+describe('GenerateScreen — no text box (MB-491; the words never leave the phone and shape nothing)', () => {
+  it('renders no text input and no prompt row, and typed text left in the store does not enable GENERATE', async () => {
+    const store = makeStore();
+    const tree = await mount('dark', store, makeSocket());
+    expect(tree.root.findAllByType(RN.TextInput)).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.props.testID === 'generate-prompt')).toHaveLength(0);
+    await ReactTestRenderer.act(async () => { store.dispatch(setTextPrompt('left over from an older build')); });
+    expect(byId(tree, 'generate-cta').props.accessibilityState.disabled).toBe(true);
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+});
+
 describe('GenerateScreen — mini-ring on keyboard focus (Fork 3A)', () => {
   it('shrinks the wheel while the prompt is focused and restores it on blur', async () => {
     const tree = await mount('dark', makeStore(), makeSocket());
     const full = tree.root.findByType(RadialWheel).props.size;
-    const promptInput = tree.root.findByType(RN.TextInput);
-    await ReactTestRenderer.act(async () => { promptInput.props.onFocus(); });
+        await ReactTestRenderer.act(async () => { showKeyboard(); });
     const mini = tree.root.findByType(RadialWheel).props.size;
     expect(mini).toBeLessThan(full);
-    await ReactTestRenderer.act(async () => { promptInput.props.onBlur(); });
+    await ReactTestRenderer.act(async () => { hideKeyboard(); });
     expect(tree.root.findByType(RadialWheel).props.size).toBe(full);
     await ReactTestRenderer.act(async () => { tree.unmount(); });
   });
@@ -342,8 +358,7 @@ describe('GenerateScreen — quadrant words: teach the map, then LINGER as a fro
     const tree = await mount('dark', store, makeSocket());
     await ReactTestRenderer.act(async () => { store.dispatch(addTap({ x: 0.5, y: -0.5 })); });
     expect(byId(tree, 'quadrant-word-calm')).toBeTruthy();  // frosted, present
-    const promptInput = tree.root.findByType(RN.TextInput);
-    await ReactTestRenderer.act(async () => { promptInput.props.onFocus(); });
+        await ReactTestRenderer.act(async () => { showKeyboard(); });
     expect(byId(tree, 'quadrant-word-calm')).toBeFalsy();   // hidden while typing
     await ReactTestRenderer.act(async () => { tree.unmount(); });
   });
@@ -374,8 +389,7 @@ describe('GenerateScreen — undo/clear anchored to the wheel corners, zero layo
     const store = makeStore();
     const tree = await mount('dark', store, makeSocket());
     await ReactTestRenderer.act(async () => { store.dispatch(addTap({ x: 0.5, y: 0.5 })); });
-    const promptInput = tree.root.findByType(RN.TextInput);
-    await ReactTestRenderer.act(async () => { promptInput.props.onFocus(); });
+        await ReactTestRenderer.act(async () => { showKeyboard(); });
     expect(byId(tree, 'generate-undo')).toBeFalsy();
     expect(byId(tree, 'generate-clear')).toBeFalsy();
     await ReactTestRenderer.act(async () => { tree.unmount(); });
@@ -481,7 +495,7 @@ describe('GenerateScreen — AI Act Art. 50 notice (H1 / UI-005): first frame, p
     const full = tree.root.findByType(RadialWheel).props.size;
     expect(flat(placement(tree).wrapper).width).toBe(full);
     expect(flat(placement(tree).wrapper).marginTop).toBe(space.lg);
-    await ReactTestRenderer.act(async () => { tree.root.findByType(RN.TextInput).props.onFocus(); });
+    await ReactTestRenderer.act(async () => { showKeyboard(); });
     expect(tree.root.findByType(RadialWheel).props.size).toBeLessThan(full); // the wheel DID shrink
     expect(flat(placement(tree).wrapper).width).toBe(full);                  // …the notice did not
   });
@@ -491,9 +505,9 @@ describe('GenerateScreen — AI Act Art. 50 notice (H1 / UI-005): first frame, p
     const tree = await open('dark', store);
     await ReactTestRenderer.act(async () => { store.dispatch(addTap({ x: 0.5, y: 0.5 })); store.dispatch(addTap({ x: -0.2, y: 0.3 })); store.dispatch(addTap({ x: 0.1, y: -0.4 })); });
     expectOneNotice(tree);
-    await ReactTestRenderer.act(async () => { tree.root.findByType(RN.TextInput).props.onFocus(); });
+    await ReactTestRenderer.act(async () => { showKeyboard(); });
     expectOneNotice(tree);
-    await ReactTestRenderer.act(async () => { tree.root.findByType(RN.TextInput).props.onBlur(); });
+    await ReactTestRenderer.act(async () => { hideKeyboard(); });
     await ReactTestRenderer.act(async () => { byId(tree, 'generate-list-toggle').props.onPress(); });
     expectOneNotice(tree);
     await ReactTestRenderer.act(async () => { store.dispatch(setActivity('running')); playbackErrorStore.getState().set('err'); });
@@ -544,163 +558,6 @@ describe('GenerateScreen — AI Act Art. 50 notice (H1 / UI-005): first frame, p
     expect(iWheel).toBeGreaterThanOrEqual(0);
     expect(iWheel).toBeLessThan(iNotice);
     expect(iNotice).toBeLessThan(iToggle);
-  });
-});
-
-describe('GenerateScreen — the focused prompt clears the keyboard (H1 G5: targetSdk 36 is edge-to-edge, the window never resizes)', () => {
-  // The G5 capture (Galaxy S22+, 420dpi, so px / 2.625 = dp), typing layout: the ScrollView
-  // [0,0][1080,2125], its content [0,0][1080,2036], the mini-ring [393,168][687,462], the prompt
-  // [126,1422][954,1541] and the keyboard's top edge at y=1322. The prompt sat behind the keyboard,
-  // and the content was SHORTER than the viewport, so there was nothing to scroll.
-  const PX = 2.625;
-  const G5 = {
-    window: { width: 1080 / PX, height: 2340 / PX },
-    viewport: { top: 0, height: 2125 / PX },
-    content: 2036 / PX,                        // includes the content's paddingBottom, space['3xl']
-    wheel: (687 - 393) / PX,
-    prompt: { top: 1422 / PX, height: (1541 - 1422) / PX },
-    keyboardTop: 1322 / PX,
-  };
-
-  // A stateful stand-in for the native ScrollView on that device. It lays the content out from what
-  // React rendered (the wheel's size and the content's paddingBottom) and keeps a scroll offset that
-  // CLAMPS to the scrollable range the way Android's ScrollView.scrollTo does. It keeps Fabric's
-  // ordering too: a measurement reads the COMMITTED layout, a scroll command runs against the
-  // MOUNTED one, and a frame mounts the layout before its layout event reaches JS.
-  const g5Native = (tree: ReactTestRenderer.ReactTestRenderer) => {
-    let offset = 0;
-    let mounted = 0;
-    const scrolls: Array<{ y: number; animated?: boolean }> = [];
-    const scrollView = () => tree.root.findByType(RN.ScrollView);
-    const paddingBottom = () => RN.StyleSheet.flatten(scrollView().props.contentContainerStyle).paddingBottom as number;
-    const committed = () => {
-      const grow = tree.root.findByType(RadialWheel).props.size - G5.wheel;
-      return { promptTop: G5.prompt.top + grow, content: G5.content - space['3xl'] + paddingBottom() + grow };
-    };
-    const scrollToClamped = (y: number) => {
-      const next = Math.min(Math.max(0, y), Math.max(0, mounted - G5.viewport.height));
-      if (next === offset) { return; }
-      offset = next;
-      scrollView().props.onScroll?.({ nativeEvent: { contentOffset: { x: 0, y: offset } } });
-    };
-    jest.spyOn(RN.ScrollView.prototype, 'scrollTo').mockImplementation((opts: any) => {
-      scrolls.push(opts);
-      scrollToClamped(opts.y);
-    });
-    jest.spyOn(RN.ScrollView.prototype, 'getNativeScrollRef').mockImplementation(() => ({
-      measureInWindow: (cb: RN.MeasureInWindowOnSuccessCallback) => cb(0, G5.viewport.top, G5.window.width, G5.viewport.height),
-    }) as any);
-    jest.spyOn(RN.View.prototype, 'measureInWindow').mockImplementation(function (this: any, cb) {
-      if (this.props.testID !== 'generate-prompt') { return; }
-      cb(0, G5.viewport.top + committed().promptTop - offset, G5.window.width, G5.prompt.height);
-    });
-    return {
-      scrolls,
-      contentPaddingBottom: paddingBottom,
-      promptBottomOnScreen: () => G5.viewport.top + committed().promptTop + G5.prompt.height - offset,
-      // One UI frame: mount the committed layout, re-clamp the offset (onLayoutChange), then deliver
-      // the content's layout event.
-      frame: () => ReactTestRenderer.act(async () => {
-        const { content } = committed();
-        if (content === mounted) { return; }
-        mounted = content;
-        scrollToClamped(offset);
-        scrollView().props.onContentSizeChange?.(G5.window.width, content);
-      }),
-    };
-  };
-
-  // Native delivers keyboard events through the device event emitter; so does this.
-  const keyboard = (event: 'keyboardDidShow' | 'keyboardDidHide', screenY = G5.window.height) =>
-    ReactTestRenderer.act(async () => {
-      RN.DeviceEventEmitter.emit(event, {
-        duration: 0,
-        easing: 'keyboard',
-        endCoordinates: { screenX: 0, screenY, width: G5.window.width, height: G5.window.height - screenY },
-      });
-    });
-  const focusPrompt = (tree: ReactTestRenderer.ReactTestRenderer) =>
-    ReactTestRenderer.act(async () => { tree.root.findByType(RN.TextInput).props.onFocus(); });
-
-  const live: ReactTestRenderer.ReactTestRenderer[] = [];
-  const typingOnG5 = async () => {
-    const tree = await mount('dark', makeStore(), makeSocket());
-    live.push(tree);
-    const native = g5Native(tree);
-    await native.frame();
-    await focusPrompt(tree);
-    await native.frame();
-    return { tree, native };
-  };
-  afterEach(async () => {
-    for (const t of live.splice(0)) { await ReactTestRenderer.act(async () => { t.unmount(); }); }
-    await keyboard('keyboardDidHide'); // reset RN's Keyboard singleton for the next test
-  });
-
-  it('scrolls the prompt so its bottom sits space.lg above the keyboard top (the G5 capture)', async () => {
-    const { native } = await typingOnG5();
-    expect(native.promptBottomOnScreen()).toBeGreaterThan(G5.keyboardTop); // the capture: behind the keyboard
-    await keyboard('keyboardDidShow', G5.keyboardTop);
-    await native.frame();
-    expect(native.promptBottomOnScreen()).toBeCloseTo(G5.keyboardTop - space.lg, 6);
-    expect(native.scrolls).toHaveLength(1);
-    expect(native.scrolls[0].animated).toBe(true);
-  });
-
-  it('follows a taller keyboard from where the scroll already is (Android re-emits on a height change)', async () => {
-    const { native } = await typingOnG5();
-    await keyboard('keyboardDidShow', G5.keyboardTop);
-    await native.frame();
-    const taller = G5.keyboardTop - space['4xl'];
-    await keyboard('keyboardDidShow', taller);
-    await native.frame();
-    expect(native.promptBottomOnScreen()).toBeCloseTo(taller - space.lg, 6);
-  });
-
-  it.each([
-    ['well below the prompt', G5.prompt.top + G5.prompt.height + space['4xl']],
-    ['exactly space.lg below the prompt', G5.prompt.top + G5.prompt.height + space.lg],
-  ])('leaves the scroll alone when the keyboard top is already %s', async (_label, keyboardTop) => {
-    const { native } = await typingOnG5();
-    const before = native.promptBottomOnScreen();
-    await keyboard('keyboardDidShow', keyboardTop);
-    await native.frame();
-    expect(native.scrolls).toEqual([]);
-    expect(native.promptBottomOnScreen()).toBe(before);
-  });
-
-  it('jumps without animation under reduced motion', async () => {
-    (AccessibilityInfo.isReduceMotionEnabled as jest.Mock) = jest.fn().mockResolvedValue(true);
-    const { native } = await typingOnG5();
-    await keyboard('keyboardDidShow', G5.keyboardTop);
-    await native.frame();
-    expect(native.promptBottomOnScreen()).toBeCloseTo(G5.keyboardTop - space.lg, 6);
-    expect(native.scrolls[0].animated).toBe(false);
-  });
-
-  it('gives the room back when the keyboard hides: the content padding returns to space.3xl', async () => {
-    const { tree, native } = await typingOnG5();
-    await keyboard('keyboardDidShow', G5.keyboardTop);
-    await native.frame();
-    expect(native.contentPaddingBottom()).toBeGreaterThan(space['3xl']);
-    await keyboard('keyboardDidHide');
-    await native.frame();
-    expect(native.contentPaddingBottom()).toBe(space['3xl']);
-    expect(tree.root.findByType(RadialWheel).props.size).toBeGreaterThan(G5.wheel); // the full wheel is back
-  });
-
-  it('after unmount, its keyboard listeners are gone and a keyboard event neither scrolls nor throws', async () => {
-    const count = () => ['keyboardDidShow', 'keyboardDidHide'].map((e) => RN.DeviceEventEmitter.listenerCount(e));
-    const [shows, hides] = count();
-    const { tree, native } = await typingOnG5();
-    // The screen's one show and one hide listener, plus SystemInsetsRoot's pair (the app shell mounts it once
-    // above every screen, UI-528); no other.
-    expect(count()).toEqual([shows + 2, hides + 2]);
-    await ReactTestRenderer.act(async () => { tree.unmount(); });
-    live.splice(0);
-    expect(count()).toEqual([shows, hides]);
-    await keyboard('keyboardDidShow', G5.keyboardTop);
-    expect(native.scrolls).toEqual([]);
   });
 });
 

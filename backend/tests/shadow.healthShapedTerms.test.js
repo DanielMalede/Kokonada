@@ -1,6 +1,10 @@
 'use strict';
 
-// RA-5 (#362): `targets.healthShaped` (C-P4-1, RA-56) decides whether scalar aims may reach the wire,
+// DEC-208 / R-04 (2026-12-17): buildTargets reads the user's choices only, so every term below is now inert:
+// each alone leaves healthShaped false, leaves the targets equal to the control's, and is not even read. The
+// rows are kept term by term so a source that starts shaping the targets again is caught on its own.
+//
+// Before, RA-5 (#362): `targets.healthShaped` (C-P4-1, RA-56) decides whether scalar aims may reach the wire,
 // so each of its terms is pinned ALONE: a warm baseline (resting-HR median, HRV median), a stored
 // profile, one stored night, a physiological live heart rate, and the regulator's decoration. Each
 // alone → true; nothing, a cold blob with null medians, or a heart rate of 0 → false.
@@ -48,48 +52,37 @@ beforeEach(() => {
   affectService.resolveAffect.mockResolvedValue(null);
 });
 
-const shaped = async (live = {}) => (await buildTargets({ userId: 'user-123', live, moodKey: 'calm', now: NOW })).healthShaped;
+const build = (live = {}) => buildTargets({ userId: 'user-123', live, moodKey: 'calm', now: NOW });
+const shaped = async (live = {}) => (await build(live)).healthShaped;
+const nothingRead = () => {
+  expect(baselines.peekBaselines).not.toHaveBeenCalled();
+  expect(MedicalProfile.findOne).not.toHaveBeenCalled();
+  expect(sleepHistoryRepo.readNightHistory).not.toHaveBeenCalled();
+  expect(affectService.resolveAffect).not.toHaveBeenCalled();
+};
 
-describe('RA-5: healthShaped, each term alone', () => {
+describe('DEC-208: healthShaped is false and the targets unchanged, each former term alone', () => {
   it('nothing health-derived → false (the control)', async () => {
     expect(await shaped()).toBe(false);
+    nothingRead();
   });
 
-  it('a warm resting-HR baseline alone → true', async () => {
-    baselines.peekBaselines.mockResolvedValue({ ...COLD_BLOB, rhrMedian: 58 });
-    expect(await shaped()).toBe(true);
-  });
-
-  it('a warm HRV baseline alone → true', async () => {
-    baselines.peekBaselines.mockResolvedValue({ ...COLD_BLOB, hrvMedian: 52 });
-    expect(await shaped()).toBe(true);
-  });
-
-  it('a cold blob with null medians → false (it moves no number)', async () => {
-    baselines.peekBaselines.mockResolvedValue(COLD_BLOB);
-    expect(await shaped()).toBe(false);
-  });
-
-  it('a stored profile alone → true', async () => {
-    MedicalProfile.findOne.mockResolvedValue({});
-    expect(await shaped()).toBe(true);
-  });
-
-  it('one stored night alone → true', async () => {
-    sleepHistoryRepo.readNightHistory.mockResolvedValue([NIGHT]);
-    expect(await shaped()).toBe(true);
-  });
-
-  it('a physiological live heart rate alone → true', async () => {
-    expect(await shaped({ heartRate: 72 })).toBe(true);
-  });
-
-  it('a heart rate of 0 → false (not physiological)', async () => {
-    expect(await shaped({ heartRate: 0 })).toBe(false);
-  });
-
-  it('the regulator\'s decoration alone → true', async () => {
-    affectService.resolveAffect.mockResolvedValue(estimate('post-exertion-recovery', 0.9));
-    expect(await shaped()).toBe(true);
+  it.each([
+    ['a warm resting-HR baseline', () => baselines.peekBaselines.mockResolvedValue({ ...COLD_BLOB, rhrMedian: 58 }), {}],
+    ['a warm HRV baseline', () => baselines.peekBaselines.mockResolvedValue({ ...COLD_BLOB, hrvMedian: 52 }), {}],
+    ['a cold blob with null medians', () => baselines.peekBaselines.mockResolvedValue(COLD_BLOB), {}],
+    ['a stored profile', () => MedicalProfile.findOne.mockResolvedValue({}), {}],
+    ['one stored night', () => sleepHistoryRepo.readNightHistory.mockResolvedValue([NIGHT]), {}],
+    ['a physiological live heart rate', () => {}, { heartRate: 72 }],
+    ['a heart rate of 0', () => {}, { heartRate: 0 }],
+    ['the regulator\'s estimate', () => affectService.resolveAffect.mockResolvedValue(estimate('post-exertion-recovery', 0.9)), {}],
+  ])('%s alone → false, the same targets as the control, and nothing read', async (_name, arrange, live) => {
+    const control = await build();
+    arrange();
+    const t = await build(live);
+    expect(t.healthShaped).toBe(false);
+    expect(t.healthInputs).toBe(false);
+    expect(t).toEqual(control);
+    nothingRead();
   });
 });

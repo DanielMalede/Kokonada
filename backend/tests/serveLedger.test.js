@@ -22,6 +22,8 @@ function fakeRedis() {
     zrangebyscore: jest.fn().mockResolvedValue([]),
     expire: jest.fn().mockResolvedValue(1),
     exists: jest.fn().mockResolvedValue(1),
+    renamenx: jest.fn().mockResolvedValue(1), // BE-910: a rebuilt window is built aside and renamed into place
+    del: jest.fn().mockResolvedValue(1),
   };
 }
 
@@ -99,7 +101,8 @@ describe('serveLedger.hardExcluded (global serve window)', () => {
     const excluded = await ledger.hardExcluded('u1', NOW);
 
     expect(ServeEvent.find).toHaveBeenCalled();
-    expect(redis.zadd).toHaveBeenCalled(); // repopulated
+    expect(redis.zadd).toHaveBeenCalledWith(expect.stringMatching(/^ledger:u1:served:tmp:/), expect.any(Number), 'at:a|s1'); // repopulated, aside
+    expect(redis.renamenx).toHaveBeenCalledWith(expect.stringMatching(/^ledger:u1:served:tmp:/), 'ledger:u1:served'); // and moved into place whole
     expect(excluded.has('at:a|s1')).toBe(true);
   });
 

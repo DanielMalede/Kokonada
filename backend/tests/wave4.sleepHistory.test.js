@@ -28,6 +28,13 @@
 // return the axes (it returns targets), but it hands the real `AffectState` — produced by the
 // real engine from the real seam — to the regulator on every call. Spying there reads the actual
 // production value instead of re-deriving one from a fixture the engine would never have seen.
+//
+// R-04 (2026-12-17): `buildTargets` now reads the listener's choices only. It no longer reads
+// MorningState, the stored profile or the baselines, and it no longer runs the affect engine or
+// the regulator, so section 1 is reversed to pin exactly that. Sections 2 and 3 are about the
+// ENGINE's fatigue axis, which still exists (the state worker and the live adapter feed it), so
+// they now drive the engine through the same composition the serving seam used to build: the
+// real night-history read and the real `resolveAffect`, over the same inputs.
 
 process.env.NODE_ENV = 'test';
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
@@ -48,6 +55,8 @@ const { STAGE_WEIGHTS } = require('../app/agents/runtime/physiology/chronobiolog
 const { FATIGUE_WEIGHTS } = require('../app/agents/runtime/physiology/affectEngine');
 const regulator = require('../app/agents/runtime/translation/wellbeingRegulator');
 const { buildTargets } = require('../app/services/generation/targetsBuilder');
+const { readNightHistory } = require('../app/repositories/sleepHistoryRepo');
+const { resolveAffect, resolveHourContext } = require('../app/services/biosonic/affectService');
 
 const DAY = 24 * 3600 * 1000;
 const NOW = Date.UTC(2026, 7, 19, 14, 0, 0);
@@ -113,23 +122,60 @@ beforeEach(() => {
 
 afterEach(() => { applySpy.mockRestore(); });
 
+const LIVE = { heartRate: 62, activity: 'resting' };
+
 /**
- * Run the real serving seam over `nights` and hand back the affect the regulator was given.
- * Re-arms the whole lane first so repeated calls inside one test are genuinely independent.
+ * The engine over the inputs the serving seam used to assemble before R-04: the stored profile's
+ * last night and scalars, the cached baselines, and the night history from the real repository
+ * read (degrading to none on a read failure, as the seam did). Returns the real AffectState.
  */
+async function engineAffect() {
+  const baselines = await peekBaselines('u1');
+  const profile = await MedicalProfile.findOne({ userId: 'u1' });
+  let sleep = { lastNight: { ...profile.lastNightSleep } };
+  const state = { hrv: profile.hrv, bodyBattery: profile.bodyBattery, dailyReadiness: profile.dailyReadiness };
+  try {
+    const history = await readNightHistory('u1');
+    if (history.length > 0) sleep = { ...sleep, history };
+  } catch { /* no history is a supported state */ }
+  const { tzOffsetMinutes } = resolveHourContext(NOW, baselines);
+  return resolveAffect({ userId: 'u1', live: LIVE, baselines, state, sleep, tzOffsetMinutes, now: NOW });
+}
+
+/** Re-arm the whole lane, then run the engine over `nights`. */
 async function affectFor(nights) {
   resetLane();
   MorningState.find.mockReturnValue(findChain(morningRows(nights)));
-  applySpy.mockClear();
-  await buildTargets({ userId: 'u1', live: { heartRate: 62, activity: 'resting' }, now: NOW });
-  expect(applySpy).toHaveBeenCalledTimes(1);
-  return applySpy.mock.calls[0][1];
+  const affect = await engineAffect();
+  expect(affect).toBeTruthy();
+  return affect;
 }
 
 // ── 1. the seam ─────────────────────────────────────────────────────────────────────────────
 
-describe('the serving lane asks for the listener\'s night history', () => {
-  test('`buildTargets` queries MorningState for THIS user and nothing else', async () => {
+describe('the serving lane reads no night history (R-04)', () => {
+  test('`buildTargets` queries no MorningState, no profile and no baselines, and runs no engine or regulator', async () => {
+    MorningState.find.mockReturnValue(findChain(morningRows(repeat(FULL_NIGHT, 3))));
+    const targets = await buildTargets({ userId: 'u1', live: LIVE, now: NOW });
+
+    expect(targets).toBeTruthy();
+    expect(MorningState.find).not.toHaveBeenCalled();
+    expect(MedicalProfile.findOne).not.toHaveBeenCalled();
+    expect(peekBaselines).not.toHaveBeenCalled();
+    expect(applySpy).not.toHaveBeenCalled();
+  });
+
+  test('twelve short nights and no nights at all give the same targets', async () => {
+    MorningState.find.mockReturnValue(findChain(morningRows(repeat(SHORT_NIGHT, 12))));
+    const strained = await buildTargets({ userId: 'u1', live: LIVE, now: NOW });
+    resetLane();
+    const none = await buildTargets({ userId: 'u1', live: LIVE, now: NOW });
+    expect(strained).toEqual(none);
+  });
+});
+
+describe('the night history reaches the engine', () => {
+  test('the repository read asks MorningState for THIS user and nothing else', async () => {
     await affectFor(repeat(FULL_NIGHT, 3));
 
     expect(MorningState.find).toHaveBeenCalledTimes(1);
@@ -147,7 +193,7 @@ describe('the serving lane asks for the listener\'s night history', () => {
     const spy = jest.spyOn(require('../app/agents/runtime/physiology/chronobiology'), 'sleepDebt')
       .mockImplementation((list, opts) => { seen.push(list); return sleepDebt(list, opts); });
 
-    await buildTargets({ userId: 'u1', live: { heartRate: 62, activity: 'resting' }, now: NOW });
+    await engineAffect();
     spy.mockRestore();
 
     expect(seen).toHaveLength(1);
@@ -198,25 +244,23 @@ describe('a listener with no consolidated nights is untouched', () => {
     // so the pin is that the axis reports the hrvTrend part ALONE.
     resetLane();
     MorningState.find.mockReturnValue(findChain([{ date: new Date(NOW - DAY), night: null }]));
-    applySpy.mockClear();
-    await buildTargets({ userId: 'u1', live: { heartRate: 62, activity: 'resting' }, now: NOW });
-    const nightless = applySpy.mock.calls[0][1];
+    const nightless = await engineAffect();
 
     expect(empty.axes).toEqual(nightless.axes);
     expect(empty.label).toEqual(nightless.label);
     expect(empty.confidence).toEqual(nightless.confidence);
   });
 
-  test('a failing MorningState read degrades to no history instead of costing the listener a playlist', async () => {
+  test('a failing MorningState read degrades to no history, and a playlist\'s targets never depended on it', async () => {
     const control = await affectFor([]);
 
     resetLane();
     MorningState.find.mockImplementation(() => { throw new Error('mongo down'); });
-    applySpy.mockClear();
-    const targets = await buildTargets({ userId: 'u1', live: { heartRate: 62, activity: 'resting' }, now: NOW });
+    const degraded = await engineAffect();
+    const targets = await buildTargets({ userId: 'u1', live: LIVE, now: NOW });
 
     expect(targets).toBeTruthy();
     expect(typeof targets.bpmCenter).toBe('number');
-    expect(applySpy.mock.calls[0][1].axes).toEqual(control.axes);
+    expect(degraded.axes).toEqual(control.axes);
   });
 });

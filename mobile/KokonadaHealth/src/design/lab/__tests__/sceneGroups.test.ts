@@ -11,7 +11,7 @@ import { SCENE_GROUPS, SCENE_GROUP_FACES, SCENES, composeScenes, type Scene, typ
 
 const NOOP = (() => null) as unknown as Scene['Component'];
 const scene = (): Scene => ({ periodMs: 1000, probes: ['stage'], Component: NOOP });
-const empty = (): Record<SceneGroupName, Record<string, Scene>> => ({ witness: {}, grain: {}, cost: {}, storm: {}, fonts: {}, hero: {}, parts: {}, pages: {}, f10: {}, f10b2: {}, f10b3: {} });
+const empty = (): Record<SceneGroupName, Record<string, Scene>> => ({ witness: {}, grain: {}, cost: {}, storm: {}, fonts: {}, hero: {}, parts: {}, pages: {}, f10: {}, f10b2: {}, f10b3: {}, pg: {} });
 const GROUPS = Object.keys(SCENE_GROUP_FACES) as SceneGroupName[];
 
 // The catalogue's ids at 199b138, before any scene group: composing the groups keeps every one.
@@ -24,10 +24,10 @@ const KEYS_AT_199B138 = [
 ];
 
 describe('the lab scene groups (B8-0)', () => {
-  it('names exactly the groups, each with its faces (storm is dark only): the four B8 benches, F10\'s fonts and hero scenes, the F10 parts (LF3), the batch pages (PR-SEAMS) and the F10 component scenes (G8: B1, then B2 and B3)', () => {
+  it('names exactly the groups, each with its faces (storm is dark only): the four B8 benches, F10\'s fonts and hero scenes, the F10 parts (LF3), the batch pages (PR-SEAMS) the F10 component scenes (G8: B1, then B2 and B3) and the Pebble & Glass gallery (build-plan track 1)', () => {
     expect(SCENE_GROUP_FACES).toEqual({
       witness: ['dark', 'light'], grain: ['dark', 'light'], cost: ['dark', 'light'], storm: ['dark'], fonts: ['dark', 'light'], hero: ['dark', 'light'], parts: ['dark', 'light'],
-      pages: ['dark', 'light'], f10: ['dark', 'light'], f10b2: ['dark', 'light'], f10b3: ['dark', 'light'],
+      pages: ['dark', 'light'], f10: ['dark', 'light'], f10b2: ['dark', 'light'], f10b3: ['dark', 'light'], pg: ['dark', 'light'],
     });
     expect(Object.keys(SCENE_GROUPS).sort()).toEqual([...GROUPS].sort());
   });

@@ -39,7 +39,7 @@ jest.mock('../app/services/spotify', () => ({
   getRecommendations:       jest.fn(),
   fetchVibeDiscovery:       jest.fn(),
   getArtistsGenres:         jest.fn(),
-  artistGenresAvailable:    jest.fn(() => true),
+  artistGenresAvailable:    jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false),
   markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({ getValidToken: jest.fn(), searchRecommendations: jest.fn() }));
@@ -128,7 +128,7 @@ const { buildTargets, confidenceWordOf } = require('../app/services/generation/t
 const handler = require('../app/sockets/biometricHandler');
 
 const {
-  generateAndEmitPlaylist, recalibrateForBand, registerBiometricHandler,
+  generateAndEmitPlaylist, registerBiometricHandler,
   _resetDebounceState, _settleDiscoveryRefreshes, _debounceMap,
   PLAYLIST_ERROR_REASONS, PROGRESS_CODES,
 } = handler;
@@ -141,8 +141,9 @@ const REAL_RESOLVE_AFFECT  = jest.requireActual('../app/services/biosonic/affect
 const FIXTURE = path.join(__dirname, 'fixtures', 'playlistReady.v2.json');
 
 // ── the client grammars the payload must satisfy (mobile, read at their committed state) ──
-// P2 failureKeys.ts SERVER map and session.ts GenerationProgressCode.
-const CLIENT_REASONS = ['TIMEOUT', 'USER_NOT_FOUND', 'NO_PROVIDER', 'TOKEN_REFRESH_FAILED', 'EMPTY', 'NO_PLAYABLE_PROVIDER', 'GENERIC', 'NO_HEART_RATE'];
+// P2 failureKeys.ts SERVER map and session.ts GenerationProgressCode. PROVIDER_DOWN is BE-860's (providerDown.test.js) and RATE_LIMITED BE-624's
+// (generation.rateLimit.test.js), additive.
+const CLIENT_REASONS = ['TIMEOUT', 'USER_NOT_FOUND', 'NO_PROVIDER', 'TOKEN_REFRESH_FAILED', 'EMPTY', 'NO_PLAYABLE_PROVIDER', 'GENERIC', 'NO_HEART_RATE', 'PROVIDER_DOWN', 'RATE_LIMITED'];
 const CLIENT_PROGRESS = ['IN_FLIGHT', 'WARMING_UP', 'LIBRARY_BUILDING', 'ASSEMBLING'];
 // A whyKey both parsers keep: playbackQueue.ts CODE_KEY and playlistReady.ts token, intersected.
 const CODE_KEY = /^[A-Za-z][A-Za-z0-9.]{0,63}$/;
@@ -175,8 +176,8 @@ const NO_PROVIDER = { ...SPOTIFY_USER, spotifyToken: null, youtubeMusicToken: nu
 
 const AI_PARAMS = { target_bpm: 118, target_energy: 0.6, target_valence: 0.5, target_acousticness: 0.2, seed_genres: [], seed_artists: [] };
 const DISCOVERY = [
-  { id: 'disc1', name: 'Discovery One', artist: 'New Artist 1', uri: 'spotify:track:disc1', isDiscovery: true },
-  { id: 'disc2', name: 'Discovery Two', artist: 'New Artist 2', uri: 'spotify:track:disc2', isDiscovery: true },
+  { id: 'disc1ZZZZZZZZZZZZZZZZZ', name: 'Discovery One', artist: 'New Artist 1', uri: 'spotify:track:disc1ZZZZZZZZZZZZZZZZZ', isDiscovery: true },
+  { id: 'disc2ZZZZZZZZZZZZZZZZZ', name: 'Discovery Two', artist: 'New Artist 2', uri: 'spotify:track:disc2ZZZZZZZZZZZZZZZZZ', isDiscovery: true },
 ];
 const TAP_A = { x: 0.5, y: 0.4 };
 const TAP_B = { x: -0.6, y: -0.3 };
@@ -318,6 +319,7 @@ describe('C-P2-2: every playlist_error carries a closed reason, and keeps its v1
     musicProfileService.withoutYoutube.mockImplementation(REAL_WITHOUT_YOUTUBE);
     MusicProfile.findOne.mockReturnValue(profileQuery({ ...profile(), library: [] }));
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('LLM said something about user-123'));
+    spotify.fetchVibeDiscovery.mockResolvedValue([]); // BE-669: the mood-only search finds nothing here, so EMPTY stays the answer
     const e = onlyError(await run());
     expect(e.reason).toBe('EMPTY');
     expect(JSON.stringify(e)).not.toMatch(/LLM said|user-123/);
@@ -353,13 +355,14 @@ describe('C-P2-2: every playlist_error carries a closed reason, and keeps its v1
     expect(e).toEqual({ reqId: 41, reason: 'TIMEOUT', message: 'Generation timed out — please try again' });
   });
 
-  it('NO_HEART_RATE when a heart request finds no reading', async () => {
+  // DEC-208 / R-03 (2026-12-17): the heart request is deleted, so nothing emits NO_HEART_RATE any more. The
+  // reason stays in the closed vocabulary the installed clients parse; no door is registered to send it.
+  it('NO_HEART_RATE stays in the closed vocabulary, and no heart request is registered to emit it', async () => {
+    expect(PLAYLIST_ERROR_REASONS).toContain('NO_HEART_RATE');
     const socket = makeSocket();
     registerBiometricHandler(socket);
-    await socket._trigger('request_heart_playlist', { reqId: 9 });
-    const e = onlyError(socket);
-    expect(e.reason).toBe('NO_HEART_RATE');
-    expect(e.reqId).toBe(9);
+    expect(socket.on.mock.calls.map(([event]) => event)).not.toContain('request_heart_playlist');
+    expect(socket.emit).not.toHaveBeenCalled();
   });
 
   it('the always-on [gen] error line names the reason', async () => {
@@ -400,12 +403,15 @@ describe('C-P2-2: every progress signal carries a closed code, and keeps its v1 
     expect(events(socket, 'playlist_building')[0]).toEqual({ reqId: 5, code: 'WARMING_UP', message: expect.any(String) });
   });
 
-  it('ASSEMBLING: a Live band change with a cold buffer', async () => {
+  // DEC-208 / R-02 (2026-12-17): the Live band serve that assembled a cold buffer is deleted. ASSEMBLING stays
+  // in the closed vocabulary; a run on a Live socket holding a heart rate never emits live_assembling.
+  it('ASSEMBLING stays in the vocabulary, and a Live socket holding a heart rate never assembles', async () => {
+    expect(PROGRESS_CODES).toContain('ASSEMBLING');
     const socket = makeSocket();
-    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 120, latestActivity: 'walking' }));
-    expect(events(socket, 'live_assembling')).toEqual([
-      { code: 'ASSEMBLING', message: 'assembling your live biometric soundscape' },
-    ]);
+    await generateAndEmitPlaylist(socket, 'emotion', makeState({ liveMode: true, stableHR: 120, latestActivity: 'walking', lastEmotionTaps: [TAP_A] }));
+    expect(ready(socket)).toHaveLength(1);
+    expect(events(socket, 'live_assembling')).toEqual([]);
+    expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
   });
 });
 
@@ -569,6 +575,117 @@ const moodRun = async (stateOverrides = {}) => {
   return payloads[0];
 };
 
+// BE-854 (wire audit W-1): a second set_start on the same socket while the first set is still building. The second set is its own set:
+// the answer must carry ITS setId and plan, or the phone starts music for a set the server already deleted (SET_NOT_FOUND).
+describe('BE-854: a set_start pressed while the first set builds is answered by its own build', () => {
+  const setEngine = require('../app/services/set/setEngine');
+  const { buildPlanSnapshot } = require('../app/services/set/planSnapshot');
+  const SET = { A: 'a'.repeat(24), B: 'b'.repeat(24), C: 'c'.repeat(24) };
+  const planFor = (taps) => buildPlanSnapshot({
+    nextPlan: { persistent: { setLenMin: 40, dir: 'auto', variety: 'middle', styles: [], excludeStyles: [] }, oneShot: { styles: null, noLearn: false } },
+    taps, lang: 'he', now: new Date('2026-12-26T10:00:00Z'),
+  });
+  let pending;
+  beforeEach(() => {
+    pending = {};
+    jest.spyOn(setEngine, 'pendingOf').mockImplementation(async (_u, id) => pending[id] ?? null);
+    jest.spyOn(setEngine, 'recordBuilt').mockResolvedValue(undefined);
+  });
+  const press = (socket, key, taps, reqId) => {
+    pending[SET[key]] = { taps, contextKey: null, plan: planFor(taps), hrBias: 0 };
+    return handler.startSetGeneration(socket, { setId: SET[key], reqId });
+  };
+  const holdFirstBuild = () => {
+    let release;
+    User.findById.mockReturnValueOnce(new Promise((r) => { release = r; }));
+    return () => release(SPOTIFY_USER);
+  };
+  const stateOf = (socket) => _debounceMap.get(socket.id);
+  const lastReady = (socket) => ready(socket).at(-1);
+
+  it('(a) the same points: the last ready is the second set\'s, with its plan', async () => {
+    const release = holdFirstBuild();
+    const socket = makeSocket();
+    press(socket, 'A', [TAP_A], 1);
+    await flush();
+    press(socket, 'B', [TAP_A], 2);
+    await flush();
+    release();
+    await settled(stateOf(socket));
+    expect(ready(socket).map((p) => [p.reqId, p.setId])).toEqual([[2, SET.B]]);
+    expect(lastReady(socket).plan).toEqual(expect.objectContaining({ v: expect.anything() }));
+    expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(2);
+  });
+
+  it('(b) other points: the waiting build keeps its set, so its ready has the setId and the plan', async () => {
+    const release = holdFirstBuild();
+    const socket = makeSocket();
+    press(socket, 'A', [TAP_A], 1);
+    await flush();
+    press(socket, 'B', [TAP_B], 2);
+    await flush();
+    release();
+    await settled(stateOf(socket));
+    const last = lastReady(socket);
+    expect([last.reqId, last.setId]).toEqual([2, SET.B]);
+    expect(last.plan).toBeTruthy();
+    expect(geminiEngine.buildEmotionPlaylist.mock.calls[1][0].emotionTaps).toEqual([TAP_B]);
+  });
+
+  it('(c) three in a row: only the last set is answered, with its own setId and plan', async () => {
+    const release = holdFirstBuild();
+    const socket = makeSocket();
+    press(socket, 'A', [TAP_A], 1);
+    await flush();
+    press(socket, 'B', [TAP_B], 2);
+    press(socket, 'C', [TAP_A], 3);
+    await flush();
+    release();
+    await settled(stateOf(socket));
+    expect(ready(socket).map((p) => [p.reqId, p.setId])).toEqual([[3, SET.C]]);
+    expect(lastReady(socket).plan).toBeTruthy();
+  });
+
+  it('a repeat of the SAME set (same reqId, same setId) while it builds is the running build: one build, one ready', async () => {
+    const release = holdFirstBuild();
+    const socket = makeSocket();
+    press(socket, 'A', [TAP_A], 1);
+    await flush();
+    await handler.startSetGeneration(socket, { setId: SET.A, reqId: 1 });
+    await flush();
+    release();
+    await settled(stateOf(socket));
+    expect(ready(socket).map((p) => [p.reqId, p.setId])).toEqual([[1, SET.A]]);
+    expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(1);
+  });
+
+  it('once nobody waits for the first build, its Spotify pass is stopped', async () => {
+    let signalOfFirst;
+    let releaseFetch;
+    spotify.fetchVibeDiscovery.mockImplementationOnce(async (_t, _q, opts) => {
+      signalOfFirst = opts.signal;
+      await new Promise((r) => { releaseFetch = r; });
+      return DISCOVERY;
+    });
+    geminiEngine.buildEmotionPlaylist.mockImplementationOnce(async ({ fetchTracks }) => {
+      const tracks = await fetchTracks(AI_PARAMS, { seed_genres: ['pop'], mood_keywords: [], playlist_queries: ['calm'] });
+      return { params: AI_PARAMS, tracks };
+    });
+    delete process.env.VECTOR_DISCOVERY;
+    const socket = makeSocket();
+    press(socket, 'A', [TAP_A], 1);
+    for (let i = 0; i < 200 && !signalOfFirst; i += 1) await flush();
+    expect(signalOfFirst).toBeDefined();
+    expect(signalOfFirst.aborted).toBe(false);
+    press(socket, 'B', [TAP_B], 2);
+    await flush();
+    expect(signalOfFirst.aborted).toBe(true);
+    releaseFetch();
+    await settled(stateOf(socket));
+    expect(ready(socket).map((p) => [p.reqId, p.setId])).toEqual([[2, SET.B]]);
+  });
+});
+
 describe('C-P4-1: per-track receipt.codes and per-set aims on the main path', () => {
   it('a mood set nothing health-derived shaped: mood basis, its tempo, coarse codes plus the scalars', async () => {
     const p = await moodRun({ lastActivity: 'focus' });
@@ -595,23 +712,27 @@ describe('C-P4-1: per-track receipt.codes and per-set aims on the main path', ()
     expect(p.aims).not.toHaveProperty('valenceTarget');
   });
 
-  it('a mood set while a heart rate is held: no scalar (a health input reached the targets)', async () => {
-    const p = await moodRun({ stableHR: 92 });
-    expectAimsShape(p.aims);
-    for (const k of SCALARS) expect(p.aims).not.toHaveProperty(k);
+  // DEC-208 (2026-12-17): a held heart rate no longer reaches the targets, so it changes nothing about the
+  // set: the aims, scalars included, equal those of the same run without it.
+  it('a mood set while a heart rate is held: the same aims as without it, nothing reading-shaped', async () => {
+    const held = await moodRun({ stableHR: 92 });
+    const plain = await moodRun({ stableHR: null });
+    expectAimsShape(held.aims);
+    expect(held.aims.shapedByReadings).toBe(false);
+    expect(held.aims).toEqual(plain.aims);
   });
 
-  it('a heart set: heart basis, no tempo number, coarse codes only, the watch activity', async () => {
+  it('a run on the old heart trigger: never a heart basis, never the watch activity, nothing reading-shaped', async () => {
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'heart', makeState({ stableHR: 137, latestActivity: 'walking', lastReqId: 4 }));
     const [p] = ready(socket);
     for (const t of p.tracks) {
       expectCodesShape(t.receipt.codes);
-      expect(t.receipt.codes).toMatchObject({ basis: 'heart', targetBpm: null, activitySource: 'watch' });
+      expect(t.receipt.codes.basis).not.toBe('heart');
+      expect(t.receipt.codes.activitySource).not.toBe('watch');
     }
     expectAimsShape(p.aims);
-    expect(p.aims).toMatchObject({ shapedByReadings: true, cadenceLocked: true, liveSource: null });
-    expect(BANDS).toContain(p.aims.tempoBand);
+    expect(p.aims).toMatchObject({ shapedByReadings: false, liveSource: null });
   });
 
   it('(shadow.aimsNoVital) a heart run at HR 137 puts no number within 2 of 0.85·137 + 12.5 in its aims or codes', async () => {
@@ -627,7 +748,7 @@ describe('C-P4-1: per-track receipt.codes and per-set aims on the main path', ()
     walk(p.aims);
     for (const t of p.tracks) walk(t.receipt.codes);
     for (const n of numbers) expect(Math.abs(n - vital)).toBeGreaterThan(2);
-    expect(p.aims.shapedByReadings).toBe(true);
+    expect(p.aims.shapedByReadings).toBe(false); // DEC-208: the reading shaped nothing
   });
 
   it('a heart request without a current grant: no heart basis, nothing reading-shaped claimed', async () => {
@@ -638,9 +759,10 @@ describe('C-P4-1: per-track receipt.codes and per-set aims on the main path', ()
     expect(p.aims.shapedByReadings).toBe(false);
   });
 
-  it('the note\'s activity is `note` only under a current grant', async () => {
+  // R-24 (2026-12-17): the note never reaches a set, so its activity is never `note`, granted or not.
+  it('a note left on the state never sets the activity source, with or without a current grant', async () => {
     let p = await moodRun({ lastTextPrompt: 'going for a run' });
-    for (const t of p.tracks) expect(t.receipt.codes.activitySource).toBe('note');
+    for (const t of p.tracks) expect(t.receipt.codes.activitySource).toBeNull();
     noGrant();
     p = await moodRun({ lastTextPrompt: 'going for a run' });
     for (const t of p.tracks) expect(t.receipt.codes.activitySource).toBeNull();
@@ -659,19 +781,19 @@ describe('C-P4-1: per-track receipt.codes and per-set aims on the main path', ()
   });
 });
 
-describe('C-P4-1: the estimate (confidenceWord and whyKey) only with a current grant', () => {
+// DEC-208 / R-04 (2026-12-17): the affect estimate no longer shapes or decorates a set's targets, so the word
+// and the why key are null on every set, a current grant included, and the estimate is not even resolved.
+describe('C-P4-1: the estimate (confidenceWord and whyKey) never rides a set (DEC-208)', () => {
   beforeEach(() => {
     affectService.resolveAffect.mockResolvedValue(estimate('post-exertion-recovery', 0.9));
   });
 
-  it('an estimate-shaped set with a current grant carries the word and the opaque why key', async () => {
+  it('with an estimate available and a current grant: no word, no key, no estimate read', async () => {
     const p = await moodRun();
-    expect(p.aims.confidenceWord).toBe('high');
-    const key = byId('post-exertion-recovery').explainTemplate.key;
-    for (const t of p.tracks) expect(t.receipt.codes.whyKey).toBe(key);
-    // The v1 explain text still rides in receipt.why for v1 (unchanged), never in aims.
-    expect(JSON.stringify(p.aims)).not.toMatch(/Coming down/);
-    for (const k of SCALARS) expect(p.aims).not.toHaveProperty(k);
+    expect(p.aims.confidenceWord).toBeNull();
+    for (const t of p.tracks) expect(t.receipt.codes.whyKey).toBeNull();
+    expect(JSON.stringify(p)).not.toMatch(/Coming down/);
+    expect(affectService.resolveAffect).not.toHaveBeenCalled();
   });
 
   it('without a current grant both are null', async () => {
@@ -698,8 +820,15 @@ describe('C-P4-1: the estimate (confidenceWord and whyKey) only with a current g
 });
 
 describe('C-P4-1: the fallback paths send aims:null; the buffered Live serve sends coarse aims', () => {
+  // BE-669: a model failure goes on to Spotify first; these cases are the library ladder that runs when Spotify gives nothing.
+  beforeEach(() => { spotify.fetchVibeDiscovery.mockResolvedValue([]); });
   it('the deterministic fallback', async () => {
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('LLM timeout'));
+    // The Spotify sink delivers only spotify:track: URIs (RA-11), so the stored library must be Spotify rows.
+    MusicProfile.findOne.mockReturnValue(profileQuery({
+      ...profile(),
+      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}ZZZZZZZZZZZZZZZZZZZ`, uri: `spotify:track:sp${i}ZZZZZZZZZZZZZZZZZZZ` })),
+    }));
     const p = await moodRun();
     expect(p.fallback).toBe(true);
     expect(p.aims).toBeNull();
@@ -720,7 +849,7 @@ describe('C-P4-1: the fallback paths send aims:null; the buffered Live serve sen
     // Tier 2 is the top-affinity builder, which keeps only rows of the Spotify sink's own provider.
     MusicProfile.findOne.mockReturnValue(profileQuery({
       ...profile(),
-      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}`, uri: `spotify:track:sp${i}` })),
+      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}ZZZZZZZZZZZZZZZZZZZ`, uri: `spotify:track:sp${i}ZZZZZZZZZZZZZZZZZZZ` })),
     }));
     const p = await moodRun({ lastActivity: 'focus' });
     expect(p.fallbackTier).toBe(2);
@@ -737,32 +866,20 @@ describe('C-P4-1: the fallback paths send aims:null; the buffered Live serve sen
     for (const t of p.tracks) expectCodesShape(t.receipt.codes);
   });
 
-  it('the buffered Live serve: coarse codes from the stored targets, reading-shaped, no word', async () => {
+  // DEC-208 / R-02 (2026-12-17): the buffered Live serve is deleted with recalibrateForBand. A warm buffer is
+  // never read, so it can never answer a run in place of a build.
+  it('a warm Live buffer is never served: the run builds, reads no buffer, and answers unbuffered', async () => {
     shadowBufferRepo.getBuffer.mockResolvedValue({
-      tracks: [{ id: 'b1', uri: 'spotify:track:b1', title: 'B', artist: 'A', recordingKey: null, receipt: { detail: 'Tuned to your heart rate' } }],
+      tracks: [{ id: 'b1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:b1ZZZZZZZZZZZZZZZZZZZZ', title: 'B', artist: 'A', recordingKey: null, receipt: { detail: 'Tuned to your heart rate' } }],
       familiar: 1, discovery: 0,
       targets: { tempoBand: 'active', cadenceLocked: false, activityDriven: true, energyCeiling: 0.7, confidenceWord: 'high', bpmCenter: 118 },
       builtAt: Date.now(),
     });
-    const socket = makeSocket();
-    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 120, latestActivity: 'walking' }));
-    const [p] = ready(socket);
-    expect(p.buffered).toBe(true);
-    expect(p.aims).toEqual({
-      tempoBand: 'active', cadenceLocked: false, activityDriven: true,
-      confidenceWord: null, shapedByReadings: true, liveSource: null,
-    });
-  });
-
-  it('an old buffer with no targets still serves, with aims null', async () => {
-    shadowBufferRepo.getBuffer.mockResolvedValue({
-      tracks: [{ id: 'b1', uri: 'spotify:track:b1', title: 'B', artist: 'A', recordingKey: null, receipt: {} }],
-      familiar: 1, discovery: 0, builtAt: Date.now(),
-    });
-    const socket = makeSocket();
-    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 120, latestActivity: 'walking' }));
-    const [p] = ready(socket);
-    expect(p.aims).toBeNull();
+    const p = await moodRun({ liveMode: true, stableHR: 120, latestActivity: 'walking' });
+    expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
+    expect(p.buffered).toBeUndefined();
+    expect(p.tracks.map((t) => t.id)).not.toContain('b1ZZZZZZZZZZZZZZZZZZZZ');
+    expect(p.aims.shapedByReadings).toBe(false);
   });
 });
 
@@ -792,7 +909,7 @@ describe('C-P4-1: the opaque why key (stateTaxonomy, explain)', () => {
   });
 });
 
-describe('C-P4-1: targetsBuilder publishes the word only for a set the estimate shaped', () => {
+describe('C-P4-1: targetsBuilder publishes no estimate word (DEC-208)', () => {
   it('confidenceWordOf maps a confidence to its word, never a number', () => {
     expect(confidenceWordOf(0.3)).toBe('low');
     expect(confidenceWordOf(0.5)).toBe('medium');
@@ -803,11 +920,14 @@ describe('C-P4-1: targetsBuilder publishes the word only for a set the estimate 
     expect(confidenceWordOf(undefined)).toBeNull();
   });
 
-  it('decorated targets carry confidenceWord and explainKey; undecorated carry neither', async () => {
+  // DEC-208 / R-04 (2026-12-17): buildTargets reads the choices only; the estimate never decorates it.
+  it('targets carry neither confidenceWord nor explainKey, with an estimate available or not, and say no health input', async () => {
     affectService.resolveAffect.mockResolvedValue(estimate('post-exertion-recovery', 0.6));
     const t = await buildTargets({ userId: 'user-123', live: {}, moodKey: null });
-    expect(t.confidenceWord).toBe('medium');
-    expect(t.explainKey).toBe(byId('post-exertion-recovery').explainTemplate.key);
+    expect(t).not.toHaveProperty('confidenceWord');
+    expect(t).not.toHaveProperty('explainKey');
+    expect(t).toMatchObject({ healthInputs: false, healthShaped: false });
+    expect(affectService.resolveAffect).not.toHaveBeenCalled();
     affectService.resolveAffect.mockResolvedValue(null);
     const u = await buildTargets({ userId: 'user-123', live: {}, moodKey: null });
     expect(u).not.toHaveProperty('confidenceWord');
@@ -832,7 +952,7 @@ describe('C-P4-1: the committed v2 fixture is a real payload of this wire (RA-75
     affectService.resolveAffect.mockResolvedValue(null);
     MusicProfile.findOne.mockReturnValue(profileQuery({
       ...profile(),
-      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}`, uri: `spotify:track:sp${i}` })),
+      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}ZZZZZZZZZZZZZZZZZZZ`, uri: `spotify:track:sp${i}ZZZZZZZZZZZZZZZZZZZ` })),
     }));
     const p = await moodRun({ lastActivity: 'focus' });
     // Regenerating the fixture is deliberate: WRITE_PLAYLIST_READY_V2_FIXTURE=1 writes this very payload.

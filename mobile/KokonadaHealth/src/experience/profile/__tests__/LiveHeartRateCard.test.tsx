@@ -98,34 +98,24 @@ describe('LiveHeartRateCard', () => {
     expect(JSON.stringify(tree.toJSON())).not.toContain('Connected ·');
   });
 
-  // END-TO-END haptic wiring. Ported from the retired WatchPairingCard suite, where it was written
-  // after jest.setup.js gained the react-native-haptic-feedback stub: before that stub the whole
-  // chain was dead in EVERY test in the suite and nothing said so, because fireHaptic swallows its
-  // own failure by design. The finding is about the chain, not the deleted card, and this card is
-  // now the one that fires on a destructive action — so the assertion moves here rather than dying
-  // with the file. Nothing is stubbed between this tap and the native module: no triggerHaptic prop,
-  // so the card takes the real fireHaptic default and does its real lazy require.
-  it('the Disconnect tap drives the real fireHaptic through to the native trigger', async () => {
-    const nativeTrigger = (jest.requireMock('react-native-haptic-feedback') as { trigger: jest.Mock }).trigger;
-    nativeTrigger.mockClear();
+  // Track 1 (B14, #377) removed react-native-haptic-feedback: the app vibrates nowhere and fireHaptic is a no-op.
+  // The Disconnect tap still takes the real fireHaptic default (no triggerHaptic prop) and must still revoke.
+  it('the Disconnect tap revokes through the real (silent) fireHaptic default, with no haptic module in the app', async () => {
+    expect(() => require.resolve('react-native-haptic-feedback')).toThrow();
+    const revoke = jest.fn().mockResolvedValue({ ok: true, data: { message: 'ok' } });
     const fetchStatus = jest.fn().mockResolvedValue({
       ok: true, data: { connected: true, lastSeenAt: null },
     });
     let tree!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
-      tree = ReactTestRenderer.create(
-        <LiveHeartRateCard
-          fetchStatus={fetchStatus}
-          revoke={jest.fn().mockResolvedValue({ ok: true, data: { message: 'ok' } })}
-        />,
-      );
+      tree = ReactTestRenderer.create(<LiveHeartRateCard fetchStatus={fetchStatus} revoke={revoke} />);
     });
     await flush();
 
     await ReactTestRenderer.act(async () => { pressByLabel(tree, 'live-hr-disconnect'); });
     await flush();
 
-    expect(nativeTrigger).toHaveBeenCalledWith(haptics.selection);
+    expect(revoke).toHaveBeenCalledTimes(1);
   });
 
   it('a failed revoke does NOT pretend the credential is gone', async () => {

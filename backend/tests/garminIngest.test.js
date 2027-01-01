@@ -29,26 +29,23 @@ describe('garminIngest.ingestSummaries', () => {
     ConsentRecord.latestFor.mockResolvedValue({ status: 'granted', consentVersion: GARMIN_CONSENT_MIN_VERSION });
   });
 
-  it('flattens mixed summaries to canonical metrics and persists them', async () => {
-    persistMetrics.mockResolvedValue({ inserted: 1, profileMetrics: { sleepDeep: 60 }, droppedOutsideRetention: 0, droppedInFuture: 0 });
+  it('flattens mixed summaries to canonical metrics and persists them: the resting rate only (R-11)', async () => {
+    persistMetrics.mockResolvedValue({ inserted: 0, profileMetrics: { restingHeartRate: 52 }, droppedOutsideRetention: 0, droppedInFuture: 0 });
 
     const res = await ingestSummaries('user-1', [
       { type: 'sleeps', summary: { startTimeInSeconds: START, deepSleepDurationInSeconds: 3600 } },
-      { type: 'dailies', summary: { startTimeInSeconds: START, timeOffsetHeartRateSamples: { '0': 60 } } },
+      { type: 'dailies', summary: { startTimeInSeconds: START, restingHeartRateInBeatsPerMinute: 52, timeOffsetHeartRateSamples: { '0': 60 } } },
     ]);
 
     expect(persistMetrics).toHaveBeenCalledTimes(1);
     const [userArg, metricsArg] = persistMetrics.mock.calls[0];
     expect(userArg).toBe('user-1');
-    expect(metricsArg).toEqual(expect.arrayContaining([
-      expect.objectContaining({ metric: 'sleepDeep', value: 60, source: 'garmin' }),
-      expect.objectContaining({ metric: 'heartRate', value: 60, source: 'garmin' }),
-    ]));
+    expect(metricsArg).toEqual([expect.objectContaining({ metric: 'restingHeartRate', value: 52, source: 'garmin' })]);
     // Additive (T2): every earlier field keeps its meaning; the retention count is the one new field.
     // BE-205: an admitted push says so, `refused: null`; a refusal names its code. BE-206 adds the
     // future-cap count, passed on from the store.
     expect(res).toEqual({
-      accepted: 2, inserted: 1, profileMetrics: { sleepDeep: 60 }, droppedOutsideRetention: 0, droppedInFuture: 0, refused: null,
+      accepted: 1, inserted: 0, profileMetrics: { restingHeartRate: 52 }, droppedOutsideRetention: 0, droppedInFuture: 0, refused: null,
     });
   });
 
@@ -88,12 +85,12 @@ describe('garminIngest.ingestSummaries', () => {
   // the one caller that asks the store to drop what its TTL would reap, and it passes the count on.
   // The drop itself runs on a real Mongo in garminRetentionFilter.integration.test.js.
   it('asks the store to drop what is past retention, and reports the count it gets back', async () => {
-    persistMetrics.mockResolvedValue({ inserted: 0, profileMetrics: {}, droppedOutsideRetention: 4 });
+    persistMetrics.mockResolvedValue({ inserted: 0, profileMetrics: {}, droppedOutsideRetention: 1 });
     const res = await ingestSummaries('u', [
       { type: 'dailies', summary: { startTimeInSeconds: START, restingHeartRateInBeatsPerMinute: 52, timeOffsetHeartRateSamples: { 0: 60, 60: 61, 120: 62 } } },
     ]);
     expect(persistMetrics.mock.calls[0][2]).toMatchObject({ dropOutsideRetention: true });
-    expect(res.accepted).toBe(4);
-    expect(res.droppedOutsideRetention).toBe(4);
+    expect(res.accepted).toBe(1); // the resting rate; the per-minute samples never leave the normaliser
+    expect(res.droppedOutsideRetention).toBe(1);
   });
 });

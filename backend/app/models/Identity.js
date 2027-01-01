@@ -13,7 +13,10 @@ const identitySchema = new mongoose.Schema({
   email:          { type: String, default: '' },
   // argon2id PHC string; only ever set for provider 'password'.
   passwordHash:   { type: String, default: null },
-  emailVerified:  { type: Boolean, default: false },
+  // SEC-382-1: no default (see User.emailVerified); legacy rows may store false and are still verified.
+  emailVerified:  { type: Boolean },
+  // The email signup's positive marker (H-30), cleared on verify (H-31) or a reset.
+  signupPendingAt: { type: Date },
   lastLoginAt:    { type: Date, default: null },
 }, {
   timestamps: true,

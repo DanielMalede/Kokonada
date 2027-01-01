@@ -7,6 +7,7 @@ process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 
 const { encrypt } = require('../app/utils/encryption');
 const { logBiometricAccess, auditedDecrypt } = require('../app/utils/biometricAudit');
+const { userLogId } = require('../app/services/privacy/logId');
 
 const USER = '507f1f77bcf86cd799439011';
 
@@ -29,7 +30,9 @@ describe('logBiometricAccess', () => {
     expect(rec.purpose).toBe('baseline-aggregation');
     expect(new Date(rec.at).toISOString()).toBe(rec.at);
     const text = allLogText();
-    expect(text).toContain(USER);
+    // SEC-BP-7 (BE-782): the printed line names the keyed pseudonym, never the raw id; the returned record still carries the id
+    expect(text).toContain(`user=${userLogId(USER)} `);
+    expect(text).not.toContain(USER);
     expect(text).toContain('baseline-aggregation');
   });
 

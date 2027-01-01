@@ -27,7 +27,8 @@
 //       account counted as if it withdrew now); and whether `User.healthErasurePendingAt` is set.
 //   S2  per account and per erasure step, the rows the step would change, in the order the steps run
 //       (a row a step already cleared is not counted again by a later step it covers):
-//         playlistsessions  heart-sessions (a band in `moodKey`), heart-rates (any other session with
+//         playlistsessions  heart-sessions (a band in `moodKey`), live-marks (the Live mark `bio:` an
+//                           erasure before BE-567 left), heart-rates (any other session with
 //                           a heart rate), trimmed-activities (an activity on a session past the 30-day
 //                           trim that is not provably a chip), targets (tempo, energy, valence on a
 //                           session made before the withdrawal);
@@ -58,6 +59,7 @@ const COLLECTIONS = Object.freeze({
 // The S2 token for each policy step, in the order the steps run.
 const STEP_TOKENS = Object.freeze({
   heartSessions: 'heart-sessions',
+  liveMarks: 'live-marks',
   heartRates: 'heart-rates',
   trimmedActivities: 'trimmed-activities',
   targets: 'targets',

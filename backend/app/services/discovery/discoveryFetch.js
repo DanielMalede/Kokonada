@@ -58,7 +58,7 @@ function biasToBand(base, targets) {
 // the anti-repeat blacklist so results are genuinely undiscovered. When band-aware discovery
 // is active the caller threads the SAME biosonic targets the pipeline enforces, so the
 // service can post-filter candidates to the un-relaxable band before they are all dropped.
-async function vectorDiscoveryFetch({ musicProfile = {}, aiParams = {}, blacklistCanonicalKeys = [], targets = null } = {}) {
+async function vectorDiscoveryFetch({ musicProfile = {}, aiParams = {}, blacklistCanonicalKeys = [], targets = null, variety = null } = {}) {
   const exclude = new Set(blacklistCanonicalKeys || []);
   for (const t of musicProfile.library || []) if (t?.canonicalKey) exclude.add(t.canonicalKey);
   return discoveryVectorService.find({
@@ -67,6 +67,7 @@ async function vectorDiscoveryFetch({ musicProfile = {}, aiParams = {}, blacklis
     queryGenres: genreRelevanceEnabled() ? (Array.isArray(aiParams.seed_genres) ? aiParams.seed_genres : []) : [],
     excludeCanonicalKeys: exclude,
     targets: targets ?? null,
+    variety,
   });
 }
 

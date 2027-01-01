@@ -5,6 +5,7 @@ export interface HistoryResult {
   heartRate: any[];
   hrv: any[];
   sleep: any[];
+  restingHeartRate: any[];
   window: { startTime: string; endTime: string };
 }
 
@@ -15,8 +16,8 @@ function historyWindow() {
 }
 
 // Page through every record of a type in the window. Health Connect returns a
-// pageToken when more rows remain; we loop until it's exhausted. Reads older than
-// 30 days only succeed if the ReadHealthDataHistory permission was granted.
+// pageToken when more rows remain; we loop until it's exhausted. The window is 30 days,
+// what Health Connect grants without the history permission.
 async function readAll(recordType: string, timeRangeFilter: any): Promise<any[]> {
   const all: any[] = [];
   let pageToken: string | undefined;
@@ -32,19 +33,18 @@ async function readAll(recordType: string, timeRangeFilter: any): Promise<any[]>
   return all;
 }
 
-// Explicit Health Connect queries for the medical-profile metrics.
-// HeartRate                  -> records[].samples[] { time, beatsPerMinute }
-// HeartRateVariabilityRmssd  -> records[]           { time, heartRateVariabilityMillis }
-// SleepSession               -> records[]           { startTime, endTime, stages[] { startTime, endTime, stage } }
+// Explicit Health Connect queries: heart rate only (DEC-212, R-15), as in the live tree.
+// HeartRate         -> records[].samples[] { time, beatsPerMinute }
+// RestingHeartRate  -> records[]           { time, beatsPerMinute }
+// hrv and sleep stay in the result, always empty: sleep and HRV are no longer read.
 export async function fetchSixMonthHistory(): Promise<HistoryResult> {
   const window = historyWindow();
   const timeRangeFilter = { operator: 'between', ...window };
 
-  const [heartRate, hrv, sleep] = await Promise.all([
+  const [heartRate, restingHeartRate] = await Promise.all([
     readAll('HeartRate', timeRangeFilter),
-    readAll('HeartRateVariabilityRmssd', timeRangeFilter),
-    readAll('SleepSession', timeRangeFilter),
+    readAll('RestingHeartRate', timeRangeFilter),
   ]);
 
-  return { heartRate, hrv, sleep, window };
+  return { heartRate, hrv: [], sleep: [], restingHeartRate, window };
 }

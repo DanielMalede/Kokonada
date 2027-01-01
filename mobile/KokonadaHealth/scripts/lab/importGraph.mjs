@@ -131,6 +131,21 @@ export const LAB_B1_MODULES = Object.freeze({
     /^src\/app\/ports\/[^/]+\.ts$/,
     /^assets\/brand\/google\/google_signin_pill_(?:light|dark)(?:@[23]x)?\.png$/,
     /^assets\/brand\/spotify\/Spotify_Full_Logo_RGB_(?:White|Black)\.png$/,
+    // RA-3: the copies the pages draw, scaled per density, by exact name (the manifest's SPOTIFY_SCREEN_COPIES).
+    /^assets\/brand\/spotify\/screen\/Spotify_(?:Full|Primary)_Logo_RGB_(?:White|Black)(?:@[234]x)?\.png$/,
+  ]),
+});
+
+/**
+ * Pebble & Glass (build-plan track 1): the lab's gallery scene draws src/design/pg, so the lab may reach its source files:
+ * .ts and .tsx at any depth under it, never a test, a mock or a fixture (LAB_NEVER), and the glyph masks its own PGGlyph
+ * draws, the .png files directly in assets/glyphs/. Nothing else of src/design joins it, and no other image.
+ * labExclusion.test.ts pins the class beside planted denials and checks the barrel's closure stays inside the allow-lists.
+ */
+export const LAB_PG_MODULES = Object.freeze({
+  classes: Object.freeze([
+    /^src\/design\/pg\/(?:[^/]+\/)*[^/]+\.(?:ts|tsx)$/,
+    /^assets\/glyphs\/[^/]+\.png$/,
   ]),
 });
 
@@ -142,6 +157,8 @@ export const LAB_NEVER = Object.freeze([/(^|\/)(__tests__|__mocks__|__fixtures__
 
 const isB1Module = (f) => LAB_B1_MODULES.exact.includes(f)
   || (LAB_B1_MODULES.classes.some((re) => re.test(f)) && !LAB_NEVER.some((re) => re.test(f)));
+
+const isPgModule = (f) => LAB_PG_MODULES.classes.some((re) => re.test(f)) && !LAB_NEVER.some((re) => re.test(f));
 
 /**
  * The only packages the lab may import. Health, Bluetooth, auth and Spotify are not among them. `@scope/*` allows that
@@ -159,7 +176,7 @@ const packageAllowed = (pkg) => LAB_PACKAGES.some((p) => (p.endsWith('/*') ? pkg
 export function labClosureViolations(appRoot, files) {
   return files
     .map((f) => toPosix(appRoot, f))
-    .filter((f) => !isLabPath(f) && !f.startsWith('src/design/v2/') && !LAB_SHARED_MODULES.includes(f) && !isB1Module(f))
+    .filter((f) => !isLabPath(f) && !f.startsWith('src/design/v2/') && !LAB_SHARED_MODULES.includes(f) && !isB1Module(f) && !isPgModule(f))
     .sort();
 }
 

@@ -16,6 +16,7 @@ import { FONTS_SCENES } from './sceneGroups/fonts';
 import { GRAIN_SCENES } from './sceneGroups/grain';
 import { HERO_LAB_SCENES } from './sceneGroups/hero';
 import { PAGES_SCENES } from './sceneGroups/pages';
+import { PG_SCENES } from './sceneGroups/pg';
 import { PARTS_SCENES } from './sceneGroups/parts';
 import { STORM_SCENES } from './sceneGroups/storm';
 import { WITNESS_SCENES } from './sceneGroups/witness';
@@ -58,7 +59,8 @@ const fieldScenes: Record<string, Scene> = Object.fromEntries(Object.values(FIEL
 // `<group>.abyss.<face>`, alone or followed by `.<more>` (the B8 plan's "Contracts fixed now"). The B8 benches (B8-0),
 // then F10's fonts and hero scenes (G8), then the F10 parts B1's pages need (LF3),
 // then the batch pages' own scenes (PR-SEAMS; sceneGroups/pages.ts), then one scene per F10 B1 component (G8, sceneGroups/f10.ts),
-// then the F10 B2 and B3 components' scenes (G8, UI-451 and UI-516; sceneGroups/f10b2.ts and f10b3.ts).
+// then the F10 B2 and B3 components' scenes (G8, UI-451 and UI-516; sceneGroups/f10b2.ts and f10b3.ts), then the Pebble & Glass
+// component gallery (build-plan track 1; sceneGroups/pg.ts).
 export const SCENE_GROUP_FACES = {
   witness: ['dark', 'light'],
   grain: ['dark', 'light'],
@@ -71,6 +73,7 @@ export const SCENE_GROUP_FACES = {
   f10: ['dark', 'light'],
   f10b2: ['dark', 'light'],
   f10b3: ['dark', 'light'],
+  pg: ['dark', 'light'],
 } as const satisfies Readonly<Record<string, readonly Face[]>>;
 export type SceneGroupName = keyof typeof SCENE_GROUP_FACES;
 
@@ -86,6 +89,7 @@ export const SCENE_GROUPS: Readonly<Record<SceneGroupName, Readonly<Record<strin
   f10: F10_SCENES,
   f10b2: F10B2_SCENES,
   f10b3: F10B3_SCENES,
+  pg: PG_SCENES,
 };
 
 const hasPrefix = (group: SceneGroupName, id: string): boolean => (SCENE_GROUP_FACES[group] as readonly string[])

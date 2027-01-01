@@ -12,7 +12,6 @@ const { mapRecord } = require('../features/acousticBrainzFeatures');
 const audioFeatureRepo = require('../../repositories/audioFeatureRepo');
 const corpusIngest = require('./corpusIngest');
 const trackIdentity = require('../identity/trackIdentity');
-const geminiEngine = require('../geminiEngine');
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : undefined);
 const CAP = () => (num(process.env.GLOBAL_SEED_TRACK_CAP) > 0 ? Math.floor(num(process.env.GLOBAL_SEED_TRACK_CAP)) : 500);
@@ -20,15 +19,9 @@ const CAP = () => (num(process.env.GLOBAL_SEED_TRACK_CAP) > 0 ? Math.floor(num(p
 // derivations — measured-but-approximate, so ranked above LLM (≤0.7) and below ReccoBeats 'api' (1.0).
 const CONFIDENCE = () => { const n = num(process.env.GLOBAL_AB_CONFIDENCE); return n && n > 0 && n <= 1 ? n : 0.85; };
 
-// CC0-safe genre inference (never MusicBrainz — its genres are CC BY-NC-SA). Contract: names[] → { name: genres[] }.
-// geminiEngine.inferArtistGenres already takes an ARRAY and returns the map (one batched LLM call).
-async function _inferGenresDefault(names) {
-  try {
-    if (typeof geminiEngine.inferArtistGenres === 'function') {
-      const map = await geminiEngine.inferArtistGenres(names);
-      return map && typeof map === 'object' ? map : {};
-    }
-  } catch { /* genres are an enhancement — never break ingest on inference failure */ }
+// Genre inference by an LLM is gone: it sent artist names to the model (DEC-215, R-22). A caller may still pass
+// its own `inferGenres` (a CC0 source, never MusicBrainz); the default infers nothing.
+async function _inferGenresDefault() {
   return {};
 }
 

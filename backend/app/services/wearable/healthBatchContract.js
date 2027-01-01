@@ -124,4 +124,17 @@ function parseHealthBatchRequest(body, { now = new Date() } = {}) {
   };
 }
 
-module.exports = { parseHealthBatchRequest };
+// Required here, below the contract, so the lines the privacy declarations cite above stay where they are.
+const { CONSENT_DATA_CATEGORIES } = require('../privacy/consentState');
+
+// SEC-BP-3: the samples a current grant covers. The version-2 grant names heart rate and resting heart rate only
+// (consentState CONSENT_DATA_CATEGORIES, whose names are these sample types), so both /health/batch doors drop every
+// other upsert (hrv, the sleep stages, anything a platform adds) before a store sees it. A delete always passes: it
+// only removes. Not a list → returned as it is, for the store to refuse as before.
+function withinGrant(samples) {
+  if (!Array.isArray(samples)) return samples;
+  return samples.filter((s) => !!s && typeof s === 'object'
+    && (s.operation === 'delete' || CONSENT_DATA_CATEGORIES.includes(s.type)));
+}
+
+module.exports = { parseHealthBatchRequest, withinGrant };

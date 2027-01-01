@@ -4,7 +4,7 @@
 // where spotify_access_denied is the user pressing Cancel on Spotify's page. Pure: it never throws
 // and the outcome carries a closed set of kinds only, so no part of the URL can reach UI copy.
 
-export type SpotifyFailureReason = 'spotify_failed' | 'spotify_state' | 'other';
+export type SpotifyFailureReason = 'spotify_failed' | 'spotify_state' | 'not_listed' | 'other';
 export type SpotifyConnectReturn =
   | { kind: 'none' }
   | { kind: 'success' }
@@ -42,6 +42,7 @@ export function parseSpotifyConnectReturn(url: string | null | undefined): Spoti
     const code = error.toLowerCase();
     if (code === 'spotify_access_denied') return { kind: 'cancelled' };
     if (code === 'spotify_failed' || code === 'spotify_state') return { kind: 'failed', reason: code };
+    if (code === 'spotify_not_listed') return { kind: 'failed', reason: 'not_listed' }; // MB-809: a development-mode app, an account not on its list
     return { kind: 'failed', reason: 'other' };
   }
   if (readParam(query, 'music') === 'spotify') return { kind: 'success' };

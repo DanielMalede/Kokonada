@@ -1,0 +1,1134 @@
+{
+ "enums": {
+  "biometriclogs": {
+   "activity": [
+    "resting",
+    "walking",
+    "running",
+    "cycling",
+    "swimming",
+    "strength",
+    "unknown"
+   ],
+   "source": [
+    "garmin",
+    "apple_health",
+    "health_connect",
+    "suunto",
+    "ble_strap"
+   ]
+  },
+  "healthsamples": {
+   "source": [
+    "apple_health",
+    "health_connect"
+   ],
+   "metric": [
+    "heart_rate",
+    "resting_heart_rate",
+    "hrv",
+    "sleep_deep",
+    "sleep_light",
+    "sleep_rem"
+   ],
+   "method": [
+    "sdnn",
+    "rmssd"
+   ],
+   "state": [
+    "active",
+    "deleted"
+   ],
+   "projectionState": [
+    "pending",
+    "applied"
+   ],
+   "ingestState": [
+    "staged",
+    "committed"
+   ]
+  },
+  "vitalsamples": {
+   "metric": [
+    "hrv",
+    "restingHeartRate",
+    "respirationRate",
+    "spO2",
+    "bodyBattery",
+    "stressLevel"
+   ],
+   "source": [
+    "garmin",
+    "apple_health",
+    "health_connect",
+    "suunto"
+   ],
+   "hrvMethod": [
+    "sdnn",
+    "rmssd"
+   ]
+  },
+  "medicalprofiles": {
+   "healthProjectionProvider": [
+    "apple_health"
+   ],
+   "activityBaselines.activity": [
+    "resting",
+    "walking",
+    "running",
+    "cycling",
+    "swimming",
+    "strength"
+   ],
+   "fitnessLevel": [
+    "sedentary",
+    "moderate",
+    "active",
+    "athletic"
+   ],
+   "timeOfDay": [
+    "morning",
+    "afternoon",
+    "evening",
+    "night"
+   ]
+  },
+  "morningstates": {
+   "cusum.rhr.direction": [
+    "up",
+    "down"
+   ],
+   "cusum.hrv.direction": [
+    "up",
+    "down"
+   ]
+  },
+  "rewardevents": {
+   "bucket.stateDomain": [
+    "rest",
+    "stress",
+    "focus",
+    "movement",
+    "rhythm",
+    "emotional"
+   ],
+   "bucket.targetBand": [
+    "resting",
+    "active",
+    "peak"
+   ]
+  },
+  "personalweights": {},
+  "musicprofiles": {
+   "library.provider": [
+    "spotify",
+    "youtube_music"
+   ]
+  },
+  "playlistsessions": {
+   "musicProvider": [
+    "spotify",
+    "youtube"
+   ]
+  },
+  "serveevents": {},
+  "identities": {
+   "provider": [
+    "google",
+    "apple",
+    "password"
+   ]
+  },
+  "refreshtokens": {
+   "status": [
+    "active",
+    "rotated",
+    "revoked"
+   ],
+   "revokedReason": [
+    "epoch"
+   ]
+  },
+  "unclassifiedtracks": {},
+  "consentrecords": {
+   "purpose": [
+    "health_biometric_processing"
+   ],
+   "status": [
+    "granted",
+    "withdrawn"
+   ],
+   "erasure.state": [
+    "done",
+    "pending"
+   ]
+  },
+  "moments": {
+   "kind": [
+    "set",
+    "note"
+   ],
+   "status": [
+    "playing",
+    "ended"
+   ],
+   "contextKey": [
+    "resting",
+    "walking",
+    "running",
+    "workout",
+    "commuting"
+   ],
+   "plan.v": [
+    1
+   ],
+   "plan.setLenMin": [
+    20,
+    40,
+    60
+   ],
+   "plan.dir": [
+    "auto",
+    "stay",
+    "down",
+    "up"
+   ],
+   "plan.variety": [
+    "very_close",
+    "close",
+    "middle",
+    "varied",
+    "very_varied"
+   ],
+   "plan.line.shape": [
+    "flat",
+    "ease_down",
+    "ease_up",
+    "auto"
+   ],
+   "plan.styles": [
+    "pop",
+    "rock",
+    "indie",
+    "elec",
+    "hiphop",
+    "rnb",
+    "jazz",
+    "class",
+    "amb",
+    "folk",
+    "isr",
+    "mizr",
+    "latin",
+    "metal",
+    "world"
+   ],
+   "plan.excludeStyles": [
+    "pop",
+    "rock",
+    "indie",
+    "elec",
+    "hiphop",
+    "rnb",
+    "jazz",
+    "class",
+    "amb",
+    "folk",
+    "isr",
+    "mizr",
+    "latin",
+    "metal",
+    "world"
+   ],
+   "plan.lang": [
+    "he",
+    "en"
+   ],
+   "plan.source.kind": [
+    "next",
+    "repeat"
+   ],
+   "answers.fit": [
+    "yes",
+    "partial",
+    "no"
+   ],
+   "answers.reasons": [
+    "too_soft",
+    "too_lively",
+    "not_style"
+   ],
+   "answers.mode": [
+    "asked",
+    "volunteered"
+   ],
+   "offers.declinedDirs": [
+    "softer",
+    "livelier",
+    "slower_rise"
+   ],
+   "provider": [
+    "spotify"
+   ]
+  },
+  "momentrows": {
+   "src": [
+    "user",
+    "hr"
+   ],
+   "kind": [
+    "steer",
+    "offer_accepted",
+    "offer_declined",
+    "offer_unanswered",
+    "start_offer_accepted",
+    "start_offer_declined",
+    "source_lost",
+    "strap_settled",
+    "body_state",
+    "hr_live"
+   ]
+  },
+  "momenttracks": {
+   "provider": [
+    "spotify"
+   ]
+  },
+  "learningrows": {
+   "kind": [
+    "plan",
+    "steer",
+    "answer",
+    "hr"
+   ]
+  },
+  "nextplans": {
+   "persistent.setLenMin": [
+    20,
+    40,
+    60
+   ],
+   "persistent.dir": [
+    "auto",
+    "stay",
+    "down",
+    "up"
+   ],
+   "persistent.variety": [
+    "very_close",
+    "close",
+    "middle",
+    "varied",
+    "very_varied"
+   ],
+   "persistent.styles": [
+    "pop",
+    "rock",
+    "indie",
+    "elec",
+    "hiphop",
+    "rnb",
+    "jazz",
+    "class",
+    "amb",
+    "folk",
+    "isr",
+    "mizr",
+    "latin",
+    "metal",
+    "world"
+   ],
+   "persistent.excludeStyles": [
+    "pop",
+    "rock",
+    "indie",
+    "elec",
+    "hiphop",
+    "rnb",
+    "jazz",
+    "class",
+    "amb",
+    "folk",
+    "isr",
+    "mizr",
+    "latin",
+    "metal",
+    "world"
+   ],
+   "oneShot.styles": [
+    "pop",
+    "rock",
+    "indie",
+    "elec",
+    "hiphop",
+    "rnb",
+    "jazz",
+    "class",
+    "amb",
+    "folk",
+    "isr",
+    "mizr",
+    "latin",
+    "metal",
+    "world"
+   ]
+  },
+  "devices": {
+   "revokedWhy": [
+    "signed_out",
+    "replaced"
+   ]
+  },
+  "emailchanges": {},
+  "authcodes": {
+   "purpose": [
+    "signup",
+    "reset",
+    "email_change",
+    "step_up"
+   ],
+   "action": [
+    "export",
+    "delete",
+    "password",
+    "email",
+    "google_link",
+    "google_unlink"
+   ]
+  },
+  "sentencereports": {
+   "sentenceKey": [
+    "rcpt.head.auto",
+    "rcpt.head.autoNone",
+    "rcpt.head.bleWarm",
+    "rcpt.head.stay",
+    "rcpt.head.down",
+    "rcpt.head.up"
+   ],
+   "reason": [
+    "offensive",
+    "untrue",
+    "other"
+   ],
+   "lang": [
+    "he",
+    "en"
+   ]
+  }
+ },
+ "full": {
+  "exportedAt": "2026-12-20T18:30:00.000Z",
+  "subjectId": "507f1f77bcf86cd799439011",
+  "user": {
+   "email": "me@example.test",
+   "displayName": "Dana <b>\"Test\"</b>",
+   "avatarUrl": "https://example.test/a.png",
+   "ssoProvider": "google",
+   "musicProvider": "spotify",
+   "spotifyLinkedAt": "2026-12-19T09:15:00.000Z",
+   "wearableProvider": "garmin",
+   "garminUserId": "garmin-1",
+   "entitlements": {
+    "tier": "free",
+    "source": null,
+    "currentPeriodEnd": null,
+    "updatedAt": null
+   },
+   "createdAt": "2026-12-20T18:30:00.000Z",
+   "emailVerified": true,
+   "emailVerifiedAt": "2026-12-18T08:00:00.000Z",
+   "signupPendingAt": "2026-12-18T07:55:00.000Z",
+   "activeDeviceId": "installation-1",
+   "ssoId": "g-1",
+   "spotifyScopes": "user-read-private playlist-modify-private",
+   "spotifyRevocationErasedAt": "2026-12-21T06:00:00.000Z",
+   "watchToken": {
+    "createdAt": "2026-12-17T10:00:00.000Z",
+    "lastSeenAt": "2026-12-22T11:30:00.000Z"
+   }
+  },
+  "collections": {
+   "biometriclogs": [
+    {
+     "_id": "65a000000000000000000010",
+     "userId": "507f1f77bcf86cd799439011",
+     "heartRate": 72,
+     "activity": "resting",
+     "source": "ble_strap",
+     "recordedAt": "2026-12-20T18:30:00.000Z",
+     "tzOffsetMinutes": 0.5,
+     "__v": 0,
+     "id": "65a000000000000000000010"
+    }
+   ],
+   "healthsamples": [
+    {
+     "_id": "65a000000000000000000011",
+     "userId": "507f1f77bcf86cd799439011",
+     "source": "health_connect",
+     "metric": "heart_rate",
+     "method": "sdnn",
+     "value": 42,
+     "unit": "unit 1",
+     "startAt": "2026-12-20T18:30:00.000Z",
+     "endAt": "2026-12-20T18:30:00.000Z",
+     "tzOffsetMinutes": 0.5,
+     "state": "active",
+     "projectionState": "pending",
+     "ingestState": "staged",
+     "connectionVersion": 0.5,
+     "deletedAt": "2026-12-20T18:30:00.000Z",
+     "expiresAt": "2026-12-20T18:30:00.000Z",
+     "v": 0.5,
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "updatedAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a000000000000000000011"
+    }
+   ],
+   "vitalsamples": [
+    {
+     "_id": "65a000000000000000000012",
+     "userId": "507f1f77bcf86cd799439011",
+     "metric": "hrv",
+     "value": 42,
+     "recordedAt": "2026-12-20T18:30:00.000Z",
+     "source": "garmin",
+     "hrvMethod": "sdnn",
+     "tzOffsetMinutes": 0.5,
+     "v": 0.5,
+     "__v": 0,
+     "id": "65a000000000000000000012"
+    }
+   ],
+   "medicalprofiles": [
+    {
+     "hrZones": {
+      "zone1": {
+       "label": "label 1",
+       "minBpm": 0.5,
+       "maxBpm": 0.5,
+       "percentOfMax": "percentOfMax 1"
+      },
+      "zone2": {
+       "label": "label 1",
+       "minBpm": 0.5,
+       "maxBpm": 0.5,
+       "percentOfMax": "percentOfMax 1"
+      },
+      "zone3": {
+       "label": "label 1",
+       "minBpm": 0.5,
+       "maxBpm": 0.5,
+       "percentOfMax": "percentOfMax 1"
+      },
+      "zone4": {
+       "label": "label 1",
+       "minBpm": 0.5,
+       "maxBpm": 0.5,
+       "percentOfMax": "percentOfMax 1"
+      },
+      "zone5": {
+       "label": "label 1",
+       "minBpm": 0.5,
+       "maxBpm": 0.5,
+       "percentOfMax": "percentOfMax 1"
+      }
+     },
+     "sleepStages": {
+      "rem": 42,
+      "deep": 42,
+      "light": 42
+     },
+     "lastNightSleep": {
+      "deep": 42,
+      "light": 42,
+      "rem": 42,
+      "date": "2026-12-20T18:30:00.000Z"
+     },
+     "stateVector": {
+      "status": "resting",
+      "confidence": 0.5,
+      "computedAt": "2026-12-20T18:30:00.000Z",
+      "stateId": "rest",
+      "stateConfidence": 0.5
+     },
+     "_id": "65a000000000000000000013",
+     "userId": "507f1f77bcf86cd799439011",
+     "healthProjectionProvider": "apple_health",
+     "healthProjectionConnectionVersion": 0.5,
+     "restingHeartRate": 42,
+     "maxHeartRate": 42,
+     "activityBaselines": [
+      {
+       "activity": "resting",
+       "avgHR": 0.5,
+       "sampleCount": 0.5
+      }
+     ],
+     "fitnessLevel": "sedentary",
+     "hrv": 42,
+     "respirationRate": 42,
+     "spO2": 42,
+     "stepsPerMinute": 42,
+     "accelerometerVariance": 42,
+     "gpsVelocityKmh": 42,
+     "dailyReadiness": 42,
+     "bodyBattery": 42,
+     "sleepUpdatedAt": "2026-12-20T18:30:00.000Z",
+     "bluetoothAudioConnected": true,
+     "screenOn": true,
+     "timeOfDay": "morning",
+     "sampleCount": 0.5,
+     "lastAnalyzed": "2026-12-20T18:30:00.000Z",
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "updatedAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a000000000000000000013"
+    }
+   ],
+   "morningstates": [
+    {
+     "sleepDebt": {
+      "debt": 42,
+      "ratio": 42,
+      "need": 42,
+      "ceiling": 42,
+      "nights": 0.5,
+      "confidence": 0.5
+     },
+     "cosinor": {
+      "M": 42,
+      "A": 42,
+      "phi": 42,
+      "confidence": 0.5,
+      "source": "source 1"
+     },
+     "cusum": {
+      "rhr": {
+       "cPlus": 42,
+       "cMinus": 42,
+       "flagged": true,
+       "direction": "up",
+       "referenceDays": 0.5
+      },
+      "hrv": {
+       "cPlus": 42,
+       "cMinus": 42,
+       "flagged": true,
+       "direction": "up",
+       "referenceDays": 0.5
+      }
+     },
+     "_id": "65a000000000000000000014",
+     "userId": "507f1f77bcf86cd799439011",
+     "date": "2026-12-20T18:30:00.000Z",
+     "readiness": 42,
+     "readinessConfidence": 0.5,
+     "night": {
+      "deep": 42,
+      "light": 42,
+      "rem": 42
+     },
+     "v": 0.5,
+     "__v": 0,
+     "id": "65a000000000000000000014"
+    }
+   ],
+   "rewardevents": [
+    {
+     "bucket": {
+      "stateDomain": "rest",
+      "targetBand": "resting",
+      "hourBin": 0.5
+     },
+     "_id": "65a000000000000000000015",
+     "userId": "507f1f77bcf86cd799439011",
+     "rewardSum": 0.5,
+     "count": 0.5,
+     "novelty": {
+      "alpha": 0.5,
+      "beta": 0.5
+     },
+     "updatedAt": "2026-12-20T18:30:00.000Z",
+     "v": 0.5,
+     "id": "65a000000000000000000015"
+    }
+   ],
+   "personalweights": [
+    {
+     "_id": "65a000000000000000000016",
+     "userId": "507f1f77bcf86cd799439011",
+     "deltas": {
+      "taste": 0.5,
+      "feature": 0.5,
+      "genre": 0.5,
+      "rotation": 0.5
+     },
+     "updates": 0.5,
+     "updatedAt": "2026-12-20T18:30:00.000Z",
+     "v": 0.5,
+     "id": "65a000000000000000000016"
+    }
+   ],
+   "musicprofiles": [
+    {
+     "_id": "65a000000000000000000018",
+     "userId": "507f1f77bcf86cd799439011",
+     "acousticness": 0.5,
+     "danceability": 0.5,
+     "energy": 0.5,
+     "valence": 0.5,
+     "instrumentalness": 0.5,
+     "tempoBaseline": 0.5,
+     "topGenres": [
+      "topGenres 1"
+     ],
+     "topArtists": [
+      "topArtists 1"
+     ],
+     "genreSet": [
+      "genreSet 1"
+     ],
+     "knownArtistIds": [
+      "knownArtistIds 1"
+     ],
+     "library": [
+      {
+       "id": "id 1",
+       "provider": "spotify",
+       "isrc": "isrc 1",
+       "canonicalKey": "canonicalKey 1",
+       "name": "name 1",
+       "uri": "uri 1",
+       "tempo": 0.5,
+       "energy": 0.5,
+       "valence": 0.5,
+       "acousticness": 0.5,
+       "danceability": 0.5,
+       "genres": [
+        "genres 1"
+       ],
+       "artist": "artist 1",
+       "artistIds": [
+        "artistIds 1"
+       ],
+       "popularity": 0.5,
+       "affinity": 0.5,
+       "lastSeenAt": "2026-12-20T18:30:00.000Z",
+       "_id": "65a000000000000000000017"
+      }
+     ],
+     "lastAnalyzed": "2026-12-20T18:30:00.000Z",
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "updatedAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a000000000000000000018"
+    }
+   ],
+   "playlistsessions": [
+    {
+     "biometricSnapshot": {
+      "heartRate": 42,
+      "activity": "activity 1"
+     },
+     "_id": "65a000000000000000000019",
+     "userId": "507f1f77bcf86cd799439011",
+     "emotionTaps": [
+      {
+       "x": 0.5,
+       "y": 0.5
+      }
+     ],
+     "contextPrompt": "after work",
+     "moodKey": "calm",
+     "targetBpm": 0.5,
+     "targetGenres": [
+      "targetGenres 1"
+     ],
+     "targetValence": 0.5,
+     "targetEnergy": 0.5,
+     "musicProvider": "spotify",
+     "externalPlaylistId": "externalPlaylistId 1",
+     "trackIds": [
+      "trackIds 1"
+     ],
+     "trackKeys": [
+      "trackKeys 1"
+     ],
+     "trackSummary": [
+      {
+       "id": "id 1",
+       "title": "title 1",
+       "artist": "artist 1"
+      }
+     ],
+     "skipCount": 0.5,
+     "recalibrated": true,
+     "llmCacheKey": "llmCacheKey 1",
+     "isFallback": true,
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "updatedAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a000000000000000000019"
+    }
+   ],
+   "serveevents": [
+    {
+     "bioState": {
+      "tempoBand": "tempoBand 1",
+      "activity": "activity 1"
+     },
+     "_id": "65a00000000000000000001a",
+     "userId": "507f1f77bcf86cd799439011",
+     "canonicalKey": "canonicalKey 1",
+     "moodKey": "moodKey 1",
+     "sessionId": "sessionId 1",
+     "servedAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a00000000000000000001a"
+    }
+   ],
+   "identities": [
+    {
+     "_id": "65a00000000000000000001b",
+     "userId": "507f1f77bcf86cd799439011",
+     "provider": "google",
+     "providerUserId": "providerUserId 1",
+     "email": "email 1",
+     "emailVerified": true,
+     "signupPendingAt": "2026-12-20T18:30:00.000Z",
+     "lastLoginAt": "2026-12-20T18:30:00.000Z",
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "updatedAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a00000000000000000001b"
+    }
+   ],
+   "refreshtokens": [
+    {
+     "_id": "65a00000000000000000001c",
+     "userId": "507f1f77bcf86cd799439011",
+     "familyId": "familyId 1",
+     "status": "active",
+     "expiresAt": "2026-12-20T18:30:00.000Z",
+     "rotatedAt": "2026-12-20T18:30:00.000Z",
+     "deviceId": "deviceId 1",
+     "ep": 0.5,
+     "revokedReason": "epoch",
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "updatedAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a00000000000000000001c"
+    }
+   ],
+   "unclassifiedtracks": [
+    {
+     "_id": "65a00000000000000000001d",
+     "userId": "507f1f77bcf86cd799439011",
+     "track": {
+      "id": "t1",
+      "name": "Song",
+      "artist": "Artist"
+     },
+     "reason": "reason 1",
+     "attempts": 0.5,
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "lastAttemptAt": "2026-12-20T18:30:00.000Z",
+     "nextAttemptAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a00000000000000000001d"
+    }
+   ],
+   "consentrecords": [
+    {
+     "erasure": {
+      "state": "done",
+      "at": "2026-12-20T18:30:00.000Z",
+      "failed": [
+       "failed 1"
+      ]
+     },
+     "_id": "65a00000000000000000001f",
+     "userId": "507f1f77bcf86cd799439011",
+     "purpose": "health_biometric_processing",
+     "consentVersion": 0.5,
+     "dataCategories": [
+      "dataCategories 1"
+     ],
+     "status": "granted",
+     "grantedAt": "2026-12-20T18:30:00.000Z",
+     "withdrawnAt": "2026-12-20T18:30:00.000Z",
+     "appVersion": "appVersion 1",
+     "locale": "locale 1",
+     "withdrawsGrantId": "65a00000000000000000001e",
+     "clientAt": "2026-12-20T18:30:00.000Z",
+     "deviceId": "deviceId 1",
+     "idemKey": "idemKey 1",
+     "supersededTarget": true,
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "updatedAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a00000000000000000001f"
+    }
+   ],
+   "moments": [
+    {
+     "answers": {
+      "fit": "yes",
+      "reasons": [
+       "too_soft"
+      ],
+      "howNow": "{\"x\":0.4,\"y\":-0.2}",
+      "mode": "asked",
+      "answeredAt": "2026-12-20T18:30:00.000Z"
+     },
+     "offers": {
+      "shownCount": 0.5,
+      "declinedDirs": [
+       "softer"
+      ],
+      "lastShownAtTrack": 0.5
+     },
+     "_id": "65a000000000000000000022",
+     "userId": "507f1f77bcf86cd799439011",
+     "kind": "set",
+     "clientId": "clientId 1",
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "endedAt": "2026-12-20T18:30:00.000Z",
+     "status": "playing",
+     "taps": "[{\"x\":0.25,\"y\":-0.5},{\"x\":0.5,\"y\":0.1}]",
+     "contextKey": "resting",
+     "plan": {
+      "line": {
+       "start": 0.5,
+       "end": 0.5,
+       "shape": "flat"
+      },
+      "source": {
+       "kind": "next",
+       "fromMomentId": "65a000000000000000000021"
+      },
+      "v": 1,
+      "setLenMin": 20,
+      "dir": "auto",
+      "variety": "very_close",
+      "styles": [
+       "pop"
+      ],
+      "excludeStyles": [
+       "pop"
+      ],
+      "noLearn": true,
+      "fitAskDrawn": true,
+      "consentGrantId": "65a000000000000000000020",
+      "lang": "he",
+      "builtAt": "2026-12-20T18:30:00.000Z"
+     },
+     "provider": "spotify",
+     "tz": "Asia/Jerusalem",
+     "__v": 0,
+     "id": "65a000000000000000000022"
+    }
+   ],
+   "momentrows": [
+    {
+     "_id": "65a000000000000000000024",
+     "userId": "507f1f77bcf86cd799439011",
+     "momentId": "65a000000000000000000023",
+     "src": "hr",
+     "kind": "body_state",
+     "d": 1,
+     "bodyState": "brisk",
+     "source": "ble_strap",
+     "at": "2026-12-20T18:30:00.000Z",
+     "atTrack": 0.5,
+     "changed": true,
+     "expiresAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a000000000000000000024"
+    }
+   ],
+   "momenttracks": [
+    {
+     "_id": "65a000000000000000000026",
+     "userId": "507f1f77bcf86cd799439011",
+     "momentId": "65a000000000000000000025",
+     "provider": "spotify",
+     "tracks": [
+      {
+       "id": "id 1"
+      }
+     ],
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "expiresAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a000000000000000000026"
+    }
+   ],
+   "learningrows": [
+    {
+     "_id": "65a000000000000000000028",
+     "userId": "507f1f77bcf86cd799439011",
+     "momentId": "65a000000000000000000027",
+     "facetKey": "tap.neg_low.energy",
+     "value": 0.5,
+     "weight": 0.5,
+     "kind": "plan",
+     "asked": true,
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "expiresAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a000000000000000000028"
+    }
+   ],
+   "nextplans": [
+    {
+     "persistent": {
+      "setLenMin": 20,
+      "dir": "auto",
+      "variety": "very_close",
+      "styles": [
+       "pop"
+      ],
+      "excludeStyles": [
+       "pop"
+      ]
+     },
+     "oneShot": {
+      "styles": [
+       "pop"
+      ],
+      "noLearn": true
+     },
+     "_id": "65a000000000000000000029",
+     "userId": "507f1f77bcf86cd799439011",
+     "planVersion": 0.5,
+     "updatedAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a000000000000000000029"
+    }
+   ],
+   "devices": [
+    {
+     "_id": "65a00000000000000000002a",
+     "userId": "507f1f77bcf86cd799439011",
+     "installationId": "installationId 1",
+     "publicKey": "publicKey 1",
+     "model": "model 1",
+     "firstSeenAt": "2026-12-20T18:30:00.000Z",
+     "activeSince": "2026-12-20T18:30:00.000Z",
+     "knownAt": "2026-12-20T18:30:00.000Z",
+     "revokedAt": "2026-12-20T18:30:00.000Z",
+     "revokedWhy": "signed_out",
+     "signedOutAt": "2026-12-20T18:30:00.000Z",
+     "purgeAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a00000000000000000002a"
+    }
+   ],
+   "emailchanges": [
+    {
+     "_id": "65a00000000000000000002b",
+     "userId": "507f1f77bcf86cd799439011",
+     "oldEmail": "42",
+     "newEmail": "42",
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "confirmedAt": "2026-12-20T18:30:00.000Z",
+     "undoUntil": "2026-12-20T18:30:00.000Z",
+     "undoneAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a00000000000000000002b"
+    }
+   ],
+   "authcodes": [
+    {
+     "_id": "65a00000000000000000002c",
+     "emailHash": "TaVXQVk1tUtYvFfE9yk0CSROAdqAK_c91UjOYimbYdU",
+     "purpose": "signup",
+     "action": "export",
+     "userId": "507f1f77bcf86cd799439011",
+     "attempts": 0.5,
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "expiresAt": "2026-12-20T18:30:00.000Z",
+     "consumedAt": "2026-12-20T18:30:00.000Z",
+     "cancelledAt": "2026-12-20T18:30:00.000Z",
+     "gen": 0.5,
+     "__v": 0,
+     "id": "65a00000000000000000002c"
+    }
+   ],
+   "sentencereports": [
+    {
+     "_id": "65a00000000000000000002e",
+     "userId": "507f1f77bcf86cd799439011",
+     "momentId": "65a00000000000000000002d",
+     "sentenceKey": "rcpt.head.auto",
+     "reason": "offensive",
+     "lang": "he",
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "expiresAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a00000000000000000002e"
+    }
+   ]
+  }
+ },
+ "empty": {
+  "exportedAt": "2026-12-20T18:30:00.000Z",
+  "subjectId": "507f1f77bcf86cd799439012",
+  "user": {
+   "email": "new@example.test",
+   "displayName": "",
+   "avatarUrl": "",
+   "ssoProvider": "google",
+   "musicProvider": null,
+   "spotifyLinkedAt": null,
+   "wearableProvider": null,
+   "garminUserId": null,
+   "entitlements": {
+    "tier": "free",
+    "source": null,
+    "currentPeriodEnd": null,
+    "updatedAt": null
+   },
+   "createdAt": "2026-12-20T18:30:00.000Z",
+   "emailVerified": null,
+   "emailVerifiedAt": null,
+   "signupPendingAt": null,
+   "activeDeviceId": null,
+   "ssoId": "g-2",
+   "spotifyScopes": "",
+   "spotifyRevocationErasedAt": null,
+   "watchToken": {
+    "createdAt": null,
+    "lastSeenAt": null
+   }
+  },
+  "collections": {
+   "biometriclogs": [],
+   "healthsamples": [],
+   "vitalsamples": [],
+   "medicalprofiles": [],
+   "morningstates": [],
+   "rewardevents": [],
+   "personalweights": [],
+   "musicprofiles": [],
+   "playlistsessions": [],
+   "serveevents": [],
+   "identities": [],
+   "refreshtokens": [],
+   "unclassifiedtracks": [],
+   "consentrecords": [],
+   "moments": [],
+   "momentrows": [],
+   "momenttracks": [],
+   "learningrows": [],
+   "nextplans": [],
+   "devices": [],
+   "emailchanges": [],
+   "authcodes": [],
+   "sentencereports": []
+  }
+ }
+}

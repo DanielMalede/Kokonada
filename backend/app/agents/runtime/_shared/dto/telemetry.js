@@ -50,7 +50,7 @@ const METRICS = Object.freeze([
 const ACTIVITIES = Object.freeze([
   'resting', 'walking', 'running', 'cycling', 'swimming', 'strength', 'unknown',
 ]);
-const SOURCES = Object.freeze(['garmin', 'apple_health', 'health_connect', 'suunto']);
+const SOURCES = Object.freeze(['garmin', 'apple_health', 'health_connect', 'suunto', 'ble_strap']);
 
 // §0.4 S6: UTC-14:00 (Line Islands) to UTC-14:00 the other way round — the real world's
 // offsets live in [-12:00, +14:00], i.e. [-720, +840] minutes WEST-negative. We store the

@@ -34,6 +34,9 @@ const PROVIDER_CONTENT_CLOCKS = Object.freeze({
   PlaylistSession: Object.freeze({ mechanism: 'field-trim', field: 'createdAt', fields: PROVIDER_CONTENT_FIELDS, jobCount: 'stripped' }),
   ServeEvent: Object.freeze({ mechanism: 'delete', field: 'servedAt', jobCount: 'serveEvents', ttlSeconds: SERVE_EVENT_TTL_SECONDS }),
   UnclassifiedTrack: Object.freeze({ mechanism: 'delete', field: 'createdAt', jobCount: 'unclassifiedExpired', ttlSeconds: UNCLASSIFIED_TTL_SECONDS }),
+  // BE-560: the tracks listed in History. Each row carries its own expiry (createdAt + 29 days) and the schema TTL
+  // deletes it at that instant, so no job step counts it: the TTL is the clock, and a disconnect erases it at once.
+  MomentTracks: Object.freeze({ mechanism: 'delete', field: 'expiresAt', jobCount: null, ttlSeconds: 0 }),
 });
 
 function providerContentRetentionDays() {

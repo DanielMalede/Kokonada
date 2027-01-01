@@ -32,6 +32,10 @@ export function skiaHeadless() {
     Canvas: StubView, Group: StubView, Circle: StubView, Blur: StubView, Path: StubView,
     RadialGradient: StubView, LinearGradient: StubView, Fill: StubView, Rect: StubView, RoundedRect: StubView,
     Image: () => null, Picture: () => null,
+    // Pebble & Glass (build-plan track 1): the ink canvas draws its glass layer with these.
+    BackdropFilter: StubView, ColorMatrix: StubView, Oval: StubView, TwoPointConicalGradient: StubView,
+    rect: (x: number, y: number, width: number, height: number) => ({ x, y, width, height }),
+    rrect: (r: unknown, rx: number, ry: number) => ({ rect: r, rx, ry }),
     vec: (x: number, y: number) => ({ x, y }),
     useClock: () => ({ value: 0 }),
     Skia: {

@@ -1,0 +1,17 @@
+# From a clean install to the board: splash (0.6–1.5 s), the three onboarding lines with the AI notice, then the
+# board. Needs a build with PEBBLE_APP_ENABLED on and a signed-in session (the v2 flow owns sign-in).
+appId: com.kokonadahealth
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: "מה שמרגישים, בנגיעה אחת."
+    timeout: 5000
+- assertVisible: "שירות AI מציע את השירים לפי מה שסימנת. הוא עלול לטעות."
+- tapOn: "להמשיך"
+- assertVisible: "והמוזיקה נבנית מזה, לרגע הזה."
+- assertVisible: "שירות AI מציע את השירים לפי מה שסימנת. הוא עלול לטעות."
+- tapOn: "להמשיך"
+- assertVisible: "ואם רוצים, הדופק יכול להציע כוונון."
+- tapOn: "להתחיל"
+- assertVisible: "מה ההרגשה?"

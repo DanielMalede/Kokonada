@@ -33,6 +33,7 @@ const ServeEvent = require('../app/models/ServeEvent');
 const UnclassifiedTrack = require('../app/models/UnclassifiedTrack');
 const { __fake: redis } = require('../app/config/redis');
 const { sweepOwedHealthErasures } = require('../app/services/privacy/sessionHealthSweep');
+const { userLogId } = require('../app/services/privacy/logId');
 const { latestIsWithdrawn } = require('../app/services/privacy/sessionHealthPolicy');
 const { process: runJob } = require('../app/workers/sessionTrim.worker');
 
@@ -101,7 +102,7 @@ describe('the sweep finishes the backlog with the withdrawal\'s own windows (K1)
 
     expect(out).toEqual({ count: 1, failed: 0 });
     for (const id of [before, after]) {
-      expect(await raw(id)).toMatchObject({ moodKey: 'bio:', biometricSnapshot: { heartRate: null, activity: null }, targetBpm: null, targetGenres: [] });
+      expect(await raw(id)).toMatchObject({ moodKey: null, biometricSnapshot: { heartRate: null, activity: null }, targetBpm: null, targetGenres: [] });
     }
     expect((await raw(moodBefore)).targetBpm).toBeNull(); // made before the withdrawal (P1)
     expect((await raw(moodAfter)).targetBpm).toBe(96); // made after it, mood only: kept
@@ -122,8 +123,8 @@ describe('the sweep finishes the backlog with the withdrawal\'s own windows (K1)
 
     expect(await sweepOwedHealthErasures()).toEqual({ count: 1, failed: 0 });
 
-    expect((await raw(beforeWithdrawal)).moodKey).toBe('bio:');
-    expect((await raw(inGap)).moodKey).toBe('bio:');
+    expect((await raw(beforeWithdrawal)).moodKey).toBeNull();
+    expect((await raw(inGap)).moodKey).toBeNull();
     expect(await raw(afterRegrant)).toEqual(lawful);
     expect((await rawServe(lawfulServe)).bioState).toEqual({ tempoBand: 'peak', activity: 'running' });
     expect((await rawServe(oldServe)).moodKey).toBeNull();
@@ -240,8 +241,10 @@ describe('the owed record (F1): a withdrawal whose erasure did not finish', () =
     expect(await pendingOf(good)).toBeNull();
     // N6 (round 1): one closed line per failed account names the steps and their types, never a message.
     expect(errors.mock.calls.map((c) => c.map(String).join(' '))).toEqual([
-      `[sessionHealth] sweep failed user=${bad._id} steps=serveBioKeys:MongoServerError,serveBands:MongoServerError`,
+      `[sessionHealth] sweep failed user=${userLogId(bad._id)} steps=serveBioKeys:MongoServerError,serveBands:MongoServerError`,
     ]);
+    // Owner ruling 2026-12-22 (BE-598): the keyed pseudonym, never the user id.
+    expect(errors.mock.calls.flat().map(String).join(' ')).not.toMatch(/[0-9a-fA-F]{24}/);
   });
 });
 
@@ -258,9 +261,9 @@ describe('controls: the batch cap and the kill switch', () => {
     process.env.HEALTH_ERASURE_SWEEP_BATCH = '1';
 
     expect(await sweepOwedHealthErasures()).toEqual({ count: 1, failed: 0 });
-    expect((await Promise.all(rows.map(raw))).filter((r) => r.moodKey === 'bio:')).toHaveLength(1);
+    expect((await Promise.all(rows.map(raw))).filter((r) => r.moodKey === null)).toHaveLength(1);
     expect(await sweepOwedHealthErasures()).toEqual({ count: 1, failed: 0 });
-    expect((await Promise.all(rows.map(raw))).filter((r) => r.moodKey === 'bio:')).toHaveLength(2);
+    expect((await Promise.all(rows.map(raw))).filter((r) => r.moodKey === null)).toHaveLength(2);
   });
 
   // N1 (round 1, Fix A): the switch stops the BACKLOG only. An owed record exists only for a withdrawal
@@ -281,7 +284,7 @@ describe('controls: the batch cap and the kill switch', () => {
     expect(await sweepOwedHealthErasures()).toEqual({ count: 1, failed: 0 });
 
     expect(await raw(backlogRow)).toEqual(backlogBefore);
-    expect((await raw(dueRow)).moodKey).toBe('bio:');
+    expect((await raw(dueRow)).moodKey).toBeNull();
     expect(await pendingOf(due)).toBeNull();
     expect(redis.store.has(`buffer:${due._id}:bio:peak:running`)).toBe(false);
     expect(warn.mock.calls.map((c) => String(c[0]))).toContain('[sessionHealth] sweep disabled by HEALTH_ERASURE_SWEEP_DISABLED (owed erasures still finish)');
@@ -292,7 +295,7 @@ describe('controls: the batch cap and the kill switch', () => {
     process.env.HEALTH_ERASURE_SWEEP_DISABLED = value;
 
     expect(await sweepOwedHealthErasures()).toEqual({ count: 1, failed: 0 });
-    expect((await raw(row)).moodKey).toBe('bio:');
+    expect((await raw(row)).moodKey).toBeNull();
   });
 });
 

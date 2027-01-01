@@ -34,11 +34,22 @@ export const SpotifyRemote = {
   skipToIndex: (contextUri: string, index: number): Promise<void> => Native.skipToIndex(contextUri, index),
   setShuffle: (enabled: boolean): Promise<void> => Native.setShuffle(enabled),
   setRepeat: (mode: number): Promise<void> => Native.setRepeat(mode),
-  getPlayerState: (): Promise<{ isPaused: boolean; trackUri: string | null }> =>
+  // positionMs and durationMs are absent on a native build older than this one.
+  getPlayerState: (): Promise<{ isPaused: boolean; trackUri: string | null; positionMs?: number; durationMs?: number }> =>
     Native.getPlayerState(),
+  /** Spotify's shuffle and repeat now; rejects when it did not say. */
+  getPlayOrder: (): Promise<{ shuffle: boolean; repeat: number }> => Native.getPlayOrder(),
+  /** Premium, as Spotify says it; rejects when Spotify gave no yes or no. */
+  canPlayOnDemand: async (): Promise<boolean> => {
+    const v = (await Native.getCapabilities())?.canPlayOnDemand;
+    if (typeof v !== 'boolean') throw new Error('no capabilities');
+    return v;
+  },
+  switchToLocalDevice: (): Promise<void> => Native.switchToLocalDevice(),
   // Client-side album art for the CURRENT track (App Remote imagesApi → local file path),
   // exactly like the web read cover art off the Playback SDK — no Web API / no 403.
   getTrackImage: (imageUri: string): Promise<string> => Native.getTrackImage(imageUri),
+  // The link to Spotify ended, whatever the reason (MB-857).
   onRemoteDisconnected: (cb: () => void): (() => void) => {
     const sub = getEmitter().addListener(REMOTE_DISCONNECTED, cb);
     return () => sub.remove();

@@ -1,0 +1,14 @@
+# One point on the plate, "ליצור סט", then the playing screen (set_playing acknowledged).
+appId: com.kokonadahealth
+---
+- assertNotVisible:
+    id: "primary"
+- tapOn:
+    id: "plate"
+- assertVisible: "ככה זה עכשיו."
+- assertVisible: "1 מתוך 3 · הבחירה שלך"
+- tapOn: "ליצור סט"
+- extendedWaitUntil:
+    visible: "לכוון מהשיר הבא"
+    timeout: 60000
+- assertVisible: "שירות AI מציע את השירים לפי מה שסימנת. הוא עלול לטעות."

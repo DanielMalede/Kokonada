@@ -41,13 +41,14 @@ describe('globalIngest.runOnce', () => {
     expect(entry).not.toHaveProperty('spotifyId');
   });
 
-  it('DEFAULT genre path (no injected inferGenres) calls geminiEngine.inferArtistGenres ONCE, batched, and flows genres', async () => {
+  // R-22 (DEC-215): Groq receives only taps, context and styles, so the DEFAULT genre path sends it nothing: no
+  // artist name leaves for an LLM, and the track is ingested genre-safe (no genres). An injected inferGenres still runs.
+  it('DEFAULT genre path (no injected inferGenres) calls no LLM and ingests the track with no genres', async () => {
     geminiEngine.inferArtistGenres.mockResolvedValue({ Bonobo: ['downtempo'] });
     const res = await globalIngest.runOnce({ records: [{ __track: abTrack('mbid:m1', 'Bonobo', 'Kerala') }], deps });
     expect(res.ingested).toBe(1);
-    expect(geminiEngine.inferArtistGenres).toHaveBeenCalledTimes(1);
-    expect(geminiEngine.inferArtistGenres).toHaveBeenCalledWith(['Bonobo']); // batched array, not a raw string
-    expect(deps.ingestGlobal.mock.calls[0][0][0].genres).toEqual(['downtempo']);
+    expect(geminiEngine.inferArtistGenres).not.toHaveBeenCalled();
+    expect(deps.ingestGlobal.mock.calls[0][0][0].genres).toEqual([]);
   });
 
   it('dedupes by recordingKey and honors the track cap', async () => {

@@ -65,6 +65,11 @@ jest.mock('../f10batch/B3Scenes', () => {
   const { F10B3_ITEMS } = jest.requireActual('../f10batch/batchIds');
   return { F10B3_BODIES: Object.fromEntries(F10B3_ITEMS.map(({ id }: { id: string }) => [id, () => null])) };
 });
+// The Pebble & Glass gallery's body (build-plan track 1) is the one body this model cannot lay out for a reason of its own: every
+// component in it sets text, padding and gaps, which the model refuses to guess (fail-closed). It is stubbed to nothing here, and
+// the stage it sits on (the probe) is framed like any other; pgGalleryRtl.test.tsx holds the real body to the device's direction,
+// to its one by-the-edge node (the toggle thumb) and to its words, in both faces and both languages.
+jest.mock('../../pg/gallery/ComponentGallery', () => ({ ComponentGallery: () => null }));
 jest.mock('../f10batch/windowInsets', () => require('./__fixtures__/windowInsets').windowInsetsFixture());
 
 import { FONT_PROBES_TEST_ID } from '../FontProbes';
@@ -167,7 +172,7 @@ afterEach(() => {
 });
 
 it('has cases: every scene component of the catalogue', () => {
-  expect([...BY_COMPONENT.keys()].sort()).toEqual(['CostScene', 'F10B2Scene', 'F10B3Scene', 'F10Scene', 'FallbackScene', 'FieldScene', 'FontsScene', 'GrainScene', 'HeroScene', 'NoticeScene', 'ReaderScene', 'SmokeScene', 'StormScene', 'WellHintScene', 'WitnessScene']);
+  expect([...BY_COMPONENT.keys()].sort()).toEqual(['CostScene', 'F10B2Scene', 'F10B3Scene', 'F10Scene', 'FallbackScene', 'FieldScene', 'FontsScene', 'GrainScene', 'HeroScene', 'NoticeScene', 'PGGalleryScene', 'ReaderScene', 'SmokeScene', 'StormScene', 'WellHintScene', 'WitnessScene']);
 });
 
 describe.each([...BY_COMPONENT.entries()])('%s (%s)', (_name, scene) => {

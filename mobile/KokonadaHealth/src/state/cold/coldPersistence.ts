@@ -78,6 +78,10 @@ export class ColdPersistence {
     const raw = this.deps.secure.getItem(keyFor(userId));
     if (raw === null) { this.deps.store.dispatch(resetEmotion()); return; }
     this.deps.store.dispatch(hydrate(deserializeForPersist(raw)));
+    // MB-493: a blob an older build wrote holds typed words; the first load rewrites it without them, so they do not
+    // sit on the device until some later save. Fail-soft like every write here.
+    const clean = serializeForPersist(this.deps.store.getState().emotion);
+    if (clean !== raw) this.deps.secure.setItem(keyFor(userId), clean);
   }
 
   // Logout: wipe ALL cold intent (every user's `cold.` namespace — no committed intent

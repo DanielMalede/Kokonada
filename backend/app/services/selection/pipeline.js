@@ -5,7 +5,9 @@ const featureRepo = require('../../repositories/audioFeatureRepo');
 const { buildPool } = require('./candidatePool');
 const { applyHardFilters } = require('./hardFilters');
 const { scoreTrack, activeVersion, resolveWeights } = require('./score');
-const { select } = require('./mmr');
+const { select, similarityByArtistList, defaultSimilarity } = require('./mmr');
+const { withoutChosenGenres } = require('./chosenStyles');
+const { styleKeys } = require('../discovery/styleWords');
 // Namespace import, not a destructure: the S12 block below is a DIAGNOSTIC whose failure must
 // be provable to be non-fatal, and a test can only stub a throwing compare through the module
 // object. Destructuring here would make that path untestable and therefore unexercised.
@@ -13,6 +15,7 @@ const shadowCompare = require('./shadowCompare');
 const { filterBand } = require('./biosonicBand');
 const { planTrajectory, DISABLE_ENV_VAR: TRAJECTORY_DISABLED } = require('../../agents/runtime/delivery/trajectoryPlanner');
 const { recordingKeyOf, featuresOf } = require('../features/featureProvider');
+const { legacyAliases, expandServed } = require('../identity/trackIdentity');
 const vectorIndex = require('../vector/vectorIndex');
 const embeddingSpace = require('../vector/embeddingSpace');
 const rewardRepo = require('../../repositories/rewardRepo');
@@ -26,6 +29,9 @@ const novelty = require('../../agents/runtime/knowledge/noveltyController');
 const personalization = require('../../agents/runtime/learning/personalization');
 const personalWeightsRepo = require('../../repositories/personalWeightsRepo');
 const { disabled } = require('../../utils/envFlag');
+const { lambdaOrDefault } = require('./variety');
+const { ARTIST_CAP_SET, ARTIST_CAP_FIRST, artistOf, splitByCap } = require('./artistSpread');
+const { CAP, artistKeyOf } = require('../discovery/varietyPlan');
 
 // S11: one flag for the whole trajectory feature, shared with the regulator that publishes the
 // arc. Read per call so no restart is needed, matching the WAVE4_SCORING_V2_DISABLED seam.
@@ -47,6 +53,61 @@ const trajectoryDisabled = () => disabled(process.env[TRAJECTORY_DISABLED]);
 
 const MIN_FILL = (k) => Math.min(k, 10);
 
+// A set's limit per artist: the step's own where it has a smaller one.
+const _artistCap = (variety) => Math.min(CAP[variety] ?? Infinity, ARTIST_CAP_SET);
+
+function _underArtistCap(scored, cap) {
+  const best = new Set(splitByCap([...scored].sort((a, b) => b.total - a.total), cap, (s) => artistOf(s.track)).within);
+  return { within: scored.filter((s) => best.has(s)), over: scored.filter((s) => !best.has(s)) };
+}
+
+// BE-930 (rehearsal R-7): an old song beats an error screen, and a set of one or two songs is worse than hearing a recent one. From the candidates only
+// the serve windows hold back: the ones older than the set just played first, served LONGEST ago first; when that gives fewer than `floor` songs with
+// the fresh ones, the set just played (or still playing) fills up to it, longest ago first too, so its unstarted songs come before the started ones and
+// the song now playing comes last of all. The step's per-artist cap holds (P-36): an older artist's extras go to the tail, and the fill takes none past
+// the cap, even if that leaves fewer than the floor. In a set (`setCap`), an artist past the set's limit goes to the tail too, and the fill takes two of
+// an artist, then up to the set's limit, then up to the step's cap, only as long as it is under the floor. A candidate with no serve row (held by an
+// older key form) counts as the oldest. `closing` is the song a set keeps last however it is spaced. With `playingId` (the id of the song the
+// live set is on) it is that song when it is among those replayed, and it is taken and placed after the others; else there is none. Without it,
+// it is the one served after every other of those replayed, or null when several share that moment: the songs of one build share the build's
+// time, so that is the song started last, not surely the one playing.
+async function _replayOldest({ userId, held, aliases, picked, cap, setCap = cap, count, floor, now, playingId = null }) {
+  if (!(count > 0)) return { songs: [], closing: null };
+  const { at, lastSetFrom } = await ledger.lastServed(userId, now);
+  const when = (tr) => Math.max(at.get(tr.canonicalKey) ?? 0, at.get(aliases.get(tr.canonicalKey)) ?? 0);
+  const bare = (v) => String(v ?? '').split(':').pop();
+  const playing = (tr) => playingId !== null && tr.id != null && bare(tr.id) === bare(playingId);
+  const oldestFirst = [...held].sort((a, b) => playing(a) - playing(b) || when(a) - when(b));
+  const older = oldestFirst.filter((tr) => lastSetFrom === null || when(tr) < lastSetFrom);
+  const lastSet = oldestFirst.filter((tr) => lastSetFrom !== null && when(tr) >= lastSetFrom);
+  const per = new Map();
+  // a Spotify candidate names its artists as a list; a normalised one as a string
+  const keyOf = (tr) => artistKeyOf(tr) ?? (tr.artist ? String(tr.artist).toLowerCase() : null);
+  const taken = (tr) => { const a = keyOf(tr); if (a === null) return 0; const n = per.get(a) ?? 0; per.set(a, n + 1); return n; };
+  const heard = (tr) => (keyOf(tr) === null ? 0 : per.get(keyOf(tr)) ?? 0);
+  picked.forEach(taken);
+  const kept = [];
+  const over = [];
+  for (const tr of older) (taken(tr) < setCap ? kept : over).push(tr);
+  const out = [...kept, ...over];
+  const fill = new Set();
+  for (const limit of setCap < Infinity ? [ARTIST_CAP_FIRST, setCap, cap] : [cap]) {
+    for (const tr of lastSet) {
+      if (picked.length + out.length + fill.size >= floor) break;
+      if (!fill.has(tr) && heard(tr) < Math.min(limit, cap)) { fill.add(tr); taken(tr); }
+    }
+  }
+  out.push(...lastSet.filter((tr) => fill.has(tr))); // longest ago first, whichever pass took it
+  const songs = out.slice(0, count);
+  if (playingId !== null) {
+    const current = songs.find(playing) ?? null;
+    return { songs: current ? [...songs.filter((tr) => tr !== current), current] : songs, closing: current };
+  }
+  const latest = Math.max(...songs.map(when));
+  const newest = songs.filter((tr) => when(tr) === latest);
+  return { songs, closing: newest.length === 1 ? newest[0] : null };
+}
+
 async function selectPlaylist({
   userId,
   musicProfile = {},
@@ -59,6 +120,11 @@ async function selectPlaylist({
   now = Date.now(),
   crossPlatform = false,
   ignoreExclusions = null,
+  variety = null, // "כמה גיוון": null is the default 0.7
+  reserve = 0, // BE-417: how many of the best songs not chosen to hand back beside them (0: none, and no `reserve` in the answer)
+  ledgerWaitUntil = null, // RA-329/330: the epoch ms after which a ledger read stops waiting for the account's running writes (null: the ledger's own ceiling)
+  replayServed = false, // BE-930: fill a starved answer from the candidates served longest ago (an empty library only; see _replayOldest)
+  playingId = null, // RA-10: the id of the song the live set is on, for the replay (null: not known)
 } = {}) {
   const stageMs = {};
   const t0 = Date.now();
@@ -75,18 +141,23 @@ async function selectPlaylist({
 
   // Stage 2: parallel context loads — exclusion windows, features, exposure.
   t = Date.now();
+  // what is left of the deadline at this read; an extra argument only when a caller set one
+  const waitOpt = Number.isFinite(ledgerWaitUntil) ? [{ waitMaxMs: Math.max(0, ledgerWaitUntil - Date.now()) }] : [];
   let hardExcluded = new Set();
   let moodExcluded = new Set();
   let degraded = false;
   try {
     [hardExcluded, moodExcluded] = await Promise.all([
-      ledger.hardExcluded(userId, now),
-      moodKey ? ledger.moodExcluded(userId, moodKey, now) : Promise.resolve(new Set()),
+      ledger.hardExcluded(userId, now, ...waitOpt),
+      moodKey ? ledger.moodExcluded(userId, moodKey, now, ...waitOpt) : Promise.resolve(new Set()),
     ]);
   } catch (e) {
     degraded = true; // total ledger outage: generation must not die with it
     console.error('[selection] ledger outage, exclusions degraded:', e.message);
   }
+  // BE-703: rows written before a raw Spotify track was keyed by its artist hold the old key; read both forms.
+  const aliases = legacyAliases(pool);
+  if (aliases.size) { hardExcluded = expandServed(hardExcluded, aliases); moodExcluded = expandServed(moodExcluded, aliases); }
   if (ignoreExclusions?.size) {
     for (const key of ignoreExclusions) { hardExcluded.delete(key); moodExcluded.delete(key); }
   }
@@ -99,7 +170,7 @@ async function selectPlaylist({
   try {
     [featureMap, exposure, embeddings] = await Promise.all([
       featureRepo.getMany(recordingKeys),
-      ledger.getExposure(userId, canonicalKeys, now),
+      ledger.getExposure(userId, [...canonicalKeys, ...aliases.values()], now),
       // Embeddings are an MMR enhancement — a vector-index failure never blocks.
       // Read from the SAME space discovery queries (W4-014): if MMR compared v1 vectors while
       // discovery retrieved from the v2 index, one generation would be judging similarity in two
@@ -110,6 +181,7 @@ async function selectPlaylist({
   } catch (e) {
     console.error('[selection] feature/exposure load degraded:', e.message);
   }
+  if (aliases.size) exposure = expandServed(exposure, aliases);
   for (const track of pool) {
     const rk = recordingKeyOf(track);
     track.features = featuresOf(featureMap.get(rk));
@@ -139,6 +211,11 @@ async function selectPlaylist({
   // (mixedFamiliar=0 → empty playlist), even at full relaxation (the provider gate never relaxes).
   const filterProvider = crossPlatform ? null : provider;
   const excludeGenres = aiParams.exclude_genres || [];
+  // BE-835: an excluded style is held through every level of the ladder and the last resort, like the serve window: relaxing it would
+  // serve exactly what the person said no to.
+  const excludeStyles = Array.isArray(aiParams.exclude_styles) ? aiParams.exclude_styles : [];
+  // BE-897: the styles the person chose count in the score and are not "the same genre" for the diversity pick. Never a filter.
+  const chosenStyles = styleKeys(aiParams.chosen_styles).filter((k) => !excludeStyles.includes(k));
   const LADDER = [
     { excludeGenres, moodExcluded },                // L0 full
     { excludeGenres: [], moodExcluded },            // L1 drop genre excludes
@@ -152,6 +229,7 @@ async function selectPlaylist({
       moodExcluded: LADDER[level].moodExcluded,
       provider: filterProvider,
       excludeGenres: LADDER[level].excludeGenres,
+      excludeStyles,
       energyCeiling: null, // energy/tempo owned by the un-relaxable biosonic band
       targetConfidence: targets.confidence ?? 0,
     });
@@ -162,9 +240,9 @@ async function selectPlaylist({
   // L4 LAST RESORT — never serve an EMPTY playlist to a listener who HAS a library. When
   // every legal relaxation still yields nothing (their whole pool sits inside the serve
   // window — a heavily-served account), replay their OWN familiar tracks, ignoring the
-  // window: a repeat beats a "couldn't build a playlist" error. Scoped to FAMILIAR only —
-  // a just-served or forged DISCOVERY candidate is never resurrected (the blacklist stays
-  // impenetrable to smuggling), and a user with no library still (correctly) gets empty.
+  // window: a repeat beats a "couldn't build a playlist" error. L4 is scoped to FAMILIAR tracks:
+  // it never brings a served DISCOVERY candidate back. A listener with NO library has L5 below (BE-930),
+  // and only when the caller asks for it (after its one refresh brought nothing new).
   if (filtered.length === 0 && (musicProfile.library || []).length > 0) {
     const familiar = workingPool.filter(tr => !tr.isDiscovery);
     if (familiar.length) {
@@ -173,11 +251,22 @@ async function selectPlaylist({
         moodExcluded: new Set(),
         provider: filterProvider,
         excludeGenres: [],
+        excludeStyles,
         energyCeiling: null,
         targetConfidence: targets.confidence ?? 0,
       });
       relaxLevel = 4;
     }
+  }
+  // L5 (BE-930): how many candidates only the serve windows are holding back, told to the caller so it can ask for them to be replayed. Every other
+  // gate (provider, the excluded styles) is held; the genre excludes are not, as in L4.
+  let held = [];
+  if ((musicProfile.library || []).length === 0 && filtered.length < MIN_FILL(k)) {
+    const taken = new Set(filtered);
+    held = applyHardFilters(workingPool, {
+      hardExcluded: new Set(), moodExcluded: new Set(), provider: filterProvider, excludeGenres: [], excludeStyles, energyCeiling: null,
+      targetConfidence: targets.confidence ?? 0,
+    }).filter((tr) => !taken.has(tr));
   }
   mark('filters', t);
 
@@ -198,6 +287,7 @@ async function selectPlaylist({
       targets,
       maxAffinity,
       allowGenres: aiParams.allow_genres || [],
+      chosenStyles,
       exposure,
       targetMoodKey: moodKey,
       now,
@@ -224,7 +314,7 @@ async function selectPlaylist({
         key: s.track.canonicalKey ?? recordingKeyOf(s.track) ?? `#${i}`,
         served: s.total,
         shadow: scoreTrack(s.track, {
-          targets, maxAffinity, allowGenres: aiParams.allow_genres || [],
+          targets, maxAffinity, allowGenres: aiParams.allow_genres || [], chosenStyles,
           exposure, targetMoodKey: moodKey, now, version: shadowVersion,
         }).total,
       }));
@@ -271,7 +361,16 @@ async function selectPlaylist({
 
   // Stage 5: MMR diversity selection.
   t = Date.now();
-  const picks = select(selectable, { k });
+  // A set (a step) also reads the artist of a track in Spotify's own shape; a null step is today's selection exactly.
+  const pickSimilarity = variety != null ? similarityByArtistList : defaultSimilarity;
+  const mmr = {
+    lambda: lambdaOrDefault(variety),
+    ...(chosenStyles.length ? { similarity: withoutChosenGenres(pickSimilarity, chosenStyles) } : variety != null ? { similarity: similarityByArtistList } : {}),
+  };
+  // In a set, an artist's songs past the limit (the best ones are within it) are picked only when the others do not fill it.
+  const { within, over } = variety != null ? _underArtistCap(selectable, _artistCap(variety)) : { within: selectable, over: [] };
+  const picks = select(within, { ...mmr, k });
+  if (picks.length < k && over.length) picks.push(...select(over, { ...mmr, k: k - picks.length }));
   mark('mmr', t);
 
   // Stage 6: trajectory sequencing (W4-008). MMR chose WHICH tracks; this chooses the ORDER,
@@ -287,9 +386,17 @@ async function selectPlaylist({
   });
   mark('trajectory', t);
 
+  // The replayed songs follow the ones nobody has heard, oldest first: the arc is laid over the fresh part only.
+  const { songs: replay, closing } = replayServed && held.length
+    ? await _replayOldest({ userId, held, aliases, picked: ordered.map((p) => p.track), cap: CAP[variety] ?? Infinity, ...(variety != null ? { setCap: _artistCap(variety) } : {}), count: k - ordered.length, floor: MIN_FILL(k), now, playingId })
+    : { songs: [], closing: null };
+  if (replay.length) relaxLevel = 5;
+
   stageMs.total = Date.now() - t0;
   return {
-    tracks: ordered.map(p => p.track),
+    tracks: [...ordered.map(p => p.track), ...replay],
+    ...(closing ? { closing } : {}),
+    ...(reserve > 0 ? { reserve: _unpicked(scored, picks, reserve) } : {}),
     // W4-013 (B7) · the serve-time half of the write lane. NULL unless the overlay is switched
     // on — the same posture as the novelty telemetry, so a deployment that has not opted in sees
     // the pre-W4-013 return shape exactly. See `_gradientsOf` for why it is captured HERE.
@@ -298,6 +405,8 @@ async function selectPlaylist({
       poolSize: pool.length,
       afterFilters: filtered.length,
       relaxLevel,
+      ...(held.length ? { held: held.length } : {}),
+      ...(replay.length ? { replayed: replay.length } : {}),
       degraded,
       featured,
       banded: banded.length,
@@ -435,4 +544,10 @@ function _gradientsOf(picks, table) {
   return out;
 }
 
-module.exports = { selectPlaylist };
+// BE-417: the best-scored survivors that were not chosen; the same filters and band as the chosen ones.
+function _unpicked(scored, picks, n) {
+  const chosen = new Set(picks.map((p) => p.track));
+  return scored.filter((s) => !chosen.has(s.track)).sort((a, b) => b.total - a.total).slice(0, n).map((s) => s.track);
+}
+
+module.exports = { selectPlaylist, MIN_FILL };

@@ -28,6 +28,8 @@ jest.mock('../app/config/redis', () => {
     __keys: keys,
     scan: async (_cursor, _m, pattern) => ['0', [...keys].filter((k) => globToRegex(pattern).test(k))],
     del: async (...args) => args.reduce((n, k) => n + (keys.delete(k) ? 1 : 0), 0),
+    // The keys here hold no values; a disconnect first reads the user's set index (RA-1, #379), and no set plays.
+    get: async () => null,
   };
   return { getRedis: () => fake, __fake: fake };
 });
@@ -230,7 +232,7 @@ describe('spotifyDisconnect — logs carry counts only (M10)', () => {
     await spotifyDisconnect({ user: await authUser(userId) }, makeRes(), jest.fn());
 
     const erasure = lines.filter((l) => l.includes('[spotifyErasure]'));
-    expect(erasure).toEqual([expect.stringMatching(/^\[spotifyErasure\] sessions=2 serveEvents=3 profiles=1 unclassified=1 redisKeys=5$/)]);
+    expect(erasure).toEqual([expect.stringMatching(/^\[spotifyErasure\] sessions=2 serveEvents=3 profiles=1 unclassified=1 momentTracks=0 redisKeys=5$/)]);
     const all = lines.join('\n');
     for (const secret of [...CONTENT, String(userId)]) expect(all).not.toContain(secret);
   });

@@ -32,7 +32,7 @@ function makeClient(store: ReturnType<typeof makeStore>) {
     getAccessToken: () => 'a', refreshToken: async () => 'b',
     getEmotionIntent: () => {
       const e = store.getState().emotion;
-      return { taps: e.taps, textPrompt: e.textPrompt, activity: e.activity };
+      return { taps: e.taps, activity: e.activity };
     },
     onPlaylist: jest.fn(), onLoggedOut: jest.fn(),
   });
@@ -53,13 +53,13 @@ describe('ATTACK 1: prompt overflow / injection cannot bloat state, MMKV, or the
     // persisted MMKV blob bounded (~cap + JSON key overhead, NOT the 50k blob)
     expect(serializeForPersist(store.getState().emotion).length).toBeLessThan(MAX_PROMPT_LENGTH + 200);
 
-    // socket payload bounded — the 50k blob never crosses the wire
+    // the socket payload carries no prompt at all — the 50k blob never crosses the wire (owner ruling 2026-12-22)
     const { client, created } = makeClient(store);
     client.connect();
     created[0].emitted.length = 0;
     client.requestPlaylist();
     const emotion = created[0].emitted.find((e) => e.event === 'emotion_update');
-    expect(emotion?.payload.textPrompt.length).toBeLessThanOrEqual(MAX_PROMPT_LENGTH);
+    expect(emotion?.payload).not.toHaveProperty('textPrompt');
   });
 });
 
@@ -106,7 +106,7 @@ describe('ATTACK 3: spam activity + prompt as a generation fires', () => {
     client.requestPlaylist(); // fires at THIS instant
 
     const emotion = created[0].emitted.find((e) => e.event === 'emotion_update');
-    expect(emotion?.payload).toEqual({ taps: [{ x: 0.3, y: 0.3 }], textPrompt: 'calm now', activity: 'resting' });
+    expect(emotion?.payload).toEqual({ taps: [{ x: 0.3, y: 0.3 }], activity: 'resting' });
   });
 });
 

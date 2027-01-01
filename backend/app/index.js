@@ -114,7 +114,36 @@ app.use('/api/discovery',    discoveryRouter);
 app.use('/api/consent',      consentRouter);
 app.use('/api/webhooks',     require('./routes/webhooks'));
 
-app.get('/health', (req, res) => res.json({ status: 'ok', ts: Date.now() }));
+// Seam SM-1: one routes file per track (set = track 3, offers = track 4, account = track 6), each an array of
+// { path, router }, required by literal path so the source guards can follow every module. Mounted under /api in
+// that order, after the routers above and ahead of the error handler. A track adds routes there, never here.
+// A malformed entry stops the boot.
+const MOUNT_PATH = /^(\/[a-z0-9][a-z0-9_-]*)+$/;
+function loadMounts(target, groups) {
+  const mounted = [];
+  for (const { file, mounts } of groups) {
+    if (!Array.isArray(mounts)) throw new Error(`mounts.d/${file}.js must export an array of { path, router }`);
+    mounts.forEach((m, i) => {
+      if (typeof m?.path !== 'string' || !MOUNT_PATH.test(m.path) || typeof m.router !== 'function') {
+        throw new Error(`mounts.d/${file}.js[${i}] must be { path: '/segment[/segment]', router }`);
+      }
+      target.use(`/api${m.path}`, m.router);
+      mounted.push({ file, path: m.path });
+    });
+  }
+  return mounted;
+}
+const mounted = loadMounts(app, [
+  { file: 'set', mounts: require('./routes/mounts.d/set') },
+  { file: 'offers', mounts: require('./routes/mounts.d/offers') },
+  { file: 'account', mounts: require('./routes/mounts.d/account') },
+]);
+
+// The version gate's server half (docs/contracts/http.md H-60): the oldest app build this server accepts, when
+// MIN_APP_BUILD names one. The route stays unauthenticated and cheap: two small string reads, no database.
+const minVersion = require('./config/minVersion');
+minVersion.warnIfMalformed();
+app.get('/health', (req, res) => res.json({ status: 'ok', ts: Date.now(), ...minVersion.readMinVersion().fields }));
 
 // Standing Spotify-ToS leak monitor (ADR 0011): non-destructive count of any spotify:-keyed
 // rows still in the global caches. Must read zero post-containment/purge; returns 503 (so an
@@ -241,7 +270,7 @@ async function start() {
 //
 // `require.main === module` is true for `node app/index.js` (npm start, the Dockerfile) and
 // false when a test requires it, so production behaviour is byte-identical.
-module.exports = { app, start };
+module.exports = { app, start, loadMounts, mounted };
 
 if (require.main === module) {
   start().catch(err => {

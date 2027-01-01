@@ -3,9 +3,9 @@ import path from 'path';
 import { HEALTH_PERMISSIONS } from '../permissions';
 
 // Wave 6 T3 — Health Connect scope minimization. Compliance rule: request ONLY the
-// permissions a shipped feature actually reads. The medical-profile pipeline reads
-// HeartRate / HRV / SleepSession / RestingHeartRate (fetchHistory + live restFallback),
-// spanning >30 days (needs ReadHealthDataHistory). OxygenSaturation, RespiratoryRate and
+// permissions a shipped feature actually reads. Since DEC-212 (R-15) that is heart rate only:
+// HeartRate and RestingHeartRate (fetchHistory + live restFallback), over 30 days, which needs no
+// ReadHealthDataHistory. Sleep and HRV are no longer read. OxygenSaturation, RespiratoryRate and
 // the READ_HEALTH_DATA_IN_BACKGROUND scope have ZERO readers anywhere in the app — they
 // must not be requested.
 const recordTypes = HEALTH_PERMISSIONS.map((p: any) => p.recordType);
@@ -18,7 +18,7 @@ const manifest = fs.readFileSync(
 describe('HEALTH_PERMISSIONS — scope minimization', () => {
   it('requests every record type that has a real reader', () => {
     expect(recordTypes).toEqual(expect.arrayContaining([
-      'HeartRate', 'HeartRateVariabilityRmssd', 'SleepSession', 'RestingHeartRate', 'ReadHealthDataHistory',
+      'HeartRate', 'RestingHeartRate',
     ]));
   });
 
@@ -43,9 +43,12 @@ describe('AndroidManifest health permissions mirror the minimized set', () => {
 
   it('still declares the consumed scopes', () => {
     expect(declares('READ_HEART_RATE')).toBe(true);
-    expect(declares('READ_HEART_RATE_VARIABILITY')).toBe(true);
-    expect(declares('READ_SLEEP')).toBe(true);
     expect(declares('READ_RESTING_HEART_RATE')).toBe(true);
-    expect(declares('READ_HEALTH_DATA_HISTORY')).toBe(true);
+  });
+
+  it('declares none of the scopes DEC-212 removed (R-14): sleep, HRV, >30-day history', () => {
+    expect(declares('READ_SLEEP')).toBe(false);
+    expect(declares('READ_HEART_RATE_VARIABILITY')).toBe(false);
+    expect(declares('READ_HEALTH_DATA_HISTORY')).toBe(false);
   });
 });

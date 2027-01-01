@@ -20,6 +20,11 @@
 // multi-day replay finishes in milliseconds of real wall-clock time and the temporal layer sees
 // a Δt of ~0 on every reading, which would make every dwell/hysteresis assertion meaningless).
 
+// DEC-208 / R-02 (2026-12-17): a socket reading no longer reaches liveStateAdapter, so the socket lane advances
+// no affect posterior. The soak and the injectSimTime pins below now assert that: every persona replays end to
+// end, every reading is acked and persisted by the batch lane, memory stays bounded, and the socket lane
+// resolves no taxonomy state at all, with or without simulated time.
+
 process.env.NODE_ENV = 'test';
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
@@ -31,7 +36,7 @@ jest.mock('../app/config/redis', () => ({ getRedis: jest.fn(), createConnection:
 // ── Outbound generation boundary only (same set as sim.replay.integration.test.js) ──────────
 jest.mock('../app/services/spotify', () => ({
   getValidToken: jest.fn(), getRecommendations: jest.fn(), fetchVibeDiscovery: jest.fn(),
-  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true),
+  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false),
   markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({
@@ -93,7 +98,7 @@ const { STATES } = require('../app/agents/runtime/knowledge/stateTaxonomy');
 
 const BiometricLog = require('../app/models/BiometricLog');
 const MedicalProfile = require('../app/models/MedicalProfile');
-const { _resetDebounceState } = require('../app/sockets/biometricHandler');
+const { _resetDebounceState, _settleLiveWrites } = require('../app/sockets/biometricHandler');
 const { pinWallClock } = require('./helpers/fixtureClock');
 
 jest.setTimeout(180000);
@@ -119,6 +124,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await _settleLiveWrites();
   await mongoose.disconnect();
   await mem.stop();
 });
@@ -129,8 +135,11 @@ beforeEach(async () => {
   getRedis.mockReturnValue(fakeRedis());
 });
 
-afterEach(() => {
+afterEach(async () => {
   jest.useRealTimers();
+  // A live reading's write (and its compensating delete) is fire-and-forget. Each test waits for its own, so none
+  // lands after the next test's cleanup or after the database closes (it then logs after the suite is done).
+  await _settleLiveWrites();
   _resetDebounceState();
 });
 
@@ -154,7 +163,7 @@ describe('replaySocketLane — onEvent + injectSimTime (W4-015 additions)', () =
     expect(seen.map((s) => s.atMs)).toEqual(run.socket.events.slice(0, 5).map((e) => e.atMs));
   });
 
-  test('injectSimTime stamps the affect posterior with the EVENT timestamp, not wall-clock time', async () => {
+  test('with injectSimTime the socket lane leaves no affect posterior (DEC-208)', async () => {
     const run = generate({
       persona: 'athlete', seed: 2, startAt: T0, days: 1, sampleIntervalSec: 300,
     });
@@ -168,15 +177,10 @@ describe('replaySocketLane — onEvent + injectSimTime (W4-015 additions)', () =
     closeReplaySocket(socket);
 
     const lastEv = run.socket.events[2];
-    const carried = await peekAffectState(uid, { now: lastEv.atMs });
-    expect(carried).not.toBeNull();
-    // T0 is 2026-07-06 — months before the real clock the test executes under. If the posterior
-    // had been stamped with `Date.now()` instead of the injected sim time, this delta would be
-    // enormous rather than a few minutes.
-    expect(Math.abs(carried.lastAtMs - lastEv.atMs)).toBeLessThan(10 * 60 * 1000);
+    expect(await peekAffectState(uid, { now: lastEv.atMs })).toBeNull();
   });
 
-  test('without injectSimTime (default), the affect posterior is stamped with real wall-clock time', async () => {
+  test('without injectSimTime (default) the socket lane leaves no affect posterior either (DEC-208)', async () => {
     const run = generate({
       persona: 'athlete', seed: 3, startAt: T0, days: 1, sampleIntervalSec: 300,
     });
@@ -197,10 +201,8 @@ describe('replaySocketLane — onEvent + injectSimTime (W4-015 additions)', () =
     const after = Date.now();
     closeReplaySocket(socket);
 
-    const carried = await peekAffectState(uid, { now: after });
-    expect(carried).not.toBeNull();
-    expect(carried.lastAtMs).toBeGreaterThanOrEqual(before);
-    expect(carried.lastAtMs).toBeLessThanOrEqual(after);
+    expect(after).toBeGreaterThanOrEqual(before);
+    expect(await peekAffectState(uid, { now: after })).toBeNull();
   });
 
   test('rejects an unknown lane exactly as before (contract unchanged by the new options)', async () => {
@@ -234,7 +236,7 @@ describe('full-stack soak (W4-015)', () => {
     }
   });
 
-  test('every persona in scope resolves a taxonomy-state dwell histogram with bounded transitions and memory', async () => {
+  test('every persona in scope replays end to end with bounded memory, and the socket lane resolves no taxonomy state (DEC-208)', async () => {
     const ids = soakPersonaScope().ids;
     const seedDwell = () => Object.fromEntries(STATES.map((s) => [s.id, 0]));
     const totalStateDwell = seedDwell();
@@ -306,15 +308,10 @@ describe('full-stack soak (W4-015)', () => {
     //    not the scope order and was never promised to be.
     expect([...perPersona.map((p) => p.personaId)].sort()).toEqual([...ids].sort());
 
-    // ── every persona actually resolved a taxonomy state on at least some readings
+    // ── DEC-208: no socket reading reaches the posterior, so no persona resolves a state or flaps.
     for (const p of perPersona) {
-      expect(p.resolved).toBeGreaterThan(0);
-    }
-
-    // ── no pathological label flap: a 5-minute cadence against 3-30 minute dwell priors must
-    //    transition on far fewer readings than it resolves a state at all.
-    for (const p of perPersona) {
-      expect(p.transitions).toBeLessThan(p.resolved);
+      expect(p.resolved).toBe(0);
+      expect(p.transitions).toBe(0);
     }
 
     // ── the batch lane landed real rows for every persona too (the OTHER ingest lane a soak
@@ -338,6 +335,6 @@ describe('full-stack soak (W4-015)', () => {
     //    everyone; the full population is held to a strictly higher bar than the pair, so
     //    shrinking the default budget cannot quietly weaken what RUN_SOAK=1 proves.
     const hit = Object.entries(totalStateDwell).filter(([, n]) => n > 0).map(([id]) => id);
-    expect(hit.length).toBeGreaterThan(soakPersonaScope().full ? 2 : 1);
+    expect(hit).toEqual([]);
   }, 150000);
 });

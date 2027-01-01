@@ -11,7 +11,9 @@
 //
 // What is stored: the tagged, taste-filtered Spotify candidates, reduced to what the pipeline reads
 // from one — the track id and URI, its name, its artists' ids and names, and the genre tags the mixer
-// matched it on. No album, artwork, preview, popularity or market data. Nothing health-derived: the
+// matched it on, and (BE-717) the track's cover as ONE URL string: the album image at least 300 px wide
+// (the smallest such), only when it is https://i.scdn.co/..., and never image bytes. The raw `album`
+// object is not kept. No other album field, preview, popularity or market data. Nothing health-derived: the
 // requests that fill it carry no health value (BE-231's fence), and the heart rate never chooses
 // what is kept. The window is short on purpose (Spotify's developer terms: cache content only as long
 // as the service needs it), and it is a constant with no env override.
@@ -30,6 +32,7 @@
 // that keeps them never gives them more than their 6 hours.
 
 const { getRedis } = require('../../config/redis');
+const { artOf } = require('../../utils/trackArt');
 
 const DISCOVERY_CACHE_TTL_S = 6 * 3600;
 // The handler over-fetches 60 candidates (DISCOVERY_FETCH_LIMIT); room for a little more, never a dump.
@@ -67,6 +70,7 @@ function _project(t) {
   const artists = (Array.isArray(t.artists) ? t.artists : [])
     .filter((a) => a && typeof a === 'object')
     .map((a) => ({ id: _str(a.id), name: _str(a.name) }));
+  const art = artOf(t);
   return {
     id,
     uri: _str(t.uri),
@@ -75,6 +79,9 @@ function _project(t) {
     provider: 'spotify',
     artistIds: _strings(t.artistIds),
     genres: _strings(t.genres),
+    // Present only when the track has a valid cover: a row written before this field, and one with no
+    // cover, read the same (no key).
+    ...(art ? { art } : {}),
   };
 }
 

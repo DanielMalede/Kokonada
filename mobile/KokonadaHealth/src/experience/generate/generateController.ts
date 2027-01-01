@@ -65,7 +65,8 @@ export class GenerateController {
 
   private hasEmotionInput(): boolean {
     const e = this.deps.store.getState().emotion;
-    return e.taps.length > 0 || e.activity !== null || e.textPrompt.trim().length > 0;
+    // MB-491: typed text is no intent: it shapes nothing and is never sent (owner ruling 2026-12-22).
+    return e.taps.length > 0 || e.activity !== null;
   }
 
   private liveHr(): number | null {

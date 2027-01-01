@@ -13,7 +13,7 @@
 // End to end: a Health Connect user who also connected Garmin, after Garmin's 14-day push (the last day through
 // the REAL webhook controller), the recompute the stores queued (run by the REAL worker) and the REAL daily
 // analysis, is served exactly what a Health Connect-only control is: computeBaselines, the profile scalars, the
-// state vector, the affect posterior, the MorningState, buildTargets and resolveBiometricContext are equal, and
+// state vector, the affect posterior, the MorningState and buildTargets are equal (resolveBiometricContext is deleted, DEC-208), and
 // so are the Groq request and the Spotify query (a guard: those two are equal without the fence too). A Live
 // socket sees nothing of the push. The phone's live lane and the Health Connect lane are untouched. With the
 // fence opened (the permitted control), Garmin's values move all of it again, so the equalities are the fence's.
@@ -73,7 +73,8 @@ jest.mock('../app/config/redis', () => {
     async ttl() { return 3600; },
     async del(...ks) { return ks.flat().reduce((n, k) => n + ((strings.delete(k) | zsets.delete(k)) ? 1 : 0), 0); },
     async scan(_c, _m, pattern) { const re = glob(pattern); return ['0', keys().filter((k) => re.test(k))]; },
-    async zadd(k, score, member) { if (!zsets.has(k)) zsets.set(k, new Map()); zsets.get(k).set(member, Number(score)); return 1; },
+    async zadd(k, ...rest) { if (!zsets.has(k)) zsets.set(k, new Map()); for (let i = 0; i < rest.length; i += 2) zsets.get(k).set(rest[i + 1], Number(rest[i])); return rest.length / 2; }, // real ZADD: score and member pairs (BE-899 writes one per key)
+    async renamenx(from, to) { if (zsets.has(to)) return 0; zsets.set(to, zsets.get(from)); zsets.delete(from); return 1; }, // BE-910
     async zremrangebyscore(k, _min, max) {
       const z = zsets.get(k); if (!z) return 0;
       let n = 0; for (const [m, sc] of z) if (sc <= Number(max)) { z.delete(m); n += 1; }
@@ -115,7 +116,8 @@ const dailyAnalysisWorker = require('../app/workers/dailyAnalysis.worker');
 const { buildTargets } = require('../app/services/generation/targetsBuilder');
 const { buildEmotionPlaylist } = require('../app/services/geminiEngine');
 const { garminWebhook } = require('../app/controllers/integrationsController');
-const { registerBiometricHandler, resolveBiometricContext, _resetDebounceState } = require('../app/sockets/biometricHandler');
+const biometricHandler = require('../app/sockets/biometricHandler');
+const { registerBiometricHandler, _resetDebounceState } = biometricHandler;
 const { CURRENT_CONSENT_VERSION, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consentState');
 
 jest.setTimeout(180000);
@@ -126,6 +128,9 @@ beforeAll(async () => {
   await mongoose.connect(mem.getUri(), { dbName: 'kokonada_garmin_music_fence' });
 });
 afterAll(async () => {
+  // BE-842: a reading pushed above starts a fire-and-forget live write (biometricHandler); let it finish before the database goes,
+  // or it logs "Cannot log after tests are done" ten seconds later in whatever file runs then (the same cure as sim.replay, BE-813).
+  await biometricHandler._settleLiveWrites();
   await mongoose.disconnect();
   await mem.stop();
 });
@@ -172,7 +177,8 @@ const fullPush = (shift = 0) => [
   },
   { type: 'pulseox', summary: { startTimeInSeconds: MIDNIGHT + shift, timeOffsetSpo2Values: { 0: 95, 60: 96 } } },
 ];
-const FULL_PUSH_ADMITTED = 8;
+// R-11 (DEC-211): of the full push only the dailies' resting heart rate leaves the normaliser.
+const FULL_PUSH_ADMITTED = 1;
 
 const grant = (userId, consentVersion = CURRENT_CONSENT_VERSION) => ConsentRecord.create({
   userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion, status: 'granted', grantedAt: new Date(),
@@ -294,7 +300,8 @@ function garminDay(d) {
     },
   ];
 }
-const GARMIN_DAY_ADMITTED = 30 + 1 + 1 + 3;
+// R-11: one resting heart rate a day; the per-minute samples, the HRV and the night are dropped at the normaliser.
+const GARMIN_DAY_ADMITTED = 1;
 
 let seq = 0;
 async function account(tag, { garmin = false } = {}) {
@@ -408,7 +415,9 @@ describe('layer 2 — the read filter: Garmin rows already in VitalSample never 
     expect(got).toEqual(want);
   });
 
-  it('the daily analysis with the Garmin rows present writes the control\'s MorningState', async () => {
+  // R-16 (DEC-212): the daily analysis writes no MorningState any more; what it still writes is the baseline it
+  // refreshes, so that is what must equal the control's.
+  it('the daily analysis with the Garmin rows present refreshes the control\'s baselines and writes no MorningState', async () => {
     freezeClock();
     const wearer = await account('l2-da-wearer', { garmin: true });
     const control = await account('l2-da-control');
@@ -417,9 +426,11 @@ describe('layer 2 — the read filter: Garmin rows already in VitalSample never 
 
     await dailyAnalysisWorker.process({ data: { now: NOW } });
 
-    const want = await morningOf(control.userId);
-    expect(want).toHaveLength(1);
-    expect(await morningOf(wearer.userId)).toEqual(want);
+    expect(await morningOf(control.userId)).toEqual([]);
+    expect(await morningOf(wearer.userId)).toEqual([]);
+    const want = await baselinesOf(control.userId);
+    expect(want.coverage?.hrvDays ?? 0).toBeGreaterThan(0);
+    expect(await baselinesOf(wearer.userId)).toEqual(want);
   });
 
   it('the permitted control: with the fence open, the same rows DO move the baselines (the filter is the difference)', async () => {
@@ -495,12 +506,12 @@ describe('end to end — a Health Connect user who also connected Garmin is serv
     expect(await affectOf(wearer.userId)).toEqual(affect);
   });
 
-  it('the MorningState the daily analysis writes equals the control\'s', async () => {
+  it('the daily analysis writes no MorningState for either (R-16), and leaves the wearer\'s baselines equal to the control\'s', async () => {
     const { wearer, control } = await scenario();
 
-    const want = await morningOf(control.userId);
-    expect(want).toHaveLength(1);
-    expect(await morningOf(wearer.userId)).toEqual(want);
+    expect(await morningOf(control.userId)).toEqual([]);
+    expect(await morningOf(wearer.userId)).toEqual([]);
+    expect(await baselinesOf(wearer.userId)).toEqual(await baselinesOf(control.userId));
   });
 
   it.each([['calm'], ['energize'], [null]])('buildTargets at a fixed now, mood %p, equals the control\'s', async (moodKey) => {
@@ -512,12 +523,13 @@ describe('end to end — a Health Connect user who also connected Garmin is serv
     expect(got).toEqual(want);
   });
 
-  it('resolveBiometricContext, the stored vitals a generation is shaped by, equals the control\'s', async () => {
+  // DEC-208 (2026-12-17): resolveBiometricContext, which handed a generation the stored vitals, is deleted, so no
+  // stored vital of either account can reach a set; with the fence closed the two stored profiles are equal too.
+  it('no generation reads the stored vitals any more: resolveBiometricContext is gone, and the stored profiles are equal', async () => {
     const { wearer, control } = await scenario();
 
-    const want = await resolveBiometricContext(control.userId, 88);
-    expect(want).toEqual(expect.objectContaining({ restingHeartRate: expect.any(Number), hrv: expect.any(Number) }));
-    expect(await resolveBiometricContext(wearer.userId, 88)).toEqual(want);
+    expect(biometricHandler).not.toHaveProperty('resolveBiometricContext');
+    expect(await profileOf(wearer.userId)).toEqual(await profileOf(control.userId));
   });
 
   // A guard, said plainly: since BE-221 and BE-231 no health value reaches Groq or Spotify at all, so these two
@@ -536,7 +548,7 @@ describe('end to end — a Health Connect user who also connected Garmin is serv
       const keysBefore = new Set(redis.keys());
       const out = await buildEmotionPlaylist({
         musicProfile, emotionTaps: [{ x: 0.4, y: 0.6 }], textPrompt: 'focus', activity: 'working',
-        biometricContext: await resolveBiometricContext(userId, 88), fetchTracks, seed: 'be245-fixed',
+        biometricContext: await profileOf(userId), fetchTracks, seed: 'be245-fixed', // an old caller's extra: dropped unread
       });
       for (const k of redis.keys()) if (!keysBefore.has(k)) redis.strings.delete(k);
       return {
@@ -608,7 +620,9 @@ describe('end to end — a Health Connect user who also connected Garmin is serv
     expect(rows).toBe(1);
   });
 
-  it('the permitted control: with the fence open, Garmin\'s push is stored, queued, and moves what the wearer is served', async () => {
+  // DEC-208: with the fence open Garmin's data really is stored and queued (the control is live), and it still
+  // moves nothing a set is built from, because the targets no longer read stored health at all.
+  it('the permitted control: with the fence open, Garmin\'s push is stored and queued, and still moves nothing served', async () => {
     fenceControl.open = true;
     const { wearer, control, queuedByGarmin } = await scenario();
 
@@ -617,7 +631,6 @@ describe('end to end — a Health Connect user who also connected Garmin is serv
     expect(await baselinesOf(wearer.userId)).not.toEqual(await baselinesOf(control.userId));
     expect(await profileOf(wearer.userId)).not.toEqual(await profileOf(control.userId));
     expect(await buildTargets({ userId: String(wearer.userId), moodKey: 'calm', now: NOW }))
-      .not.toEqual(await buildTargets({ userId: String(control.userId), moodKey: 'calm', now: NOW }));
-    expect(await resolveBiometricContext(wearer.userId, 88)).not.toEqual(await resolveBiometricContext(control.userId, 88));
+      .toEqual(await buildTargets({ userId: String(control.userId), moodKey: 'calm', now: NOW }));
   });
 });

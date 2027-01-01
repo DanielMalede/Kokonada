@@ -272,9 +272,10 @@ function coverageGaps(b: Buffer, required: readonly number[]): string[] | string
 
 const span = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const niqqudIn = (s: string) =>
-  [...new Set((s.match(/[ְ-ׇ]/g) ?? []).map((c) => c.codePointAt(0) as number))].sort((a, b) => a - b);
+  [...new Set((s.match(/[ְ-ֽֿ-ׇ]/g) ?? []).map((c) => c.codePointAt(0) as number))].sort((a, b) => a - b);
 const isTestFile = (f: string) => /\/__tests__\/|\.test\.[cm]?[jt]sx?$/.test(f);
-/** The niqqud the copy uses: each point of U+05B0–U+05C7 the app's own source holds, its tests left out. */
+/** The niqqud the copy uses: each point of U+05B0–U+05C7 the app's own source holds, its tests left out. U+05BE, inside that
+ *  range, is no point: it is the maqaf, a hyphen, and CMP122_REQUIRED asks every face for it by name. */
 const COPY_NIQQUD = niqqudIn(TEXT_FILES.filter((f) => f.startsWith(`${APP}src/`) && !isTestFile(f)).map(text).join('\n'));
 /** The punctuation right-to-left strings use, with the copy rules' ellipsis (U+2026); the copy has no "!". */
 const RTL_PUNCTUATION = [...' .,:;?()-\'"/%…'].map((c) => c.codePointAt(0) as number);
@@ -552,6 +553,9 @@ describe('each font file in the app covers the Hebrew the copy needs (CMP-122)',
     expect(COPY_NIQQUD).toEqual([]);
     // shalom with its points: shin, qamats, shin dot, lamed, vav, holam, final mem. The scan finds the three points.
     expect(niqqudIn('שָׁלוֹם')).toEqual([0x05b8, 0x05b9, 0x05c1]);
+    // The maqaf of a Hebrew compound is punctuation, and every face must have it.
+    expect(niqqudIn('בית־ספר')).toEqual([]);
+    expect(CMP122_REQUIRED).toContain(0x05be);
   });
 
   it('reads coverage from a format 4 and a format 12 cmap alike, and names each code point missing', () => {

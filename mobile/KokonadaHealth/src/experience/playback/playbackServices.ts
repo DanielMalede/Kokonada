@@ -78,7 +78,7 @@ export const kokoSocket = new KokonadaSocket({
   isSessionActive: () => authSession.hasSession(),
   getEmotionIntent: () => {
     const e = store.getState().emotion;
-    return { taps: e.taps, textPrompt: e.textPrompt, activity: e.activity };
+    return { taps: e.taps, activity: e.activity };
   },
   // (C-P3-2, RA-55; R2, P2-I A; RA-120) No haptic on any playlist_ready: the commit haptic is SessionPort's own.
   onPlaylist: (payload) => { generationStatusStore.getState().settle(); playbackErrorStore.getState().clear(); void orchestrator.handlePlaylist(payload); },

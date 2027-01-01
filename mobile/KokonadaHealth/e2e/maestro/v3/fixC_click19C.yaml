@@ -1,0 +1,36 @@
+# Port of docs/build-plan/tests/fixC_click19C.js, the parts a black-box flow can drive.
+#   1  a no-learn set says so at its end and asks nothing — ported.
+#   2  editing the next set while playing leaves the playing set — ported through the end button's wording
+#      (the remaining-time line "נשארו N דק׳" is not built yet).
+#   10 leaving "ואיך עכשיו?" for another screen cancels it — ported.
+#   3–9, 11 need offers from a strap, the notification shade, the lock screen, Garmin-only state or sign-out —
+#      not portable here; 3–5 are pinned in src/state/v3/__tests__/appStore.consent.test.ts.
+appId: com.kokonadahealth
+name: v3 fixC_click19C (1, 2, 10)
+---
+- runFlow: subflows/onboard_to_board.yaml
+- tapOn: "הסט הבא: אורך וכיוון"
+- tapOn: "20 דק׳"
+- tapOn: "לא ללמוד מהסט הבא"
+- tapOn: "לשמור לסט הבא"
+- runFlow: subflows/tap_and_play.yaml
+# 2: change the next set while this one plays
+- tapOn: "עכשיו"
+- tapOn: "הסט הבא: אורך וכיוון"
+- tapOn: "40 דק׳"
+- tapOn: "לשמור לסט הבא"
+- tapOn: "עכשיו"
+- assertVisible: "לכוון מהשיר הבא"
+- extendedWaitUntil:
+    visible: "הסט הסתיים. מהסט הזה Kokonada לא לומדת."
+    timeout: 1500000
+# 1: no question in a no-learn set
+- assertNotVisible: "הסט הסתיים. הוא התאים לרגע?"
+# 2: the next plan differs from the played one
+- assertVisible: "עוד 40 דק׳ · לפי הסט הבא"
+# 10: leaving "ואיך עכשיו?" cancels it
+- tapOn: "ואיך עכשיו?"
+- assertVisible: "ואיך עכשיו?"
+- tapOn: "ארכיון"
+- tapOn: "עכשיו"
+- assertNotVisible: "לשמור עם הרגע"

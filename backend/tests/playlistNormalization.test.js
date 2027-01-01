@@ -24,14 +24,14 @@ const REAL_SPOTIFY_URI = 'spotify:track:7ouMYWpwJ422jRcDASZB7P';
 
 describe('toClientTrack — provider-correct normalization', () => {
   it('reconstructs a Spotify URI for an untagged library track (legacy entry)', () => {
-    expect(toClientTrack({ id: 'lib-1', name: 'Familiar 1' }, 'spotify')).toMatchObject({
-      id: 'lib-1', uri: 'spotify:track:lib-1', title: 'Familiar 1',
+    expect(toClientTrack({ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }, 'spotify')).toMatchObject({
+      id: 'lib1ZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:lib1ZZZZZZZZZZZZZZZZZZ', title: 'Familiar 1',
     });
   });
 
   it('reconstructs a Spotify URI for a track explicitly tagged provider=spotify', () => {
-    expect(toClientTrack({ id: 'abc', provider: 'spotify', name: 'X' }, 'spotify').uri)
-      .toBe('spotify:track:abc');
+    expect(toClientTrack({ id: 'abcZZZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'X' }, 'spotify').uri)
+      .toBe('spotify:track:abcZZZZZZZZZZZZZZZZZZZ');
   });
 
   it('DROPS a youtube_music-tagged familiar track in a Spotify session (the prod bug)', () => {
@@ -43,17 +43,17 @@ describe('toClientTrack — provider-correct normalization', () => {
   });
 
   it('passes a real Spotify URI through unchanged', () => {
-    expect(toClientTrack({ id: 'x', uri: REAL_SPOTIFY_URI, name: 'Y' }, 'spotify').uri)
+    expect(toClientTrack({ id: 'xZZZZZZZZZZZZZZZZZZZZZ', uri: REAL_SPOTIFY_URI, name: 'Y' }, 'spotify').uri)
       .toBe(REAL_SPOTIFY_URI);
   });
 
   it('maps name/artists fallbacks for Spotify recommendation objects', () => {
-    const rec = { id: 'z', uri: REAL_SPOTIFY_URI, name: 'Song', artists: [{ name: 'Band' }] };
+    const rec = { id: 'zZZZZZZZZZZZZZZZZZZZZZ', uri: REAL_SPOTIFY_URI, name: 'Song', artists: [{ name: 'Band' }] };
     expect(toClientTrack(rec, 'spotify')).toMatchObject({ title: 'Song', artist: 'Band' });
   });
 
   it('falls back to Unknown title/artist when both are missing', () => {
-    expect(toClientTrack({ id: 'q', uri: REAL_SPOTIFY_URI }, 'spotify')).toMatchObject({
+    expect(toClientTrack({ id: 'qZZZZZZZZZZZZZZZZZZZZZ', uri: REAL_SPOTIFY_URI }, 'spotify')).toMatchObject({
       title: 'Unknown title', artist: 'Unknown artist',
     });
   });
@@ -68,16 +68,43 @@ describe('toClientTrack — provider-correct normalization', () => {
   });
 });
 
+// RA-11: the Spotify sink plays spotify:track: URIs and nothing else. A track that already carries a
+// URI of another scheme (a youtube: key, an album, another provider's) never reaches playlist_ready.
+describe('toClientTrack — the Spotify sink accepts only spotify:track: URIs (RA-11)', () => {
+  it.each([
+    ['a youtube: uri', 'youtube:dQw4w9WgXcQ'],
+    ['a spotify album uri', 'spotify:album:4aawyAB9vmqN3uQ7FjRGTy'],
+    ['a spotify playlist uri', 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M'],
+    ['a recordingKey-shaped value', 'spotify:abc'],
+    ['another provider\'s uri', 'apple:track:12345'],
+    ['an https link', 'https://open.spotify.com/track/7ouMYWpwJ422jRcDASZB7P'],
+    ['an empty-ish value', 'spotify:track:'],
+  ])('drops %s', (_name, uri) => {
+    expect(toClientTrack({ id: 'xZZZZZZZZZZZZZZZZZZZZZ', uri, name: 'Y' }, 'spotify')).toBeNull();
+    expect(toClientTracks([{ id: 'xZZZZZZZZZZZZZZZZZZZZZ', uri, name: 'Y' }, { id: 'okZZZZZZZZZZZZZZZZZZZZ', uri: REAL_SPOTIFY_URI }], 'spotify').map((t) => t.uri))
+      .toEqual([REAL_SPOTIFY_URI]);
+  });
+
+  it('keeps a spotify:track: uri and still rebuilds one from a bare id', () => {
+    expect(toClientTrack({ id: 'xZZZZZZZZZZZZZZZZZZZZZ', uri: REAL_SPOTIFY_URI }, 'spotify').uri).toBe(REAL_SPOTIFY_URI);
+    expect(toClientTrack({ id: 'bare1ZZZZZZZZZZZZZZZZZ' }, 'spotify').uri).toBe('spotify:track:bare1ZZZZZZZZZZZZZZZZZ');
+  });
+
+  it('does not change the YouTube sink: it keeps its own youtube: uri', () => {
+    expect(toClientTrack({ id: 'yt1', uri: 'youtube:yt1', name: 'Z' }, 'youtube')).toMatchObject({ uri: 'youtube:yt1' });
+  });
+});
+
 describe('toClientTracks — filtering', () => {
   it('filters out cross-provider tracks, keeping only playable Spotify ones', () => {
     const merged = [
-      { id: 'lib-1', name: 'Familiar' },                                   // untagged → kept
+      { id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar' },                                   // untagged → kept
       { id: 'dQw4w9WgXcQ', provider: 'youtube_music', artist: 'A - Topic' }, // dropped
-      { id: 'z', uri: REAL_SPOTIFY_URI, name: 'Disc' },                    // real uri → kept
+      { id: 'zZZZZZZZZZZZZZZZZZZZZZ', uri: REAL_SPOTIFY_URI, name: 'Disc' },                    // real uri → kept
     ];
     const out = toClientTracks(merged, 'spotify');
     expect(out).toHaveLength(2);
-    expect(out.map(t => t.uri)).toEqual(['spotify:track:lib-1', REAL_SPOTIFY_URI]);
+    expect(out.map(t => t.uri)).toEqual(['spotify:track:lib1ZZZZZZZZZZZZZZZZZZ', REAL_SPOTIFY_URI]);
   });
 
   it('returns [] when every track is a YouTube library entry in a Spotify session', () => {
@@ -95,7 +122,7 @@ describe('toClientTracks — filtering', () => {
 });
 
 describe('buildReceipt — discovery receipt shape', () => {
-  const disc = (over = {}) => ({ id: 'x', uri: REAL_SPOTIFY_URI, name: 'Disc', artist: 'A', isDiscovery: true, ...over });
+  const disc = (over = {}) => ({ id: 'xZZZZZZZZZZZZZZZZZZZZZ', uri: REAL_SPOTIFY_URI, name: 'Disc', artist: 'A', isDiscovery: true, ...over });
 
   // C-P4-1 (B2 P4 charter §2) adds the v2 `codes` beside the v1 fields; the v1 fields are unchanged.
   it('a discovery track yields exactly { label, detail?, codes } — no other fields when there is no caption', () => {

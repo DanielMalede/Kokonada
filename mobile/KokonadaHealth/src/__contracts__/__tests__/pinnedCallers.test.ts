@@ -29,8 +29,17 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // uncalled ignition exports, startAppLocalFirst under MB-290 and completeSignIn under MB-291, and removed getSessionUid,
 // which prodBootstrap now calls; 284: #338 listed C-P3-4's parsePlaylistReady under MB-322; 293: #342 listed the B3
 // lane's 9 uncalled pins under UI-520: ConsentChoicePair, ConsentDocument, PreviewMarker, ScrollCue, moreBelow, Dialog,
-// MarkChip, MomentMark and Skeleton).
-const DEAD_LIST_CEILING = 293;
+// MarkChip, MomentMark and Skeleton; 313: #376 listed the 20 uncalled src/native seam facades under MB-401; 407:
+// own:bp-t1-tokens-components listed the Pebble & Glass layer's 94 uncalled pins under UI-700, until the screens adopt
+// src/design/pg; 411: #381 (track 5) listed `isSupported` in appLock, background, outbox and secure under MB-382, and
+// Outbox.setSignedIn and forgetAccount under MB-383, while the integration dropped summarizeSleep (deleted by track 5)
+// and Strap.associations (bleHeartRate calls it now); 462: own:bp-t2-screens-state listed the v3 app's 51 uncalled pins
+// under MB-410, lab-only until the cutover mounts PebbleApp; lane A's device layer listed its 4 adapters under MB-416 (its
+// src/native calls are already listed under MB-401); lane B listed its 18 account screens, ports and helpers under MB-416); 485: round 3 of #381 listed Outbox.takeUnreadable under MB-428 until the app calls it, RA-17); 491: the integration listed track 6's six uncalled account exports under MB-436); 492: round 3 of #377 listed qaAt under UI-700; 414: the tester entry mounts the v3 app, so its 78 now-called pins left the list); 345: bp-surface puts the v3 app on the Pebble & Glass surface, so its 69 now-called
+// pins (64 under UI-700, 5 under UI-295 and UI-329) left the list; 348: MB-491 took the text box off the v2 Generate screen
+// (the typed words shape nothing and never leave the phone), so `PromptBox`, `finalizePrompt` and `setTextPrompt` are pinned by
+// tests and called by no shipped file until UI-739 deletes them with those tests.
+const DEAD_LIST_CEILING = 348;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;

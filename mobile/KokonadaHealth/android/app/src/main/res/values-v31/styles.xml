@@ -1,0 +1,12 @@
+<resources>
+    <!-- Android 12 and later (design round 3, UI-703; dev-spec "אייקון ומסך הפתיחה של המערכת"): the system draws the splash icon in a circle
+         of 160 dp out of its 240 dp canvas when the icon has a background colour. The ground's own colour (values-night,
+         values-notnight), so no disc shows and the 160 dp pebble sits where the app's splash puts its own (195, 422). Without the
+         colour Android would show the icon at 192 dp. The items repeat values/styles.xml's BootTheme. -->
+    <style name="BootTheme" parent="Theme.BootSplash">
+        <item name="bootSplashBackground">@color/bootsplash_background</item>
+        <item name="bootSplashLogo">@drawable/bootsplash_logo</item>
+        <item name="postBootSplashTheme">@style/AppTheme</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/bootsplash_background</item>
+    </style>
+</resources>

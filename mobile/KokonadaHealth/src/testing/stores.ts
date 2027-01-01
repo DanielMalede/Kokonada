@@ -87,6 +87,7 @@ export const STORE_FACTORIES: string[] = [
   'src/experience/pulse/pulseStateStore.ts#createPulseStateStore',
   'src/health/consentStore.ts#createConsentFlow',
   'src/onboarding/onboardingStore.ts#createOnboardingStore',
+  'src/state/v3/appStore.ts#createAppStore',
   'src/state/warm/ingestNoticeStore.ts#createIngestNoticeStore',
   'src/state/warm/warmStore.ts#createWarmStore',
 ];

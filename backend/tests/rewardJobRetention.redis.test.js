@@ -10,8 +10,8 @@
 //
 // Real: Redis, BullMQ, the app's producer (`dispatchReward` -> `queues/queue.enqueue`), the app's
 // worker registry (`workers/index.startWorkers`) and the reward worker. Faked: the two Mongo
-// repositories the worker writes through, by a small stateful store that records each write and can be
-// told to reject with a driver error.
+// repositories the worker wrote through before R-17, by a small stateful store that records each write and can be
+// told to reject with a driver error; since R-17 the worker drains a job without a write, and the store proves it.
 
 process.env.NODE_ENV = 'test';
 
@@ -111,28 +111,35 @@ describeRealRedis('J1 — the job queue keeps no job that has run', (url) => {
   };
   const jobKeys = async () => (await redis.keys(`${R}*`)).filter((k) => /^bull:reward-ingest:\d+(?::|$)/.test(k));
 
-  it('(a) a reward job that ran leaves no job hash and nothing in `completed`', async () => {
+  // R-17 (DEC-213): the reward lane is retired. A job still queued from before the deploy is drained without a write,
+  // so it completes and is deleted; it never fails, so nothing reaches `failed` (RA-22, #379 round 2).
+  it('(a) a reward job queued before the deploy is drained: no write, no job hash, nothing in `completed`', async () => {
     const worker = startRewardWorker();
     const completed = once(worker, 'completed');
 
     const out = await dispatchReward({ userId: USER_A, play: goodPlay(), atMs: AT });
-    const [job] = await completed;
+    const [job, result] = await completed;
 
     expect(out.dispatched).toBe(true);
-    expect(repo.writes.some((w) => w.kind === 'bucket' && w.userId === USER_A)).toBe(true); // it really ran
+    expect(result).toEqual({ bucket: false, posterior: false, novelty: false, weights: false }); // it really ran
+    expect(repo.writes).toEqual([]);
     expect(await redis.exists(`${R}${job.id}`)).toBe(0);
     expect(await jobKeys()).toEqual([]);
     expect(await redis.zcard(`${R}completed`)).toBe(0);
   });
 
-  it('(b) a reward job whose write fails leaves no job hash and nothing in `failed`', async () => {
+  it('(b) a drained job never reaches the store, so a failing store cannot fail it: nothing in `failed`', async () => {
     repo.failure = e11000();
     const worker = startRewardWorker();
-    const failed = once(worker, 'failed');
+    const completed = once(worker, 'completed');
+    const failures = [];
+    worker.on('failed', (job) => failures.push(job.id));
 
     await dispatchReward({ userId: USER_A, play: goodPlay(), atMs: AT });
-    const [job] = await failed;
+    const [job] = await completed;
 
+    expect(failures).toEqual([]);
+    expect(repo.writes).toEqual([]);
     expect(await redis.exists(`${R}${job.id}`)).toBe(0);
     expect(await jobKeys()).toEqual([]);
     expect(await redis.zcard(`${R}failed`)).toBe(0);
@@ -157,21 +164,20 @@ describeRealRedis('J1 — the job queue keeps no job that has run', (url) => {
     expect(await redis.zcard(`${R}completed`)).toBe(0);
   });
 
-  // T3. Deleting the failed job does not delete its reason: BullMQ XADDs it to the events stream in the
-  // same script (moveToFinished-14.lua), and that stream keeps about 10,000 entries.
-  it('(T3) a failed reward job leaves no user id, band or driver text in the events stream', async () => {
+  // T3. The events stream outlives the job (about 10,000 entries). A drained job's `completed` entry carries only its
+  // fixed return value: no user id, band or driver text, and no `failed` entry at all.
+  it('(T3) a drained reward job leaves no failure, user id, band or driver text in the events stream', async () => {
     repo.failure = e11000();
     const worker = startRewardWorker();
-    const failed = once(worker, 'failed');
+    const completed = once(worker, 'completed');
 
     await dispatchReward({ userId: USER_A, play: goodPlay(), atMs: AT });
-    await failed;
+    await completed;
 
     const entries = await redis.xrange(`${R}events`, '-', '+');
     const field = (fields, name) => fields[fields.indexOf(name) + 1];
-    const failures = entries.filter(([, fields]) => field(fields, 'event') === 'failed');
-    expect(failures).toHaveLength(1);
-    expect(field(failures[0][1], 'failedReason')).toBe('reward-ingest write failed (MongoServerError)');
+    expect(entries.filter(([, fields]) => field(fields, 'event') === 'failed')).toEqual([]);
+    expect(entries.filter(([, fields]) => field(fields, 'event') === 'completed')).toHaveLength(1);
     const stream = JSON.stringify(entries);
     for (const leak of [USER_A, 'resting', 'stress', 'E11000', 'dup key']) expect(stream).not.toContain(leak);
   });

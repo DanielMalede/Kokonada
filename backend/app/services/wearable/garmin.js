@@ -100,9 +100,14 @@ async function getUserId(accessToken) {
 //
 // Backfill triggers Garmin to (asynchronously) PUSH historical summaries to our
 // registered webhook — the response itself is just a 202 ack with no data. Garmin
-// caps each request's window, so a 6-month backfill is chunked.
+// caps each request's window, so a longer backfill is chunked.
+//
+// DEC-211, ADR-0018, R-10, OPEN-12: Garmin Connect is display only, and only its resting heart rate, so the
+// backfill asks for `dailies` only (the summary that carries it), over 30 days. No sleep, HRV, stress,
+// respiration or pulse-ox, and no six-month window.
 
-const BACKFILL_TYPES = ['dailies', 'sleeps', 'hrv', 'stressDetails', 'respiration', 'pulseox'];
+const BACKFILL_TYPES = Object.freeze(['dailies']);
+const GARMIN_BACKFILL_DAYS = 30;
 const BACKFILL_CHUNK_SECONDS = 90 * 24 * 60 * 60; // per-request window cap
 
 async function requestBackfill(accessToken, summaryType, startSec, endSec) {
@@ -111,13 +116,12 @@ async function requestBackfill(accessToken, summaryType, startSec, endSec) {
 }
 
 /**
- * Trigger a ~6-month historical backfill across all summary types. Garmin delivers
- * the data to the webhook over the following minutes. 409 (window already
- * requested) is benign and ignored.
+ * Trigger the resting-heart-rate backfill (dailies, GARMIN_BACKFILL_DAYS). Garmin delivers the data to the
+ * webhook over the following minutes. 409 (window already requested) is benign and ignored.
  */
-async function requestSixMonthBackfill(accessToken) {
+async function requestRestingHrBackfill(accessToken) {
   const now = Math.floor(Date.now() / 1000);
-  const start = now - 182 * 24 * 60 * 60;
+  const start = now - GARMIN_BACKFILL_DAYS * 24 * 60 * 60;
   for (const type of BACKFILL_TYPES) {
     for (let from = start; from < now; from += BACKFILL_CHUNK_SECONDS) {
       const to = Math.min(from + BACKFILL_CHUNK_SECONDS, now);
@@ -150,5 +154,5 @@ async function deregisterUser(accessToken) {
 module.exports = {
   isConfigured, generatePKCE, getAuthUrl,
   exchangeCode, refreshAccessToken, getValidToken, getUserId,
-  requestBackfill, requestSixMonthBackfill, deregisterUser,
+  requestBackfill, requestRestingHrBackfill, deregisterUser, GARMIN_BACKFILL_DAYS, BACKFILL_TYPES,
 };

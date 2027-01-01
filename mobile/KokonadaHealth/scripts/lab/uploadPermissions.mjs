@@ -12,32 +12,47 @@
 //     Bluetooth scan on Android 11 and below);
 //   · BLUETOOTH_SCAN carries usesPermissionFlags="neverForLocation";
 //   · every permission is on the allow-list below, so a library cannot add one silently. A new
-//     permission is added here on purpose, in a reviewed change, with its declarations updated.
+//     permission is added here on purpose, in a reviewed change, with its declarations updated;
+//   · none of the Health Connect permissions DEC-212 removed (sleep, HRV, the >30-day history).
 
 const P = (p) => `android.permission.${p}`;
 
-// Derived from the merged release manifest at 55d68cc (processReleaseMainManifest), less the two
-// rxandroidble rows. `${package}` is the manifest's own package.
+// Derived from the merged release manifest after track 5 (processReleaseMainManifest; the fixture
+// __fixtures__/merged-release-manifest-t5.xml), less nothing: rxandroidble's two rows are removed at the source.
+// `${package}` is the manifest's own package.
 export const RELEASE_PERMISSIONS = [
   // The app's own manifest (android/app/src/main/AndroidManifest.xml).
   P('INTERNET'),
+  // Health Connect: heart rate only (DEC-212, R-14).
   P('health.READ_HEART_RATE'),
-  P('health.READ_HEART_RATE_VARIABILITY'),
-  P('health.READ_SLEEP'),
   P('health.READ_RESTING_HEART_RATE'),
-  P('health.READ_HEALTH_DATA_HISTORY'),
   P('BLUETOOTH_SCAN'),
   P('BLUETOOTH_CONNECT'),
   P('BLUETOOTH'),
   P('BLUETOOTH_ADMIN'),
   P('ACCESS_FINE_LOCATION'),
-  // react-native-keychain (biometric unlock of the stored credential).
+  // ADR-0022 (N-06): the set's connectedDevice foreground service, its notification, the Kokonada lock.
+  P('POST_NOTIFICATIONS'),
+  P('FOREGROUND_SERVICE'),
+  P('FOREGROUND_SERVICE_CONNECTED_DEVICE'),
+  // react-native-keychain and androidx.biometric (the Kokonada lock, N-04).
   P('USE_BIOMETRIC'),
   P('USE_FINGERPRINT'),
   // react-native-haptic-feedback.
   P('VIBRATE'),
+  // androidx.work (the outbox, N-02): its network constraint, its wake lock and its reschedule after a reboot.
+  P('ACCESS_NETWORK_STATE'),
+  P('WAKE_LOCK'),
+  P('RECEIVE_BOOT_COMPLETED'),
   // androidx.core: a signature permission that guards the app's own non-exported receivers.
   '${package}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+];
+
+// Removed by DEC-212 (R-14): named, so a library or a merge that brings one back is refused with the reason.
+export const DEC_212_REMOVED = [
+  P('health.READ_HEART_RATE_VARIABILITY'),
+  P('health.READ_SLEEP'),
+  P('health.READ_HEALTH_DATA_HISTORY'),
 ];
 
 // The debug build types (debug, debugOptimized) may also hold what react-android's debug library
@@ -76,6 +91,8 @@ export function permissionProblems(entries, { variant, pkg }) {
       problems.push(`declares ${name} with maxSdkVersion=${maxSdkVersion ?? 'none'}: it is allowed only up to API 30 (maxSdkVersion <= 30)`);
     } else if (name === P('BLUETOOTH_SCAN') && !neverForLocation(flags)) {
       problems.push('declares BLUETOOTH_SCAN without usesPermissionFlags="neverForLocation": a scan must never derive location');
+    } else if (DEC_212_REMOVED.includes(name)) {
+      problems.push(`declares ${name}: removed by DEC-212 (Health Connect is heart rate only, 30 days)`);
     } else if (!allowed.has(name)) {
       problems.push(`declares ${name}, which is not on the ${list} permission allow-list (scripts/lab/uploadPermissions.mjs): a permission is added there on purpose, never silently by a library`);
     }

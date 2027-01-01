@@ -12,9 +12,10 @@ const biometricLogSchema = new mongoose.Schema({
     enum: ['resting', 'walking', 'running', 'cycling', 'swimming', 'strength', 'unknown'],
     default: 'unknown',
   },
+  // `ble_strap` (BE-031, R-12): any Bluetooth heart-rate device, stored as itself — never as 'garmin'.
   source: {
     type: String,
-    enum: ['garmin', 'apple_health', 'health_connect', 'suunto'],
+    enum: ['garmin', 'apple_health', 'health_connect', 'suunto', 'ble_strap'],
     required: true,
   },
   recordedAt: { type: Date, required: true, default: Date.now },

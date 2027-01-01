@@ -5,6 +5,7 @@ import {
 // D-4a: the re-homed Health Connect → MedicalProfile sync. All deps injected — no
 // native module, fully deterministic.
 
+// hrv: a caller may still hand an HRV list over; since DEC-212 (R-15) it is never sent nor counted.
 const HISTORY = {
   heartRate: [{ samples: [{ time: 't1', beatsPerMinute: 70 }] }],
   hrv: [{ time: 't2', heartRateVariabilityMillis: 45 }],
@@ -42,13 +43,14 @@ describe('syncMedicalProfile (D-4a)', () => {
       minIntervalMs: 0,
     });
     expect(res).toEqual({
-      synced: true, accepted: 3, inserted: 2,
-      counts: { heartRate: 1, hrv: 1, sleep: 0, restingHeartRate: 1 }, // per-type diagnostics (D-4a v2)
+      synced: true, accepted: 2, inserted: 2,
+      counts: { heartRate: 1, hrv: 0, sleep: 0, restingHeartRate: 1 }, // per-type diagnostics (D-4a v2)
     });
     const types = upload.mock.calls[0][0].map((s: any) => s.type);
     expect(types).toContain('resting_heart_rate'); // the classifier's missing input now flows
+    expect(types).not.toContain('hrv'); // DEC-212: heart rate only
     expect(kv.set).toHaveBeenCalled(); // lastSync recorded
-    expect(getLastSyncCounts()).toEqual({ heartRate: 1, hrv: 1, sleep: 0, restingHeartRate: 1 });
+    expect(getLastSyncCounts()).toEqual({ heartRate: 1, hrv: 0, sleep: 0, restingHeartRate: 1 });
   });
 
   it('publishes counts to subscribers so Pulse can annotate "not shared" gauges', async () => {
@@ -141,7 +143,7 @@ describe('syncMedicalProfile (D-4a)', () => {
     expect(res.synced).toBe(false);
     expect(res.reason).toBe('error');
     expect(res.error).toContain('401');
-    expect(res.counts).toEqual({ heartRate: 1, hrv: 1, sleep: 0, restingHeartRate: 1 });
+    expect(res.counts).toEqual({ heartRate: 1, hrv: 0, sleep: 0, restingHeartRate: 1 });
   });
 });
 
@@ -163,7 +165,7 @@ describe('syncMedicalProfile · per account (MB-230, C-P6-4)', () => {
     const deps = { allowed: () => true, getUserId: () => uid, granted: async () => [{ recordType: 'HeartRate' }], kv, now: () => 1_000_000, minIntervalMs: 12 * 3600_000 };
     await expect(syncMedicalProfile({ ...deps, fetch: async () => HISTORY, upload: async () => ({ accepted: 3, inserted: 3 }) }))
       .resolves.toMatchObject({ synced: true });
-    expect(getLastSyncCounts()).toEqual({ heartRate: 1, hrv: 1, sleep: 0, restingHeartRate: 1 });
+    expect(getLastSyncCounts()).toEqual({ heartRate: 1, hrv: 0, sleep: 0, restingHeartRate: 1 });
 
     uid = B;
     expect(getLastSyncCounts()).toBeNull(); // A's counts are never shown to B
@@ -174,7 +176,7 @@ describe('syncMedicalProfile · per account (MB-230, C-P6-4)', () => {
     off();
     expect(res.synced).toBe(true); // not throttled by A's sync
     expect(upload).toHaveBeenCalledTimes(1);
-    expect(seen).not.toContainEqual({ heartRate: 1, hrv: 1, sleep: 0, restingHeartRate: 1 });
+    expect(seen).not.toContainEqual({ heartRate: 1, hrv: 0, sleep: 0, restingHeartRate: 1 });
     expect(getLastSyncCounts()).toEqual({ heartRate: 1, hrv: 0, sleep: 0, restingHeartRate: 0 });
     expect(kv.store.get(healthSyncLastAtKey(A))).toBe('1000000');
     expect(kv.store.get(healthSyncLastAtKey(B))).toBe('1000000');

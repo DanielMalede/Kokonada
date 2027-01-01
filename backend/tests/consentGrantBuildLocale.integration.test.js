@@ -63,7 +63,7 @@ const bearer = (userId) =>
 const newUser = (tag) => User.create({ ssoProvider: 'google', ssoId: `sso-${tag}`, email: `${tag}@example.com` });
 const grant = (user, body) => request(app).post('/api/consent').set('Authorization', bearer(user._id)).send({
   purpose: HEALTH_CONSENT_PURPOSE,
-  dataCategories: ['heart_rate', 'hrv'],
+  dataCategories: ['heart_rate', 'resting_heart_rate'], // the live phone's categories (SEC-BP-2)
   clientVersion: CURRENT_CONSENT_VERSION,
   ...body,
 });
@@ -74,9 +74,10 @@ describe('POST /api/consent — the grant records the build and the device’s l
     const user = await newUser('build-locale');
     const res = await grant(user, { appVersion: '1.0 (1)', locale: 'he' });
     expect(res.status).toBe(201);
-    expect(res.body).toEqual({ granted: true, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false });
     const rows = await rowsOf(user);
     expect(rows).toHaveLength(1);
+    // H-23: the grant answers with the id of the row it wrote.
+    expect(res.body).toEqual({ granted: true, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, record: 'granted', grantId: String(rows[0]._id) });
     expect(rows[0]).toEqual(expect.objectContaining({
       status: 'granted',
       consentVersion: CURRENT_CONSENT_VERSION,

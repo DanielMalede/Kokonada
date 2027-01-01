@@ -159,7 +159,9 @@ describe('rewardDispatch — S11 kill switch', () => {
 describe('rewardIngest.worker — the write side', () => {
   const job = (data) => ({ data });
 
-  test('writes both tracks from one job', async () => {
+  // R-17 (DEC-213, ADR-0019): the ledger replaced this lane. A job still queued from before the deploy is drained
+  // without a write and never throws, so a failed write can no longer carry a user id, a band or driver text anywhere.
+  test('a full job (bucket, reward, posterior) writes nothing to either track', async () => {
     const out = await rewardIngestWorker.process(job({
       v: 1,
       userId: 'u1',
@@ -168,57 +170,26 @@ describe('rewardIngest.worker — the write side', () => {
       posterior: { recordingKey: 'mbid:9f4a', alpha: 1, beta: 0 },
       at: AT,
     }));
-
-    // W4-013 re-pin: the worker now reports a THIRD independent write (the novelty posterior).
-    // Additive — the bucket/posterior guarantees below are unchanged, and a job that carries no
-    // novelty observation reports `false` exactly the way a job with no posterior always has.
-    // DELIBERATE ADDITIVE RE-PIN (W4-013 B7): the worker reports a FOURTH independent write.
-    expect(out).toEqual({ bucket: true, posterior: true, novelty: false, weights: false });
-    expect(rewardRepo.recordBucketReward).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'u1', reward: 0.42, at: new Date(AT) }),
-    );
-    expect(rewardRepo.recordTrackOutcome).toHaveBeenCalledWith(
-      expect.objectContaining({ recordingKey: 'mbid:9f4a', delta: { alpha: 1, beta: 0 }, at: new Date(AT) }),
-    );
+    expect(out).toEqual({ bucket: false, posterior: false, novelty: false, weights: false });
+    expect(rewardRepo.recordBucketReward).not.toHaveBeenCalled();
+    expect(rewardRepo.recordTrackOutcome).not.toHaveBeenCalled();
   });
 
-  test('a job with only a posterior writes only the posterior', async () => {
+  test('a job with only a posterior writes nothing', async () => {
     const out = await rewardIngestWorker.process(job({
       v: 1, userId: 'u1', bucket: null, reward: 0, posterior: { recordingKey: 'mbid:9f4a', alpha: 0, beta: 1 }, at: AT,
     }));
-
-    expect(out).toEqual({ bucket: false, posterior: true, novelty: false, weights: false });
-    expect(rewardRepo.recordBucketReward).not.toHaveBeenCalled();
+    expect(out).toEqual({ bucket: false, posterior: false, novelty: false, weights: false });
+    expect(rewardRepo.recordTrackOutcome).not.toHaveBeenCalled();
   });
 
-  // J1 (BE-074). BullMQ keeps a failed job's reason in the queue's events stream even after the job
-  // itself is deleted (moveToFinished-14.lua XADDs it), and a driver message can quote the user and
-  // the bucket: the unique key the upserts write under is {userId, bucket.*}. So what the worker
-  // throws names the error's type and nothing else.
-  test('a failed write is rethrown with the error type only: no user id, no band, no driver text', async () => {
-    const driver = Object.assign(
-      new Error('E11000 duplicate key error collection: kokonada.rewardevents index: userId_1_bucket.stateDomain_1 dup key: { userId: ObjectId(\'aaaaaaaaaaaaaaaaaaaaaaaa\'), bucket.stateDomain: "stress", bucket.targetBand: "resting", bucket.hourBin: 3 }'),
-      { name: 'MongoServerError', code: 11000 },
-    );
-    rewardRepo.recordBucketReward.mockRejectedValueOnce(driver);
-
-    const err = await rewardIngestWorker.process(job({
-      v: 1, userId: 'aaaaaaaaaaaaaaaaaaaaaaaa', bucket: { stateDomain: 'stress', targetBand: 'resting', hourBin: 3 }, reward: 0.42, at: AT,
-    })).then(() => null, (e) => e);
-
-    expect(err).toBeInstanceOf(Error);
-    expect(err.message).toBe('reward-ingest write failed (MongoServerError)');
-    expect(err.cause).toBeUndefined();
-    const everything = [String(err), err.stack, JSON.stringify(err), ...Object.getOwnPropertyNames(err).map((k) => String(err[k]))].join('\n');
-    for (const leak of ['aaaaaaaaaaaaaaaaaaaaaaaa', 'resting', 'stress', 'E11000', 'dup key']) expect(everything).not.toContain(leak);
-  });
-
-  test('an error whose name is not a plain class name is reported as Error', async () => {
-    rewardRepo.recordTrackOutcome.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'Mongo aaaaaaaaaaaaaaaaaaaaaaaa' }));
-
+  test('a store that would fail is never reached, so the job settles and nothing about the user is thrown', async () => {
+    rewardRepo.recordBucketReward.mockRejectedValueOnce(Object.assign(new Error('E11000 dup key aaaaaaaaaaaaaaaaaaaaaaaa'), { name: 'MongoServerError' }));
     await expect(rewardIngestWorker.process(job({
-      v: 1, userId: 'u1', bucket: null, reward: 0, posterior: { recordingKey: 'mbid:9f4a', alpha: 1, beta: 0 }, at: AT,
-    }))).rejects.toThrow(/^reward-ingest write failed \(Error\)$/);
+      v: 1, userId: 'aaaaaaaaaaaaaaaaaaaaaaaa', bucket: { stateDomain: 'stress', targetBand: 'resting', hourBin: 3 }, reward: 0.42, at: AT,
+    }))).resolves.toEqual({ bucket: false, posterior: false, novelty: false, weights: false });
+    expect(rewardRepo.recordBucketReward).not.toHaveBeenCalled();
+    rewardRepo.recordBucketReward.mockReset();
   });
 
   test('an empty or malformed job writes nothing rather than throwing', async () => {

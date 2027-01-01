@@ -22,7 +22,6 @@ jest.mock('../../../health/consentApi', () => ({
   grantConsent: jest.fn(),
   CONSENT_DATA_CATEGORIES: [],
   HEALTH_CONNECT_DATA_CATEGORIES: [],
-  GARMIN_ONLY_DATA_CATEGORIES: [],
 }));
 jest.mock('../../../health/healthSync', () => ({
   syncMedicalProfile: jest.fn(async () => ({ synced: false, reason: 'no-data' })),

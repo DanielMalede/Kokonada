@@ -637,6 +637,18 @@ function policyOf(id) { return byId(id)?.musicPolicy ?? null; }
 function explainOf(id) { return byId(id)?.explainTemplate ?? null; }
 function fromLegacyLabel(label) { return LEGACY_STATE_MAP[label] ?? null; }
 
+/**
+ * R-07 (DEC-207, OPEN-05): the states the HEART-RATE path may resolve. Heart rate never infers stress or
+ * emotion, and focus and rhythm are mind or clock inferences, so the live path keeps rest and movement only.
+ * The full table stays for the learning stores that still key on its domains; it is never offered to the
+ * HR path.
+ */
+const HR_PATH_DOMAINS = Object.freeze(['rest', 'movement']);
+const HR_PATH_STATES = Object.freeze(STATES.filter((s) => HR_PATH_DOMAINS.includes(s.domain)));
+// And the stress axis is withheld on that path (affectEngine `withhold`): no stress inference feeds even a
+// rest or movement state.
+const HR_PATH_WITHHELD_AXES = Object.freeze(['stress']);
+
 /** Σ_a (−log σ_a − ½log 2π): the emission a state reaches at its own centre under full mass. */
 function peakLogEmission(state) {
   const HALF_LOG_2PI = 0.5 * Math.log(2 * Math.PI);
@@ -668,6 +680,9 @@ function stateBandTable() {
 module.exports = {
   TAXONOMY_VERSION,
   STATES,
+  HR_PATH_DOMAINS,
+  HR_PATH_STATES,
+  HR_PATH_WITHHELD_AXES,
   DOMAINS,
   BANDS,
   AXIS_ROLES,

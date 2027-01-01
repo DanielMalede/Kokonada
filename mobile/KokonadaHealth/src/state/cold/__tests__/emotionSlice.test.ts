@@ -112,10 +112,10 @@ describe('emotionSlice — undoTap / clearTaps (§5 quiet, forgiving remove — 
 });
 
 describe('emotionSlice — persist allowlist (biometrics can never persist)', () => {
-  it('serializes only taps/activity/textPrompt', () => {
+  it('serializes only taps/activity: typed text is never persisted (MB-493)', () => {
     const state: EmotionState = { taps: [{ x: 0.1, y: 0.2 }], activity: 'running', textPrompt: 'go' };
     const parsed = JSON.parse(serializeForPersist(state));
-    expect(Object.keys(parsed).sort()).toEqual(['activity', 'taps', 'textPrompt']);
+    expect(Object.keys(parsed).sort()).toEqual(['activity', 'taps']);
   });
 
   it('deserialize strips ANY field outside the allowlist (tampered blob defense)', () => {
@@ -129,7 +129,7 @@ describe('emotionSlice — persist allowlist (biometrics can never persist)', ()
       isPremium: true,        // privilege injection
     });
     const out = deserializeForPersist(poisoned);
-    expect(Object.keys(out).sort()).toEqual(['activity', 'taps', 'textPrompt']);
+    expect(Object.keys(out).sort()).toEqual(['activity', 'taps']); // textPrompt is not allowlisted any more (MB-493)
     expect((out as any).heartRate).toBeUndefined();
     expect((out as any).liveHr).toBeUndefined();
     expect((out as any).isPremium).toBeUndefined();
@@ -137,7 +137,7 @@ describe('emotionSlice — persist allowlist (biometrics can never persist)', ()
 
   it('hydrate merges a persisted partial back into state', () => {
     const s = reducer(initial, hydrate({ taps: [{ x: 0.9, y: 0.9 }], activity: 'dancing', textPrompt: 'hype' }));
-    expect(s).toEqual({ taps: [{ x: 0.9, y: 0.9 }], activity: 'dancing', textPrompt: 'hype' });
+    expect(s).toEqual({ taps: [{ x: 0.9, y: 0.9 }], activity: 'dancing', textPrompt: '' }); // a load brings no typed words back (MB-493)
   });
 
   it('deserialize returns empty intent for garbage/corrupt JSON (never throws)', () => {
@@ -151,7 +151,7 @@ describe('emotionSlice — persist allowlist (biometrics can never persist)', ()
     const out = deserializeForPersist(JSON.stringify({ taps: 'not-an-array', activity: 5, textPrompt: {} }));
     expect(out.taps).toEqual([]);
     expect(out.activity).toBeNull();     // non-string coerced
-    expect(out.textPrompt).toBe('');     // non-string coerced
+    expect(out.textPrompt).toBeUndefined(); // never loaded (MB-493)
   });
 
   it('deserialize hard-caps an oversized persisted taps array at 3', () => {

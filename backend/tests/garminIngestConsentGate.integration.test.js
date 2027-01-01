@@ -132,16 +132,16 @@ describe('ingestSummaries refuses anything but a current Art. 9 grant (BE-205)',
 
   // The control: the same push for a user who holds a current grant reaches every store, so the
   // refusals above are the gate's doing and not an empty fixture's.
-  it('a current grant: the push is normalised and written to all three stores', async () => {
+  it('a current grant: the push is normalised and its resting rate written (R-11: no heart-rate rows from Garmin)', async () => {
     const userId = new mongoose.Types.ObjectId();
     await row(userId, 'granted', CURRENT_CONSENT_VERSION);
 
     const res = await ingestSummaries(userId, push());
 
     expect(res.refused).toBeNull();
-    expect(res.accepted).toBe(7); // 2 heart rate, resting HR, HRV, 3 sleep stages
+    expect(res.accepted).toBe(1); // the resting HR; heart rate, HRV and sleep never leave the normaliser
     expect(normalizeGarminSummaries).toHaveBeenCalledTimes(3);
-    expect(await stored(userId)).toEqual({ heartRate: 2, vitals: 2, profile: 1 });
+    expect(await stored(userId)).toEqual({ heartRate: 0, vitals: 1, profile: 1 });
   });
 
   it('a withdrawal after a grant stops the next push: the rows written before it stay, nothing new lands', async () => {
@@ -149,7 +149,7 @@ describe('ingestSummaries refuses anything but a current Art. 9 grant (BE-205)',
     await row(userId, 'granted', CURRENT_CONSENT_VERSION);
     await ingestSummaries(userId, push());
     const before = await stored(userId);
-    expect(before).toEqual({ heartRate: 2, vitals: 2, profile: 1 });
+    expect(before).toEqual({ heartRate: 0, vitals: 1, profile: 1 });
 
     await row(userId, 'withdrawn', CURRENT_CONSENT_VERSION);
     const later = push().map(({ type, summary }) => ({ type, summary: { ...summary, startTimeInSeconds: summary.startTimeInSeconds + DAY / 2 } }));

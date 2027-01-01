@@ -72,7 +72,7 @@ function makeDeps(overrides: any = {}) {
   return {
     getAccessToken: () => 'access-1',
     refreshToken: jest.fn(async () => 'access-2'),
-    getEmotionIntent: () => ({ taps: [{ x: 0.5, y: 0.5 }], textPrompt: 'vibes', activity: 'running' }),
+    getEmotionIntent: () => ({ taps: [{ x: 0.5, y: 0.5 }], activity: 'running' }),
     onPlaylist: jest.fn(),
     onLoggedOut: jest.fn(),
     ...overrides,
@@ -289,10 +289,8 @@ describe('KokonadaSocket — reconnect re-hydration', () => {
     expect(sock.emitted.map((e) => e.event)).toEqual(['emotion_update', 'request_playlist']);
   });
 
-  it('FINALIZES the prompt at the wire — the emitted intent is trimmed even when the live store keeps surrounding spaces (Bug 2)', () => {
-    // The cold store keeps the prompt verbatim WHILE typing (so spaces never glue); the
-    // submit path is the single place the prompt is finalized (.trim()). Internal spaces
-    // must survive — only the leading/trailing padding is stripped as it leaves for the wire.
+  it('never sends the typed prompt: the emitted intent is taps and activity only, whatever the store holds (owner ruling 2026-12-22)', () => {
+    // Replaces the Bug 2 case that pinned the trimmed prompt on the wire. The words stay on the phone.
     const { client, created } = build({
       getEmotionIntent: () => ({ taps: [], textPrompt: '   hello world foo   ', activity: null }),
     });
@@ -301,7 +299,7 @@ describe('KokonadaSocket — reconnect re-hydration', () => {
     sock.emitted.length = 0;
     client.requestPlaylist();
     const emotion = sock.emitted.find((e) => e.event === 'emotion_update');
-    expect(emotion?.payload.textPrompt).toBe('hello world foo');
+    expect(emotion?.payload).toEqual({ taps: [], activity: null });
   });
 });
 
@@ -1117,7 +1115,7 @@ describe('KokonadaSocket — planted: a new storm window without its probe reset
       const c = new Ctor({
         createSocket: server.createSocket, getAccessToken: () => 'x-0', refreshToken: async () => 'x-1',
         isSessionActive: () => true, now: () => t, maxAuthRefreshes: 1, onAuthStorm,
-        getEmotionIntent: () => ({ taps: [], textPrompt: '', activity: null }), onPlaylist: jest.fn(), onLoggedOut: jest.fn(),
+        getEmotionIntent: () => ({ taps: [], activity: null }), onPlaylist: jest.fn(), onLoggedOut: jest.fn(),
       });
       c.connect();
       for (let i = 0; i < 4; i += 1) { server.flush(); await flush(); }

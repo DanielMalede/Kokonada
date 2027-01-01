@@ -26,7 +26,8 @@ const { defaultCollections } = require('../app/services/monitoring/spotifyLeakMo
 jest.setTimeout(120000);
 
 const MODELS_DIR = path.join(__dirname, '../app/models');
-const CARRIER_NAMES = new Set(['trackIds', 'trackKeys', 'trackSummary', 'canonicalKey', 'library']);
+// `tracks` is MomentTracks' list of Spotify tracks (BE-560): it was missed here, so its clock was never asked for.
+const CARRIER_NAMES = new Set(['trackIds', 'trackKeys', 'trackSummary', 'canonicalKey', 'library', 'tracks']);
 const MAX_SECONDS = 30 * 24 * 3600;
 
 // Collections allowed to hold these fields WITHOUT a clock, each with the reason and what enforces it.
@@ -68,7 +69,7 @@ const carriers = Object.fromEntries(
 describe('every collection holding provider track data has a declared clock', () => {
   it('discovery is not vacuous: it finds the collections this rule was written about', () => {
     expect(Object.keys(carriers)).toEqual(expect.arrayContaining([
-      'PlaylistSession', 'ServeEvent', 'UnclassifiedTrack', 'MusicProfile', 'TrackCatalog', 'TrackEmbedding', 'AudioFeature',
+      'PlaylistSession', 'ServeEvent', 'UnclassifiedTrack', 'MusicProfile', 'TrackCatalog', 'TrackEmbedding', 'AudioFeature', 'MomentTracks',
     ]));
   });
 
@@ -111,6 +112,21 @@ describe('every collection holding provider track data has a declared clock', ()
     }
   });
 
+  it('a clock with no job step is bounded by a real schema TTL on its field (BE-560)', () => {
+    for (const [name, clock] of Object.entries(PROVIDER_CONTENT_CLOCKS)) {
+      if (clock.jobCount != null) continue;
+      expect(clock.mechanism).toBe('delete');
+      expect(clock.ttlSeconds).not.toBeNull();
+      expect(clock.ttlSeconds).toBeDefined();
+      expect(clock.ttlSeconds).toBeLessThanOrEqual(MAX_SECONDS);
+      expect(models[name].schema.indexes().some(([keys, opts]) => Object.keys(keys).length === 1 && keys[clock.field] === 1 && opts.expireAfterSeconds === clock.ttlSeconds)).toBe(true);
+    }
+  });
+
+  it('MomentTracks is clocked, on its own expiry field, with a TTL of 0 seconds past it (BE-560)', () => {
+    expect(PROVIDER_CONTENT_CLOCKS.MomentTracks).toMatchObject({ mechanism: 'delete', field: 'expiresAt', ttlSeconds: 0 });
+  });
+
   describe('a declared job step is really run by the daily job', () => {
     let mem;
     beforeAll(async () => {
@@ -128,6 +144,7 @@ describe('every collection holding provider track data has a declared clock', ()
       const result = await runJob();
       console.log.mockRestore();
       for (const clock of Object.values(PROVIDER_CONTENT_CLOCKS)) {
+        if (clock.jobCount == null) continue; // a schema-TTL-only clock; the next test holds it to a real TTL
         expect(result).toHaveProperty(clock.jobCount);
       }
     });

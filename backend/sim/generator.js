@@ -66,7 +66,7 @@ const ACTIVITY_TO_GARMIN_TYPE = Object.freeze({
 });
 
 const HEALTH_STORE_TYPES = Object.freeze([
-  'heart_rate', 'resting_heart_rate', 'hrv', 'sleep_deep', 'sleep_light', 'sleep_rem',
+  'heart_rate', 'resting_heart_rate', 'hrv',
 ]);
 
 // Per-sample probabilities. Sized so a one-week run at 60 s contains a few dozen of each
@@ -528,9 +528,7 @@ function _toHealthStoreBatches(hrPoints, daily, platform) {
     const at = d.sleep.wakeMs;
     rows.push(sample('resting_heart_rate', Math.round(d.restingHeartRate), at));
     rows.push(sample('hrv', Math.round(d.hrv), at));
-    rows.push(sample('sleep_deep', d.sleep.deepMin, at - d.sleep.totalMin * 60000, at));
-    rows.push(sample('sleep_light', d.sleep.lightMin, at - d.sleep.totalMin * 60000, at));
-    rows.push(sample('sleep_rem', d.sleep.remMin, at - d.sleep.totalMin * 60000, at));
+    // R-16 (DEC-212): the phone sends no sleep, so the simulated batch lane carries none.
   }
 
   rows.sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0));

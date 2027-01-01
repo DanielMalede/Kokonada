@@ -30,7 +30,7 @@ delete process.env.REDIS_URL;
 // ── Outbound generation boundary only ────────────────────────────────────────
 jest.mock('../app/services/spotify', () => ({
   getValidToken: jest.fn(), getRecommendations: jest.fn(), fetchVibeDiscovery: jest.fn(),
-  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true),
+  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false),
   markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({
@@ -97,7 +97,7 @@ const {
 const BiometricLog   = require('../app/models/BiometricLog');
 const MedicalProfile = require('../app/models/MedicalProfile');
 const ConsentRecord  = require('../app/models/ConsentRecord');
-const { _debounceMap } = require('../app/sockets/biometricHandler');
+const { _debounceMap, _settleLiveWrites } = require('../app/sockets/biometricHandler');
 const { isPhysiologicalHR } = require('../app/services/wearable/hrRange');
 const { CURRENT_CONSENT_VERSION, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
 const { MAX_AGE_MS, FUTURE_TOLERANCE_MS } = require('../app/agents/runtime/ingestion/anomalyFilter');
@@ -153,6 +153,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // A reading's live write (exists → insert → consent re-check) is fire-and-forget: a write still in flight when the
+  // connection closes finds it gone, buffers for 10 s and logs "live persistence failed" after the suite ended (r13 to r20).
+  await _settleLiveWrites();
   await mongoose.disconnect();
   await mem.stop();
 });
@@ -170,8 +173,9 @@ beforeEach(async () => {
   pinWallClock(FIXTURE_WALL_CLOCK);
 });
 
-afterEach(() => {
+afterEach(async () => {
   jest.useRealTimers();
+  await _settleLiveWrites(); // the test's own readings' writes finish before the next test (or the disconnect) can cut them
   // Belt and braces on top of every test's own closeReplaySocket: no armed debounce timer
   // may outlive a test (W4-D06 — a leaked 60 s timer fires inside a LATER suite).
   const { _resetDebounceState } = require('../app/sockets/biometricHandler');
@@ -229,7 +233,7 @@ describe('replay — the batch lane round-trips into real collections', () => {
     expect([...activities]).toEqual(['unknown']);
   });
 
-  test('profile scalars (resting HR, HRV, sleep stages) reach MedicalProfile', async () => {
+  test('profile scalars (resting HR, HRV) reach MedicalProfile, and no sleep does (R-16)', async () => {
     const run = watchRun('athlete', { artifacts: false });
     const report = await replayBatchLane({ run, userId: userId.toString() });
     expect(report.errors).toEqual([]);
@@ -239,8 +243,9 @@ describe('replay — the batch lane round-trips into real collections', () => {
     expect(Number(profile.restingHeartRate)).toBeGreaterThan(30);
     expect(Number(profile.restingHeartRate)).toBeLessThan(120);
     expect(Number(profile.hrv)).toBeGreaterThan(0);
-    const stages = profile.sleepStages || {};
-    expect(Number(stages.deep) + Number(stages.light) + Number(stages.rem)).toBeGreaterThan(120);
+    const raw = await MedicalProfile.collection.findOne({ userId });
+    expect(raw.sleepStages?.deep ?? null).toBeNull();
+    expect(raw.lastNightSleep?.deep ?? null).toBeNull();
   });
 
   test('replaying the same batches twice inserts nothing new (source@recordedAt dedupe)', async () => {
@@ -425,7 +430,9 @@ describe('replay — the watch (immediate) lane and Live mode', () => {
     expect(report.coldServes).toBe(0);
   });
 
-  test('Live mode serves the warm buffer on real band transitions, and only on those', async () => {
+  // DEC-208 / R-02 (2026-12-17): the Live serve is deleted. A granted listener in Live mode, across a full day
+  // of real band transitions on the watch lane, is served nothing: every reading acked, no playlist, no buffer.
+  test('Live mode, with a grant, serves nothing across a day of real band transitions', async () => {
     // BE-016 N10: a Live serve re-reads consent; this lane skips the listener, not the grant a listener holds.
     await grantConsent(userId);
     const persona = { ...PERSONAS.athlete, id: 'simAthleteSteadyLabel', stillness: STILL, dailyLife: NO_BUMPS };
@@ -436,21 +443,22 @@ describe('replay — the watch (immediate) lane and Live mode', () => {
     const report = await replaySocketLane({ run, socket, lane: 'watch', liveMode: true });
     closeReplaySocket(socket);
 
-    expect(report.playlists).toBeGreaterThan(0);
-    for (const e of socket._events('playlist_ready')) {
-      expect(e.payload.trigger).toBe('biometric');
-      expect(e.payload.buffered).toBe(true);
-      expect(e.payload.tracks).toHaveLength(WARM_TRACKS.length);
-    }
-
-    // Bounded by physiology, not by chance: one day with one workout produces a handful of
-    // genuine transitions (into the workout's activity, up through the bands, and back).
-    // The W4-D05 hysteresis is what keeps this from being one serve per 5-minute ping —
-    // there are 288 of those.
-    expect(report.playlists).toBeLessThan(12);
+    expect(report.acks).toBe(run.socket.events.length);
+    expect(report.playlists).toBe(0);
+    expect(report.coldServes).toBe(0);
+    expect(socket._events('playlist_ready')).toEqual([]);
+    // the buffer stays warm (WARM_TRACKS) and is never even read
+    const { getBuffer } = require('../app/repositories/shadowBufferRepo');
+    expect(await getBuffer()).toEqual(expect.objectContaining({ familiar: WARM_TRACKS.length }));
+    getBuffer.mockClear();
+    const again = createReplaySocket({ userId });
+    await replaySocketLane({ run, socket: again, lane: 'watch', liveMode: true });
+    closeReplaySocket(again);
+    expect(getBuffer).not.toHaveBeenCalled();
   });
 
-  test('MEASURED: an ambient activity-label flip re-serves immediately — no dwell, no latch', async () => {
+  // DEC-208: the activity axis churned as fast as the classifier; now it serves nothing at all.
+  test('an ambient activity-label flip serves nothing, however often it flips', async () => {
     // BE-016 N10: a Live serve re-reads consent; this lane skips the listener, not the grant a listener holds.
     await grantConsent(userId);
     // Not a judgement, a measurement. The buffer key really does change when the watch
@@ -481,8 +489,8 @@ describe('replay — the watch (immediate) lane and Live mode', () => {
     const report = await replaySocketLane({ run, socket, lane: 'watch', liveMode: true });
     closeReplaySocket(socket);
 
-    // One serve per label flip (plus the first-reading serve): no suppression whatsoever.
-    expect(report.playlists).toBeGreaterThanOrEqual(flips);
+    expect(report.acks).toBe(run.socket.events.length);
+    expect(report.playlists).toBe(0);
   });
 
   test('the served-band latch holds through a resting oscillation across the 90 cut', async () => {
@@ -517,13 +525,15 @@ describe('replay — the watch (immediate) lane and Live mode', () => {
     // MEASURED here (seeded, deterministic): 5, not 4 — still bounded, still nowhere near
     // "dozens", so the hysteresis mechanism is doing its job; only the exact boundary count
     // shifted by the filtering this task added.
-    expect(report.playlists).toBeLessThanOrEqual(5);
+    expect(report.playlists).toBe(0); // DEC-208: nothing serves, so there is nothing left to latch
   });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('replay — virtual time drives the streaming debounce', () => {
-  test('advancing the clock matures a pending recalibration, and leaves no armed timer', async () => {
+  // DEC-208 / R-02: the streaming debounce is deleted. Virtual time still drives the lane, and a full day of
+  // readings arms nothing, so nothing matures and no timer is left.
+  test('advancing the clock over a full day arms no pending recalibration, and leaves no armed timer', async () => {
     // BE-016 N10: a Live serve re-reads consent; this lane skips the listener, not the grant a listener holds.
     await grantConsent(userId);
     // `direct` skips the consent listener (and therefore Mongo) so fake timers cannot
@@ -550,9 +560,8 @@ describe('replay — virtual time drives the streaming debounce', () => {
 
     expect(report.virtualTimeAdvanced).toBe(true);
     expect(report.acks).toBe(run.socket.events.length);
-    // The debounce only exists on the streaming lane, so pendings prove we were on it.
-    expect(report.pendings).toBeGreaterThan(0);
-    // Every pending resolved one way or the other — nothing is still waiting.
+    expect(report.pendings).toBe(0);
+    expect(report.playlists).toBe(0);
     expect(report.state.timer).toBeNull();
 
     closeReplaySocket(socket);

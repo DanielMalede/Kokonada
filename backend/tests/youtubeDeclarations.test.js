@@ -45,13 +45,14 @@ const YOUTUBE_LINES = [
   '| **Groq** (`api.groq.com`, US-hosted inference)',
   '| **YouTube** (music provider)',
   '| Music profile & taste (`MusicProfile`)',
+  '| Application logs, database backups and snapshots (Atlas, Railway)',
 ];
 
 // Resilience v1 (C3): the FULL text of each allowed line, as N2 pins the token lines. A new claim in any
 // cell of an allowed row, or any edit to one, fails until it is reviewed and copied here.
 const YOUTUBE_ROWS = {
   "| 3rd-party OAuth tokens (Spotify, wearable)":
-    "| 3rd-party OAuth tokens (Spotify, wearable) | `User.spotifyToken` / `wearableToken` | Music sourcing + biometrics ingest | **AES-256-GCM encrypted at rest**; excluded from data export as credentials. YouTube is not connected in this version: connecting it is sealed in code (DEC-122), and no account holds a YouTube token (the `User.youtubeMusicToken` field stays empty). <!-- verified: backend/app/services/privacy/userDataExport.js:49-51; seal backend/app/config/youtubeSeal.js (YOUTUBE_CONNECT_ENABLED = false); zero holders: DAN-046 P0, 2026-10-01T14:05Z, before the deploy; P1 after the deploy owed --> |",
+    "| 3rd-party OAuth tokens (Spotify, wearable) | `User.spotifyToken` / `wearableToken` | Music sourcing + biometrics ingest | **AES-256-GCM encrypted at rest**; excluded from data export as credentials. YouTube is not connected in this version: connecting it is sealed in code (DEC-122), and no account holds a YouTube token (the `User.youtubeMusicToken` field stays empty). <!-- verified: backend/app/services/privacy/userDataExport.js:70-72; seal backend/app/config/youtubeSeal.js (YOUTUBE_CONNECT_ENABLED = false); zero holders: DAN-046 P0, 2026-10-01T14:05Z, before the deploy; P1 after the deploy owed --> |",
   "| Music profile & listening-derived taste":
     "| Music profile & listening-derived taste | `MusicProfile` | Personalised generation | Derived from the user's own Spotify history. YouTube is not connected in this version, so nothing from YouTube is imported. Kept until Spotify is disconnected, or the account is deleted (see **Retention**). |",
   "| **Groq** (`api.groq.com`, US-hosted inference)":
@@ -61,6 +62,13 @@ const YOUTUBE_ROWS = {
   "| Music profile & taste (`MusicProfile`)":
     "| Music profile & taste (`MusicProfile`) | Until Spotify is **disconnected**, Spotify has refused Kokonada's access for the period set out under **Your rights**, or the account is deleted | On **Disconnect Spotify**, on the erasure that follows when Spotify refuses Kokonada's access, and before such an account connects Spotify again, the whole profile is deleted; there is **no Spotify refresh clock yet** <!-- CMP-138 -->. No YouTube data is imported in this version (connecting YouTube is sealed in code, DEC-122). |",
 };
+
+// Round 9 (declarations lane): the logs row of Retention lists the log lines that name a user beside health or library
+// activity (BE-653), and one of them is the retention worker's own tag. That is the code's file name and log tag, not a
+// claim about YouTube data, so the row is allowed on ONE condition: remove this exact fragment and the row says nothing
+// about YouTube. Any other mention, or any edit to the fragment, fails here until it is reviewed and copied.
+const LOGS_ROW_KEY = '| Application logs, database backups and snapshots (Atlas, Railway)';
+const LOGS_ROW_FRAGMENT = '`[youtubeRetention]` in `workers/youtubeRetention.worker.js`';
 
 /** Keys of the allowed lines whose full text no longer matches its pin (a missing line counts). */
 function rowMismatches(markdown) {
@@ -142,8 +150,18 @@ describe('the privacy declarations say YouTube is sealed, and nothing more (HX-3
   });
 
   it('each allowed YouTube line is pinned by its FULL text, not only its first cell (resilience v1)', () => {
-    expect(Object.keys(YOUTUBE_ROWS)).toEqual(YOUTUBE_LINES);
+    expect([...Object.keys(YOUTUBE_ROWS), LOGS_ROW_KEY]).toEqual(YOUTUBE_LINES);
     expect(rowMismatches(doc())).toEqual([]);
+  });
+
+  it('the logs row names YouTube only as the retention worker\'s file name and log tag (round 9)', () => {
+    const row = doc().split('\n').find((l) => l.startsWith(LOGS_ROW_KEY));
+    expect(row).toBeTruthy();
+    expect(row.split(LOGS_ROW_FRAGMENT).length).toBe(2);
+    expect(row.replace(LOGS_ROW_FRAGMENT, '')).not.toMatch(/youtube/i);
+    // The tag and the file are real, and the tag is the worker's own log line.
+    expect(fs.existsSync(path.join(REPO_ROOT, 'backend/app/workers/youtubeRetention.worker.js'))).toBe(true);
+    expect(read('backend/app/workers/youtubeRetention.worker.js')).toContain('[youtubeRetention]');
   });
 
   it('an extra claim slipped into a later cell of an allowed row is caught (resilience v1, planted)', () => {

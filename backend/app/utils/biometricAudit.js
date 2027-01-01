@@ -7,8 +7,10 @@
 // coarse sample count (never a reading) may accompany the record.
 
 const { decrypt } = require('./encryption');
+const { userLogId } = require('../services/privacy/logId');
 
-// Emit a values-free access record. Returns the structured record (for tests/aggregation).
+// Emit a values-free access record. Returns the structured record (for tests/aggregation). The PRINTED line names the
+// user by the keyed pseudonym (`userLogId`, BE-782 / SEC-BP-7), never the raw id: the record keeps the id for its caller.
 // `meta.count` is the ONLY extra field surfaced — arbitrary meta is deliberately NOT spread,
 // so a caller can't accidentally leak a vital into the audit log.
 function logBiometricAccess(userId, purpose, meta = {}) {
@@ -20,7 +22,7 @@ function logBiometricAccess(userId, purpose, meta = {}) {
   };
   if (meta && meta.count != null) record.count = meta.count;
   console.info(
-    `[biometric-access] user=${record.userId} purpose=${record.purpose} at=${record.at}`
+    `[biometric-access] user=${userLogId(record.userId)} purpose=${record.purpose} at=${record.at}`
     + (record.count != null ? ` count=${record.count}` : ''),
   );
   return record;

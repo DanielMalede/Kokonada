@@ -144,4 +144,6 @@ export const HELD_EN: HeldCatalog = {
   // B2 P7 §6 (R)
   'body.state.readAs': HELD,
   'state.fallback': HELD,
+  // BE-583 (R): the note on a learned facet a heart rate informed (H-09 fromHeart). Health copy: held for the owner (c)
+  'learned.fromHeart.note': HELD,
 };

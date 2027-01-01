@@ -181,3 +181,10 @@ describe('configure guard (native @NonNull redirectUri launch-crash fix)', () =>
     expect(FreshRemote.configure).toHaveBeenCalledWith('client-abc', 'kokonadahealth://spotify-callback');
   });
 });
+
+test("MB-891: a pressed sign-in that ends with Spotify still signed out says the sign-in is needed", async () => {
+  const signedOut = Object.assign(new Error("not logged in"), { code: "NOT_LOGGED_IN" });
+  mockMod.connect.mockRejectedValueOnce(signedOut).mockRejectedValueOnce(signedOut);
+  await expect(spotifyRemoteAdapter.connect("IGNORED_TOKEN", { interactive: true })).rejects.toMatchObject({ code: "NEEDS_SIGN_IN" });
+  expect(mockMod.authorize).toHaveBeenCalledTimes(1);
+});

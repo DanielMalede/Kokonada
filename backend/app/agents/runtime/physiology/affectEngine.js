@@ -602,7 +602,7 @@ function band(value, mass) {
  */
 function computeAxes({
   live = {}, baselines = {}, state = {}, sleep = {}, taps = null,
-  now, tzOffsetMinutes = 0, debt: debtOverride = null,
+  now, tzOffsetMinutes = 0, debt: debtOverride = null, withhold = [],
 } = {}) {
   const t0 = process.hrtime.bigint();
   const nowMs = finite(now);
@@ -660,6 +660,13 @@ function computeAxes({
       { neutral: NEUTRAL.valence },
     ),
   };
+
+  // R-07 (DEC-207): a caller may withhold an axis outright. The heart-rate path withholds `stress`, because
+  // heart rate never infers stress: the axis sits at its neutral with mass 0, which the HMM reads as
+  // "constrains nothing" and the explain gate reads as "not evidenced". The pure default withholds nothing.
+  for (const name of Array.isArray(withhold) ? withhold : []) {
+    if (Object.prototype.hasOwnProperty.call(axes, name)) axes[name] = blend([], { neutral: NEUTRAL[name] });
+  }
 
   // Overall confidence: how much of this reading is data, tempered by how much of the BASELINE
   // it is measured against is data. Both have to be true — a confident reading against a

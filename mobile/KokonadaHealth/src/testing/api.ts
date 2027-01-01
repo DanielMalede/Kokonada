@@ -117,6 +117,7 @@ export class FakeApi {
           headers: responseHeaders(script.headers),
           json: async () => {
             if (script.kind === 'malformed') throw new SyntaxError('Unexpected token < in JSON at position 0');
+            if (status === 204) throw new SyntaxError('Unexpected end of JSON input'); // a 204 has no body
             return script.body;
           },
           text: async () => (script.kind === 'malformed' ? '<html>' : JSON.stringify(script.body ?? null)),

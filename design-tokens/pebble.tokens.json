@@ -1,0 +1,5321 @@
+{
+  "meta": {
+    "name": "pebble-glass",
+    "version": "1.0.0-contract",
+    "date": "2026-12-17",
+    "direction": "Pebble & Glass (חלוק וזכוכית), DEC-206; replaces Abyss",
+    "themes": [
+      "night",
+      "day"
+    ],
+    "tokenShape": "DTCG-style leaves: $type, $value, and $extensions[\"com.kokonada\"] = { source, status, unit?, note? }. A leaf is any object that has a $value key. Colours are { hex, alpha? } with alpha 0..1 (default 1).",
+    "statuses": {
+      "spec": "stated in docs/build-plan/dev-spec.md (or a binding ruling)",
+      "prototype": "stated only in docs/build-plan/prototype.html (the look)",
+      "derived": "computed from stated values by a stated formula; verify in the emulator",
+      "carried": "kept from the Abyss tokens in design-tokens/ because no source changes it",
+      "open": "sources disagree or are silent; the value is the recommendation, see OPEN-n in README.md"
+    },
+    "units": {
+      "dp": "density-independent pixels (layout)",
+      "sp": "scalable pixels (text)",
+      "ms": "milliseconds",
+      "alpha": "0..1"
+    },
+    "precedence": "dev-spec rounds 15-20 > older dev-spec rounds (numbers); prototype wins for look; rulings in the build prompt (docs/build-plan/*PROMPT.md) and DEC-206 bind both",
+    "hebrewTermIndex": {
+      "pebble": "חלוק",
+      "ink_field": "דיו (Field)",
+      "plate": "לוח (Plate)",
+      "ivory": "שנהב"
+    }
+  },
+  "themes": {
+    "night": {
+      "ground": {
+        "$type": "color",
+        "$value": {
+          "hex": "#030C15"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32); docs/build-plan/prototype.html:16 (:root --bg)",
+            "status": "spec"
+          }
+        }
+      },
+      "text": {
+        "1": {
+          "$type": "color",
+          "$value": {
+            "hex": "#EAF1F3"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32); docs/build-plan/prototype.html:32 (.app --t1)",
+              "status": "spec"
+            }
+          }
+        },
+        "2": {
+          "$type": "color",
+          "$value": {
+            "hex": "#EAF1F3",
+            "alpha": 0.84
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32); docs/build-plan/prototype.html:32 (.app --t2)",
+              "status": "spec"
+            }
+          }
+        },
+        "3": {
+          "$type": "color",
+          "$value": {
+            "hex": "#EAF1F3",
+            "alpha": 0.72
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828) (t3 raised to .72); docs/build-plan/prototype.html:32 (.app --t3)",
+              "status": "open",
+              "note": "OPEN-3: the colour table still says 66%",
+              "minSizeSp": 12
+            }
+          }
+        }
+      },
+      "hairline": {
+        "$type": "color",
+        "$value": {
+          "hex": "#FFFFFF",
+          "alpha": 0.12
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32); docs/build-plan/prototype.html:32 (--hl)",
+            "status": "spec"
+          }
+        }
+      },
+      "scrim": {
+        "$type": "color",
+        "$value": {
+          "hex": "#030A12",
+          "alpha": 0.55
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32); docs/build-plan/prototype.html:32 (--scrim)",
+            "status": "spec"
+          }
+        }
+      },
+      "glass": {
+        "fill": {
+          "$type": "composite",
+          "$value": {
+            "gradient": {
+              "angleDeg": 160,
+              "from": {
+                "hex": "#FFFFFF",
+                "alpha": 0.1
+              },
+              "to": {
+                "hex": "#FFFFFF",
+                "alpha": 0.03
+              }
+            },
+            "base": {
+              "hex": "#030C14",
+              "alpha": 0.26
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32) (glass.fill); docs/build-plan/prototype.html:40 (.gs)",
+              "status": "spec"
+            }
+          }
+        },
+        "border": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF",
+            "alpha": 0.13
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32) (glass.border); docs/build-plan/prototype.html:40",
+              "status": "spec"
+            }
+          }
+        },
+        "topHighlight": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF",
+            "alpha": 0.2
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:40 (.gs inset 0 1px 0)",
+              "status": "prototype"
+            }
+          }
+        },
+        "shadow": {
+          "$type": "composite",
+          "$value": {
+            "color": {
+              "hex": "#000000",
+              "alpha": 0.18
+            },
+            "offsetX": 0,
+            "offsetY": 12,
+            "blur": 34
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:40 (.gs box-shadow)",
+              "status": "prototype",
+              "unit": "dp"
+            }
+          }
+        },
+        "fallbackFill": {
+          "$type": "composite",
+          "$value": {
+            "gradient": {
+              "angleDeg": 160,
+              "from": {
+                "hex": "#FFFFFF",
+                "alpha": 0.12
+              },
+              "to": {
+                "hex": "#FFFFFF",
+                "alpha": 0.05
+              }
+            },
+            "base": {
+              "hex": "#081420",
+              "alpha": 0.55
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:102 (.noblur .gs); docs/build-plan/dev-spec.md › סבב 7 (lines 314-346) (switch: glass without blur)",
+              "status": "prototype"
+            }
+          }
+        },
+        "fallbackSheetFill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1A24",
+            "alpha": 0.94
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:102 (.noblur .sheet.gs, .noblur .dialog.gs)",
+              "status": "prototype"
+            }
+          }
+        }
+      },
+      "controlBorder": {
+        "$type": "color",
+        "$value": {
+          "hex": "#FFFFFF",
+          "alpha": 0.13
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32) (glass.border, unchanged for controls at night)",
+            "status": "spec"
+          }
+        }
+      },
+      "focusRing": {
+        "$type": "color",
+        "$value": {
+          "hex": "#EAF1F3"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:33 (.app button:focus-visible outline 2px solid var(--t1))",
+            "status": "prototype",
+            "note": "equals text.1",
+            "widthDp": 2,
+            "offsetDp": 2
+          }
+        }
+      },
+      "danger": {
+        "$type": "composite",
+        "$value": {
+          "ref": "text.1",
+          "borderWidthDp": 2,
+          "glyph": "!",
+          "hue": "none"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › חשבון עם מייל וסיסמה (line 377) (field error = 2px border + \"!\" before the explanation); docs/build-plan/prototype.html:102 (.fld.bad border:2px solid var(--t1)); DEC-206 (origin/docs/dec206-pebble-glass:docs/design-v2/decisions/DEC-206.md) (never-red band, DEC-081)",
+            "status": "open",
+            "note": "OPEN-11: no chromatic danger colour exists in any source; the error state is carried by 2dp outline + glyph + text"
+          }
+        }
+      },
+      "primary": {
+        "fill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#E1EEF2"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:111 (.app .solid background:#E1EEF2); repo design-tokens/direction.abyss.tokens.json color.dark.text.primary",
+              "status": "open",
+              "note": "OPEN-1: dev-spec round 14 says #EAF1F3"
+            }
+          }
+        },
+        "text": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0B1620"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828); docs/build-plan/prototype.html:111 (.app .solid color)",
+              "status": "spec"
+            }
+          }
+        },
+        "textSecondary": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0B1620",
+            "alpha": 0.72
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:112 (.app .solid .t2/.t3)",
+              "status": "prototype"
+            }
+          }
+        },
+        "shadow": {
+          "$type": "composite",
+          "$value": {
+            "color": {
+              "hex": "#000000",
+              "alpha": 0.28
+            },
+            "offsetX": 0,
+            "offsetY": 10,
+            "blur": 28
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:111 (.app .solid box-shadow)",
+              "status": "prototype",
+              "unit": "dp"
+            }
+          }
+        },
+        "disabled": {
+          "fill": {
+            "$type": "color",
+            "$value": {
+              "hex": "#FFFFFF",
+              "alpha": 0.08
+            },
+            "$extensions": {
+              "com.kokonada": {
+                "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828) (disabled = transparent with a dashed line); docs/build-plan/prototype.html:125 (.app .solid[disabled])",
+                "status": "open",
+                "note": "OPEN-24: repo rule R9 says a button has no disabled state; dev-spec round 14 specifies dashed"
+              }
+            }
+          },
+          "text": {
+            "$type": "color",
+            "$value": {
+              "hex": "#EAF1F3",
+              "alpha": 0.72
+            },
+            "$extensions": {
+              "com.kokonada": {
+                "source": "docs/build-plan/prototype.html:125 (color var(--t3))",
+                "status": "prototype"
+              }
+            }
+          },
+          "border": {
+            "$type": "color",
+            "$value": {
+              "hex": "#FFFFFF",
+              "alpha": 0.18
+            },
+            "$extensions": {
+              "com.kokonada": {
+                "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828); docs/build-plan/prototype.html:125",
+                "status": "prototype",
+                "style": "dashed",
+                "widthDp": 1
+              }
+            }
+          }
+        }
+      },
+      "selected": {
+        "chipFill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#EAF1F3",
+            "alpha": 0.14
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:78 (.chip[aria-pressed=true])",
+              "status": "prototype"
+            }
+          }
+        },
+        "segmentFill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#EAF1F3",
+            "alpha": 0.16
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:133 (.steer button[aria-pressed=true]; same .16 on .seg (159) and .seg3)",
+              "status": "prototype"
+            }
+          }
+        },
+        "ring": {
+          "$type": "color",
+          "$value": {
+            "hex": "#EAF1F3"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828) (selected = outline + translucent fill); docs/build-plan/prototype.html:78 (border 1.5px solid var(--t1))",
+              "status": "spec"
+            }
+          }
+        },
+        "ringWidth": {
+          "$type": "dimension",
+          "$value": 1.5,
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:78",
+              "status": "prototype",
+              "unit": "dp"
+            }
+          }
+        }
+      },
+      "toggle": {
+        "trackOff": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF",
+            "alpha": 0.12
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:70 (.sw background:var(--hl))",
+              "status": "prototype"
+            }
+          }
+        },
+        "trackOffRing": {
+          "$type": "color",
+          "$value": {
+            "hex": "#EAF1F3",
+            "alpha": 0.72
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:70 (.sw inset 0 0 0 1.5px var(--t3))",
+              "status": "prototype",
+              "ringWidthDp": 1.5
+            }
+          }
+        },
+        "thumbOff": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:71 (.sw::after)",
+              "status": "prototype",
+              "shadow": "0 1 4 rgba(0,0,0,.25)"
+            }
+          }
+        },
+        "trackOn": {
+          "$type": "color",
+          "$value": {
+            "hex": "#EAF1F3"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828) (lit toggle: full track, dark knob); docs/build-plan/prototype.html:73 (.sw[aria-checked=true])",
+              "status": "spec"
+            }
+          }
+        },
+        "thumbOn": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0B1620"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828); docs/build-plan/prototype.html:72 (.sw[aria-checked=true]::after)",
+              "status": "spec"
+            }
+          }
+        }
+      },
+      "coach": {
+        "fill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0A141C",
+            "alpha": 0.985
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:168 (.coach)",
+              "status": "prototype"
+            }
+          }
+        },
+        "border": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF",
+            "alpha": 0.22
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:168",
+              "status": "prototype"
+            }
+          }
+        }
+      },
+      "disclosureNotice": {
+        "fill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#030A12",
+            "alpha": 0.62
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:108 (.aib)",
+              "status": "prototype"
+            }
+          }
+        },
+        "text": {
+          "$type": "color",
+          "$value": {
+            "hex": "#EAF1F3"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:108 (.aib color)",
+              "status": "prototype"
+            }
+          }
+        },
+        "border": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF",
+            "alpha": 0.1
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:108",
+              "status": "prototype"
+            }
+          }
+        }
+      },
+      "dialogActionBar": {
+        "$type": "composite",
+        "$value": {
+          "gradient": {
+            "direction": "to bottom",
+            "from": {
+              "hex": "#0E1B24",
+              "alpha": 0
+            },
+            "to": {
+              "hex": "#0E1B24",
+              "alpha": 0.985
+            },
+            "stopAt": 0.22
+          },
+          "blur": 10
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:152 (.dialog .acts)",
+            "status": "prototype",
+            "note": "sticky action bar over long text; base colour rgb(14,27,36)"
+          }
+        }
+      },
+      "neutralPalette": {
+        "$type": "composite",
+        "$value": {
+          "p": {
+            "hex": "#7692AC"
+          },
+          "s": {
+            "hex": "#566A88"
+          },
+          "a": {
+            "hex": "#BCCCDE"
+          }
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › ניטרלי (line 74); docs/build-plan/prototype.html:299 (NEU.dark)",
+            "status": "spec",
+            "note": "used by every legal and entry surface; never replaced by a mood colour"
+          }
+        }
+      }
+    },
+    "day": {
+      "ground": {
+        "$type": "color",
+        "$value": {
+          "hex": "#F3F6FA"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32); docs/build-plan/prototype.html:245 (palAt light g:[243,246,250])",
+            "status": "open",
+            "note": "OPEN-7: the system splash day background is #F5F7FA"
+          }
+        }
+      },
+      "text": {
+        "1": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32); docs/build-plan/prototype.html:33 (.lt .app --t1)",
+              "status": "spec"
+            }
+          }
+        },
+        "2": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25",
+            "alpha": 0.78
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32); docs/build-plan/prototype.html:33",
+              "status": "spec"
+            }
+          }
+        },
+        "3": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25",
+            "alpha": 0.64
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32); docs/build-plan/prototype.html:33",
+              "status": "spec",
+              "minSizeSp": 12
+            }
+          }
+        }
+      },
+      "hairline": {
+        "$type": "color",
+        "$value": {
+          "hex": "#0E1B25",
+          "alpha": 0.17
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › סבב 17 (line 994) (thin lines stronger in day); docs/build-plan/prototype.html:33 (.lt .app --hl)",
+            "status": "open",
+            "note": "OPEN-5: the colour table says 10%"
+          }
+        }
+      },
+      "scrim": {
+        "$type": "color",
+        "$value": {
+          "hex": "#EBF0F5",
+          "alpha": 0.55
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32); docs/build-plan/prototype.html:33",
+            "status": "spec"
+          }
+        }
+      },
+      "glass": {
+        "fill": {
+          "$type": "composite",
+          "$value": {
+            "gradient": {
+              "angleDeg": 160,
+              "from": {
+                "hex": "#FFFFFF",
+                "alpha": 0.68
+              },
+              "to": {
+                "hex": "#FFFFFF",
+                "alpha": 0.4
+              }
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32) (glass.fill day); docs/build-plan/prototype.html:42 (.lt .gs)",
+              "status": "spec"
+            }
+          }
+        },
+        "border": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF",
+            "alpha": 0.85
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32) (glass.border day)",
+              "status": "spec"
+            }
+          }
+        },
+        "topHighlight": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:42 (.lt .gs inset 0 1px 0 #fff)",
+              "status": "prototype"
+            }
+          }
+        },
+        "shadow": {
+          "$type": "composite",
+          "$value": {
+            "color": {
+              "hex": "#1E3246",
+              "alpha": 0.08
+            },
+            "offsetX": 0,
+            "offsetY": 8,
+            "blur": 26
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:42 (.lt .gs box-shadow)",
+              "status": "prototype",
+              "unit": "dp"
+            }
+          }
+        },
+        "fallbackFill": {
+          "$type": "composite",
+          "$value": {
+            "gradient": {
+              "angleDeg": 160,
+              "from": {
+                "hex": "#FFFFFF",
+                "alpha": 0.86
+              },
+              "to": {
+                "hex": "#FFFFFF",
+                "alpha": 0.7
+              }
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:102 (.noblur.lt .gs)",
+              "status": "prototype"
+            }
+          }
+        },
+        "fallbackSheetFill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FAFCFD",
+            "alpha": 0.97
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:102 (.noblur.lt .sheet.gs)",
+              "status": "prototype"
+            }
+          }
+        }
+      },
+      "controlBorder": {
+        "$type": "color",
+        "$value": {
+          "hex": "#0E1B25",
+          "alpha": 0.55
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › סבב 20 (lines 1127-1171) (glass button borders in day, 3.17:1 measured); docs/build-plan/prototype.html:41 (.lt button.gs:not(.solid) border-color rgba(14,27,37,.55))",
+            "status": "open",
+            "note": "OPEN-10: R20 text implies .50 (3.17:1); the prototype uses .55"
+          }
+        }
+      },
+      "focusRing": {
+        "$type": "color",
+        "$value": {
+          "hex": "#0E1B25"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:33 (outline uses var(--t1), day value)",
+            "status": "prototype",
+            "note": "equals text.1",
+            "widthDp": 2,
+            "offsetDp": 2
+          }
+        }
+      },
+      "danger": {
+        "$type": "composite",
+        "$value": {
+          "ref": "text.1",
+          "borderWidthDp": 2,
+          "glyph": "!",
+          "hue": "none"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › חשבון עם מייל וסיסמה (line 377); docs/build-plan/prototype.html:102",
+            "status": "open",
+            "note": "OPEN-11"
+          }
+        }
+      },
+      "primary": {
+        "fill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828) (light mode: dark fill); docs/build-plan/prototype.html:113 (.lt .app .solid)",
+              "status": "spec"
+            }
+          }
+        },
+        "text": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:113",
+              "status": "prototype"
+            }
+          }
+        },
+        "textSecondary": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF",
+            "alpha": 0.72
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "derived from night primary.textSecondary mirrored for the dark day fill; the prototype does not override .solid .t2 in day",
+              "status": "open",
+              "note": "OPEN-12"
+            }
+          }
+        },
+        "shadow": {
+          "$type": "composite",
+          "$value": {
+            "color": {
+              "hex": "#000000",
+              "alpha": 0.28
+            },
+            "offsetX": 0,
+            "offsetY": 10,
+            "blur": 28
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:111 (not overridden in day)",
+              "status": "prototype",
+              "unit": "dp"
+            }
+          }
+        },
+        "disabled": {
+          "fill": {
+            "$type": "color",
+            "$value": {
+              "hex": "#0E1B25",
+              "alpha": 0.06
+            },
+            "$extensions": {
+              "com.kokonada": {
+                "source": "docs/build-plan/prototype.html:126 (.lt .app .solid[disabled])",
+                "status": "prototype"
+              }
+            }
+          },
+          "text": {
+            "$type": "color",
+            "$value": {
+              "hex": "#0E1B25",
+              "alpha": 0.64
+            },
+            "$extensions": {
+              "com.kokonada": {
+                "source": "docs/build-plan/prototype.html:126",
+                "status": "prototype"
+              }
+            }
+          },
+          "border": {
+            "$type": "color",
+            "$value": {
+              "hex": "#0E1B25",
+              "alpha": 0.3
+            },
+            "$extensions": {
+              "com.kokonada": {
+                "source": "docs/build-plan/prototype.html:126",
+                "status": "prototype",
+                "style": "dashed",
+                "widthDp": 1
+              }
+            }
+          }
+        }
+      },
+      "selected": {
+        "chipFill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25",
+            "alpha": 0.08
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:79 (.lt .chip[aria-pressed=true])",
+              "status": "prototype"
+            }
+          }
+        },
+        "segmentFill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25",
+            "alpha": 0.08
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:134 (.lt .steer button[aria-pressed=true])",
+              "status": "prototype"
+            }
+          }
+        },
+        "ring": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828); docs/build-plan/prototype.html:79",
+              "status": "spec"
+            }
+          }
+        },
+        "ringWidth": {
+          "$type": "dimension",
+          "$value": 1.5,
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:79",
+              "status": "prototype",
+              "unit": "dp"
+            }
+          }
+        }
+      },
+      "toggle": {
+        "trackOff": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25",
+            "alpha": 0.17
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:70 (.sw background:var(--hl), day --hl)",
+              "status": "prototype"
+            }
+          }
+        },
+        "trackOffRing": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25",
+            "alpha": 0.64
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:70 (inset ring var(--t3), day value)",
+              "status": "prototype",
+              "ringWidthDp": 1.5
+            }
+          }
+        },
+        "thumbOff": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:71",
+              "status": "prototype"
+            }
+          }
+        },
+        "trackOn": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:74 (.lt .sw[aria-checked=true])",
+              "status": "prototype"
+            }
+          }
+        },
+        "thumbOn": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:74",
+              "status": "prototype"
+            }
+          }
+        }
+      },
+      "coach": {
+        "fill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FCFDFE",
+            "alpha": 0.985
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:169 (.lt .coach)",
+              "status": "prototype"
+            }
+          }
+        },
+        "border": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25",
+            "alpha": 0.14
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:169",
+              "status": "prototype"
+            }
+          }
+        }
+      },
+      "disclosureNotice": {
+        "fill": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF",
+            "alpha": 0.88
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:158 (.lt .aib)",
+              "status": "prototype"
+            }
+          }
+        },
+        "text": {
+          "$type": "color",
+          "$value": {
+            "hex": "#0E1B25"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:158",
+              "status": "prototype"
+            }
+          }
+        },
+        "border": {
+          "$type": "color",
+          "$value": {
+            "hex": "#FFFFFF",
+            "alpha": 0.1
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:108 (not overridden in day)",
+              "status": "open",
+              "note": "OPEN-13: no day border is defined"
+            }
+          }
+        }
+      },
+      "dialogActionBar": {
+        "$type": "composite",
+        "$value": {
+          "gradient": {
+            "direction": "to bottom",
+            "from": {
+              "hex": "#F0F4F7",
+              "alpha": 0
+            },
+            "to": {
+              "hex": "#F0F4F7",
+              "alpha": 0.95
+            },
+            "stopAt": 0.26
+          },
+          "blur": 10
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:155 (.lt .dialog .acts)",
+            "status": "prototype"
+          }
+        }
+      },
+      "neutralPalette": {
+        "$type": "composite",
+        "$value": {
+          "p": {
+            "hex": "#A8B8CA"
+          },
+          "s": {
+            "hex": "#96A6BC"
+          },
+          "a": {
+            "hex": "#CED8E6"
+          }
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:299 (NEU.light rgb(168,184,202) rgb(150,166,188) rgb(206,216,230))",
+            "status": "prototype",
+            "note": "the day neutral palette is not given in the dev-spec"
+          }
+        }
+      }
+    }
+  },
+  "constant": {
+    "spotifyPlate": {
+      "$type": "color",
+      "$value": {
+        "hex": "#191414"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32) (spotify.plate); same in both themes",
+          "status": "spec"
+        }
+      }
+    },
+    "googleButton": {
+      "night": {
+        "$type": "composite",
+        "$value": {
+          "fill": "#131314",
+          "border": "#8E918F",
+          "text": "#E3E3E3",
+          "heightDp": 48,
+          "radius": "pill"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:183 (.gbtn)",
+            "status": "prototype",
+            "note": "official Google button only"
+          }
+        }
+      },
+      "day": {
+        "$type": "composite",
+        "$value": {
+          "fill": "#FFFFFF",
+          "border": "#747775",
+          "text": "#1F1F1F",
+          "heightDp": 48,
+          "radius": "pill"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:184 (.lt .gbtn)",
+            "status": "prototype"
+          }
+        }
+      }
+    },
+    "appIconBackground": {
+      "$type": "color",
+      "$value": {
+        "hex": "#16232F"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592) (icon)",
+          "status": "spec"
+        }
+      }
+    },
+    "systemSplash": {
+      "nightBackground": {
+        "$type": "color",
+        "$value": {
+          "hex": "#030C15"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592) (values-night)",
+            "status": "spec"
+          }
+        }
+      },
+      "dayBackground": {
+        "$type": "color",
+        "$value": {
+          "hex": "#F5F7FA"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592) (values)",
+            "status": "open",
+            "note": "OPEN-7"
+          }
+        }
+      },
+      "pebbleSize": {
+        "$type": "dimension",
+        "$value": 160,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "pebbleSlot": {
+        "$type": "dimension",
+        "$value": 240,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      }
+    },
+    "white": {
+      "$type": "color",
+      "$value": {
+        "hex": "#FFFFFF"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:69 (.dot, switch thumb)",
+          "status": "prototype"
+        }
+      }
+    }
+  },
+  "color": {
+    "mood": {
+      "anchors": {
+        "stress": {
+          "$type": "composite",
+          "$value": {
+            "he": "לחץ",
+            "en": "Stress",
+            "heLegacyAdjective": "לחוץ",
+            "valence": -0.75,
+            "arousal": 0.75,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.66,
+                0.22,
+                326
+              ],
+              "s": [
+                0.58,
+                0.21,
+                296
+              ],
+              "a": [
+                0.84,
+                0.1,
+                340
+              ]
+            },
+            "night": {
+              "p": "#D355D8",
+              "s": "#8954E5",
+              "a": "#F7B1DF"
+            },
+            "day": {
+              "p": "#C547CB",
+              "s": "#8954E5",
+              "a": "#BB79A5"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "alertness": {
+          "$type": "composite",
+          "$value": {
+            "he": "דריכות",
+            "en": "Alertness",
+            "heLegacyAdjective": "דרוך",
+            "valence": -0.25,
+            "arousal": 0.75,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.62,
+                0.2,
+                268
+              ],
+              "s": [
+                0.7,
+                0.14,
+                215
+              ],
+              "a": [
+                0.86,
+                0.08,
+                280
+              ]
+            },
+            "night": {
+              "p": "#5379FD",
+              "s": "#00B3D4",
+              "a": "#C6CCFF"
+            },
+            "day": {
+              "p": "#5379FD",
+              "s": "#008DAD",
+              "a": "#888DC3"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "energy": {
+          "$type": "composite",
+          "$value": {
+            "he": "אנרגיה",
+            "en": "Energy",
+            "heLegacyAdjective": "מלא אנרגיה",
+            "valence": 0.25,
+            "arousal": 0.75,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.86,
+                0.2,
+                128
+              ],
+              "s": [
+                0.78,
+                0.14,
+                190
+              ],
+              "a": [
+                0.93,
+                0.1,
+                150
+              ]
+            },
+            "night": {
+              "p": "#ABE841",
+              "s": "#00D3CB",
+              "a": "#B8FBC5"
+            },
+            "day": {
+              "p": "#629A00",
+              "s": "#00938D",
+              "a": "#63A471"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "excitement": {
+          "$type": "composite",
+          "$value": {
+            "he": "התלהבות",
+            "en": "Excitement",
+            "heLegacyAdjective": "נלהב",
+            "valence": 0.75,
+            "arousal": 0.75,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.74,
+                0.21,
+                338
+              ],
+              "s": [
+                0.7,
+                0.2,
+                314
+              ],
+              "a": [
+                0.92,
+                0.07,
+                326
+              ]
+            },
+            "night": {
+              "p": "#FB6CD8",
+              "s": "#CA71F3",
+              "a": "#FED5FE"
+            },
+            "day": {
+              "p": "#D044B1",
+              "s": "#A44BCB",
+              "a": "#A984A9"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "tension": {
+          "$type": "composite",
+          "$value": {
+            "he": "מתח",
+            "en": "Tension",
+            "heLegacyAdjective": "מתוח",
+            "valence": -0.75,
+            "arousal": 0.25,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.66,
+                0.18,
+                305
+              ],
+              "s": [
+                0.54,
+                0.15,
+                282
+              ],
+              "a": [
+                0.86,
+                0.08,
+                315
+              ]
+            },
+            "night": {
+              "p": "#AC70E9",
+              "s": "#635FC2",
+              "a": "#E5C2F6"
+            },
+            "day": {
+              "p": "#A064DB",
+              "s": "#6E6BCF",
+              "a": "#A583B4"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "restlessness": {
+          "$type": "composite",
+          "$value": {
+            "he": "חוסר מנוחה",
+            "en": "Restlessness",
+            "heLegacyAdjective": "חסר מנוחה",
+            "valence": -0.25,
+            "arousal": 0.25,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.72,
+                0.11,
+                236
+              ],
+              "s": [
+                0.68,
+                0.1,
+                196
+              ],
+              "a": [
+                0.88,
+                0.06,
+                246
+              ]
+            },
+            "night": {
+              "p": "#58AFE0",
+              "s": "#39ABAC",
+              "a": "#B8DCFD"
+            },
+            "day": {
+              "p": "#3690BF",
+              "s": "#008C8E",
+              "a": "#7496B5"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "focus": {
+          "$type": "composite",
+          "$value": {
+            "he": "מיקוד",
+            "en": "Focus",
+            "heLegacyAdjective": "ממוקד",
+            "valence": 0.25,
+            "arousal": 0.25,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.76,
+                0.17,
+                152
+              ],
+              "s": [
+                0.72,
+                0.13,
+                226
+              ],
+              "a": [
+                0.9,
+                0.09,
+                170
+              ]
+            },
+            "night": {
+              "p": "#47CF79",
+              "s": "#25B4E2",
+              "a": "#A0F2D5"
+            },
+            "day": {
+              "p": "#00A24F",
+              "s": "#0088B4",
+              "a": "#53A48A"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "joy": {
+          "$type": "composite",
+          "$value": {
+            "he": "שמחה",
+            "en": "Joy",
+            "heLegacyAdjective": "שמח",
+            "valence": 0.75,
+            "arousal": 0.25,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.86,
+                0.13,
+                68
+              ],
+              "s": [
+                0.79,
+                0.14,
+                62
+              ],
+              "a": [
+                0.95,
+                0.05,
+                78
+              ]
+            },
+            "night": {
+              "p": "#FFC06E",
+              "s": "#FAA453",
+              "a": "#FFEBCA"
+            },
+            "day": {
+              "p": "#B97515",
+              "s": "#B36300",
+              "a": "#A38F70"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "sadness": {
+          "$type": "composite",
+          "$value": {
+            "he": "עצב",
+            "en": "Sadness",
+            "heLegacyAdjective": "עצוב",
+            "valence": -0.75,
+            "arousal": -0.25,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.54,
+                0.16,
+                248
+              ],
+              "s": [
+                0.5,
+                0.13,
+                302
+              ],
+              "a": [
+                0.78,
+                0.08,
+                256
+              ]
+            },
+            "night": {
+              "p": "#0072C6",
+              "s": "#724EA0",
+              "a": "#96BAEB"
+            },
+            "day": {
+              "p": "#168BE1",
+              "s": "#8965BA",
+              "a": "#7294C3"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "indifference": {
+          "$type": "composite",
+          "$value": {
+            "he": "אדישות",
+            "en": "Indifference",
+            "heLegacyAdjective": "אדיש",
+            "valence": -0.25,
+            "arousal": -0.25,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.66,
+                0.08,
+                232
+              ],
+              "s": [
+                0.62,
+                0.1,
+                282
+              ],
+              "a": [
+                0.84,
+                0.05,
+                220
+              ]
+            },
+            "night": {
+              "p": "#5D9BBB",
+              "s": "#7D7EC1",
+              "a": "#A7D3E1"
+            },
+            "day": {
+              "p": "#508FAE",
+              "s": "#7172B4",
+              "a": "#709AA8"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "contentment": {
+          "$type": "composite",
+          "$value": {
+            "he": "סיפוק",
+            "en": "Contentment",
+            "heLegacyAdjective": "מרוצה",
+            "valence": 0.25,
+            "arousal": -0.25,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.84,
+                0.13,
+                168
+              ],
+              "s": [
+                0.76,
+                0.13,
+                140
+              ],
+              "a": [
+                0.92,
+                0.07,
+                180
+              ]
+            },
+            "night": {
+              "p": "#66E6BA",
+              "s": "#83C575",
+              "a": "#B1F5E6"
+            },
+            "day": {
+              "p": "#009E77",
+              "s": "#4D8C3E",
+              "a": "#5FA194"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "ease": {
+          "$type": "composite",
+          "$value": {
+            "he": "נינוחות",
+            "en": "Ease",
+            "heLegacyAdjective": "נינוח",
+            "valence": 0.75,
+            "arousal": -0.25,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.8,
+                0.12,
+                318
+              ],
+              "s": [
+                0.72,
+                0.11,
+                292
+              ],
+              "a": [
+                0.93,
+                0.05,
+                306
+              ]
+            },
+            "night": {
+              "p": "#DEA5F0",
+              "s": "#A698E4",
+              "a": "#F0E0FF"
+            },
+            "day": {
+              "p": "#A46EB5",
+              "s": "#7C6DB6",
+              "a": "#9A8BAB"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "heaviness": {
+          "$type": "composite",
+          "$value": {
+            "he": "כבדות",
+            "en": "Heaviness",
+            "heLegacyAdjective": "כבד",
+            "valence": -0.75,
+            "arousal": -0.75,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.46,
+                0.15,
+                270
+              ],
+              "s": [
+                0.4,
+                0.12,
+                250
+              ],
+              "a": [
+                0.72,
+                0.08,
+                280
+              ]
+            },
+            "night": {
+              "p": "#394EAA",
+              "s": "#004985",
+              "a": "#9A9FD6"
+            },
+            "day": {
+              "p": "#647EE0",
+              "s": "#3C7EBE",
+              "a": "#888DC3"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "tiredness": {
+          "$type": "composite",
+          "$value": {
+            "he": "עייפות",
+            "en": "Tiredness",
+            "heLegacyAdjective": "עייף",
+            "valence": -0.25,
+            "arousal": -0.75,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.58,
+                0.09,
+                298
+              ],
+              "s": [
+                0.56,
+                0.09,
+                240
+              ],
+              "a": [
+                0.78,
+                0.05,
+                290
+              ]
+            },
+            "night": {
+              "p": "#816EA9",
+              "s": "#3D7BA4",
+              "a": "#B6B3D6"
+            },
+            "day": {
+              "p": "#8D7AB6",
+              "s": "#4381AA",
+              "a": "#918DAF"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "calm": {
+          "$type": "composite",
+          "$value": {
+            "he": "רוגע",
+            "en": "Calm",
+            "heLegacyAdjective": "רגוע",
+            "valence": 0.25,
+            "arousal": -0.75,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.78,
+                0.11,
+                186
+              ],
+              "s": [
+                0.7,
+                0.1,
+                162
+              ],
+              "a": [
+                0.9,
+                0.06,
+                196
+              ]
+            },
+            "night": {
+              "p": "#54CEC2",
+              "s": "#5FB28B",
+              "a": "#B0EBEB"
+            },
+            "day": {
+              "p": "#009B90",
+              "s": "#388D68",
+              "a": "#659E9E"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "serenity": {
+          "$type": "composite",
+          "$value": {
+            "he": "שלווה",
+            "en": "Serenity",
+            "heLegacyAdjective": "שליו",
+            "valence": 0.75,
+            "arousal": -0.75,
+            "center": false,
+            "oklch": {
+              "p": [
+                0.84,
+                0.11,
+                176
+              ],
+              "s": [
+                0.72,
+                0.1,
+                290
+              ],
+              "a": [
+                0.92,
+                0.06,
+                150
+              ]
+            },
+            "night": {
+              "p": "#73E2C8",
+              "s": "#A39ADF",
+              "a": "#C9F1D0"
+            },
+            "day": {
+              "p": "#1C9B84",
+              "s": "#7A6FB1",
+              "a": "#789D7F"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "balance": {
+          "$type": "composite",
+          "$value": {
+            "he": "איזון",
+            "en": "Balance",
+            "heLegacyAdjective": "מאוזן",
+            "valence": 0,
+            "arousal": 0,
+            "center": true,
+            "oklch": {
+              "p": [
+                0.84,
+                0.08,
+                222
+              ],
+              "s": [
+                0.66,
+                0.12,
+                270
+              ],
+              "a": [
+                0.91,
+                0.05,
+                198
+              ]
+            },
+            "night": {
+              "p": "#8FD7F0",
+              "s": "#768EDC",
+              "a": "#BBECED"
+            },
+            "day": {
+              "p": "#4991A9",
+              "s": "#5F75C1",
+              "a": "#6E9C9D"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58); docs/build-plan/prototype.html:236 (MOODS array: valence, arousal, OKLCH p/s/a, Hebrew noun)",
+              "status": "spec",
+              "note": "night hex equals the dev-spec table (verified by recomputing OKLCH to sRGB); day hex is derived with the prototype palAt light branch (L .62/.58/.66), OPEN-4; Hebrew name is the prototype noun form, OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        }
+      },
+      "grid": {
+        "$type": "composite",
+        "$value": {
+          "valenceSteps": [
+            -0.75,
+            -0.25,
+            0.25,
+            0.75
+          ],
+          "arousalSteps": [
+            -0.75,
+            -0.25,
+            0.25,
+            0.75
+          ],
+          "centre": [
+            0,
+            0
+          ],
+          "layout": "4x4 plus one neutral centre anchor"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58) (intro)",
+            "status": "spec"
+          }
+        }
+      },
+      "blend": {
+        "sigmaDenominator": {
+          "$type": "number",
+          "$value": 0.035,
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58) (\"σ = 0.035\"); docs/build-plan/prototype.html:243 (Math.exp(-(dv²+da²)/0.035))",
+              "status": "open",
+              "note": "OPEN-9: the prototype divides the squared distance by 0.035, which is not 2σ² for σ=0.035; Track 1 reproduces the prototype formula"
+            }
+          }
+        },
+        "chromaMax": {
+          "$type": "number",
+          "$value": 0.24,
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:244 (Math.min(0.24, C*cs))",
+              "status": "prototype"
+            }
+          }
+        },
+        "dayLightness": {
+          "$type": "composite",
+          "$value": {
+            "p": 0.62,
+            "s": 0.58,
+            "a": 0.66
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58) (day lightness .58 to .66); docs/build-plan/prototype.html:245 (palAt light branch)",
+              "status": "spec"
+            }
+          }
+        },
+        "forbiddenHueDeg": {
+          "$type": "composite",
+          "$value": {
+            "from": 345,
+            "to": 55,
+            "wraps": true,
+            "yellow": "none"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58) (intro; DEC-081); docs/build-plan/dev-spec.md › נגישות ומשבצות רגולטוריות (lines 217-236)",
+              "status": "spec"
+            }
+          }
+        },
+        "chromaCapInForbiddenBand": {
+          "$type": "number",
+          "$value": 0.0145,
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › סבב 15 › פערים בקוד בריפו (colour blend rule, line 891) (\"limit chroma to 0.0145 in 345-55° or shift hues, add a sweep test\")",
+              "status": "spec"
+            }
+          }
+        },
+        "noMixAcross": {
+          "$type": "composite",
+          "$value": {
+            "hueBelowDeg": 90,
+            "hueAboveDeg": 300
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › 16 עוגני מצב הרוח (lines 34-58) (intro)",
+              "status": "spec"
+            }
+          }
+        },
+        "recencyChromaScale": {
+          "$type": "composite",
+          "$value": {
+            "formula": "cs = 0.6 + 0.4 * rec",
+            "rec": "0..1"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:244 (cs=0.6+0.4*rec)",
+              "status": "prototype"
+            }
+          }
+        }
+      },
+      "body": {
+        "quiet": {
+          "$type": "composite",
+          "$value": {
+            "he": "שקט",
+            "en": "Quiet",
+            "heLegacy": "שקט",
+            "arousal": -0.45,
+            "oklch": {
+              "p": [
+                0.72,
+                0.1,
+                255
+              ],
+              "s": [
+                0.62,
+                0.1,
+                270
+              ],
+              "a": [
+                0.88,
+                0.05,
+                250
+              ]
+            },
+            "night": {
+              "p": "#79A7E2",
+              "s": "#6F83C3",
+              "a": "#BFDBF8"
+            },
+            "day": {
+              "p": "#5C88C1",
+              "s": "#6377B6",
+              "a": "#7B95B0"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › פלטת הגוף (lines 60-70); docs/build-plan/prototype.html:374 (BODYA); docs/build-plan/prototype.html:343 (BODYW); docs/build-plan/prototype.html:373 (BODYM arousal); docs/build-plan/dev-spec.md › סבב 20 (lines 1127-1171) (ער replaced by זריז)",
+              "status": "spec",
+              "note": "body palette: arousal only, never the valence axis; the word is labelled an estimate. Day hex derived like the mood anchors. Word זריז vs ער is OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "active": {
+          "$type": "composite",
+          "$value": {
+            "he": "פעיל",
+            "en": "Active",
+            "heLegacy": "פעיל",
+            "arousal": 0.75,
+            "oklch": {
+              "p": [
+                0.78,
+                0.15,
+                195
+              ],
+              "s": [
+                0.7,
+                0.13,
+                175
+              ],
+              "a": [
+                0.92,
+                0.07,
+                200
+              ]
+            },
+            "night": {
+              "p": "#00D4D5",
+              "s": "#0FB89A",
+              "a": "#ADF3F7"
+            },
+            "day": {
+              "p": "#00A0A2",
+              "s": "#009276",
+              "a": "#5B9FA3"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › פלטת הגוף (lines 60-70); docs/build-plan/prototype.html:374 (BODYA); docs/build-plan/prototype.html:343 (BODYW); docs/build-plan/prototype.html:373 (BODYM arousal); docs/build-plan/dev-spec.md › סבב 20 (lines 1127-1171) (ער replaced by זריז)",
+              "status": "spec",
+              "note": "body palette: arousal only, never the valence axis; the word is labelled an estimate. Day hex derived like the mood anchors. Word זריז vs ער is OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "slowed": {
+          "$type": "composite",
+          "$value": {
+            "he": "מואט",
+            "en": "Slowed",
+            "heLegacy": "מואט",
+            "arousal": -0.8,
+            "oklch": {
+              "p": [
+                0.6,
+                0.1,
+                275
+              ],
+              "s": [
+                0.5,
+                0.1,
+                285
+              ],
+              "a": [
+                0.82,
+                0.05,
+                270
+              ]
+            },
+            "night": {
+              "p": "#6F7BBC",
+              "s": "#5E5A9A",
+              "a": "#B7C3E5"
+            },
+            "day": {
+              "p": "#7581C2",
+              "s": "#7471B3",
+              "a": "#8691B2"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › פלטת הגוף (lines 60-70); docs/build-plan/prototype.html:374 (BODYA); docs/build-plan/prototype.html:343 (BODYW); docs/build-plan/prototype.html:373 (BODYM arousal); docs/build-plan/dev-spec.md › סבב 20 (lines 1127-1171) (ער replaced by זריז)",
+              "status": "spec",
+              "note": "body palette: arousal only, never the valence axis; the word is labelled an estimate. Day hex derived like the mood anchors. Word זריז vs ער is OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "brisk": {
+          "$type": "composite",
+          "$value": {
+            "he": "זריז",
+            "en": "Brisk",
+            "heLegacy": "ער",
+            "arousal": 0.45,
+            "oklch": {
+              "p": [
+                0.8,
+                0.13,
+                180
+              ],
+              "s": [
+                0.72,
+                0.11,
+                160
+              ],
+              "a": [
+                0.93,
+                0.06,
+                185
+              ]
+            },
+            "night": {
+              "p": "#40D9C1",
+              "s": "#60BA8D",
+              "a": "#BBF6ED"
+            },
+            "day": {
+              "p": "#009F89",
+              "s": "#308E63",
+              "a": "#679F97"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › פלטת הגוף (lines 60-70); docs/build-plan/prototype.html:374 (BODYA); docs/build-plan/prototype.html:343 (BODYW); docs/build-plan/prototype.html:373 (BODYM arousal); docs/build-plan/dev-spec.md › סבב 20 (lines 1127-1171) (ער replaced by זריז)",
+              "status": "spec",
+              "note": "body palette: arousal only, never the valence axis; the word is labelled an estimate. Day hex derived like the mood anchors. Word זריז vs ער is OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        },
+        "steady": {
+          "$type": "composite",
+          "$value": {
+            "he": "יציב",
+            "en": "Steady",
+            "heLegacy": "יציב",
+            "arousal": 0,
+            "oklch": {
+              "p": [
+                0.78,
+                0.09,
+                220
+              ],
+              "s": [
+                0.68,
+                0.09,
+                235
+              ],
+              "a": [
+                0.92,
+                0.05,
+                215
+              ]
+            },
+            "night": {
+              "p": "#71C5DF",
+              "s": "#5DA1C8",
+              "a": "#C0EEFA"
+            },
+            "day": {
+              "p": "#3C93AC",
+              "s": "#3E83A8",
+              "a": "#6F9AA5"
+            }
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › פלטת הגוף (lines 60-70); docs/build-plan/prototype.html:374 (BODYA); docs/build-plan/prototype.html:343 (BODYW); docs/build-plan/prototype.html:373 (BODYM arousal); docs/build-plan/dev-spec.md › סבב 20 (lines 1127-1171) (ער replaced by זריז)",
+              "status": "spec",
+              "note": "body palette: arousal only, never the valence axis; the word is labelled an estimate. Day hex derived like the mood anchors. Word זריז vs ער is OPEN-8",
+              "dayStatus": "derived"
+            }
+          }
+        }
+      },
+      "transitions": {
+        "neutralToColour": {
+          "$type": "composite",
+          "$value": {
+            "ratePerSecond": 0.9,
+            "timeConstantMs": 1100,
+            "curve": "exponential",
+            "variable": "mk 0->1"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › מעברים בין פלטות (lines 76-79); docs/build-plan/dev-spec.md › תנועה (lines 170-187)",
+              "status": "spec"
+            }
+          }
+        },
+        "colourToNeutralLegal": {
+          "$type": "composite",
+          "$value": {
+            "ratePerSecond": 3,
+            "timeConstantMs": 300,
+            "curve": "exponential",
+            "variable": "mk 1->0"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › מעברים בין פלטות (lines 76-79); docs/build-plan/dev-spec.md › תנועה (lines 170-187)",
+              "status": "spec"
+            }
+          }
+        },
+        "bodyToMood": {
+          "$type": "composite",
+          "$value": {
+            "timeConstantMs": 800,
+            "curve": "exponential",
+            "variable": "bk 1->0"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › מעברים בין פלטות (lines 76-79)",
+              "status": "spec"
+            }
+          }
+        },
+        "moodToMood": {
+          "$type": "composite",
+          "$value": {
+            "ratePerSecond": 0.8,
+            "to90PercentMs": 3000,
+            "curve": "exponential"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187)",
+              "status": "spec"
+            }
+          }
+        },
+        "bodyMix": {
+          "$type": "composite",
+          "$value": {
+            "ratePerSecond": 1.2,
+            "curve": "exponential"
+          },
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187) (body palette blending before a tap)",
+              "status": "spec"
+            }
+          }
+        }
+      }
+    }
+  },
+  "typography": {
+    "families": {
+      "ui": {
+        "$type": "fontFamily",
+        "$value": "Heebo",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95); DEC-206 (origin/docs/dec206-pebble-glass:docs/design-v2/decisions/DEC-206.md)",
+            "status": "spec"
+          }
+        }
+      },
+      "voice": {
+        "$type": "fontFamily",
+        "$value": "Bellefair",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95); DEC-052; DEC-206 (origin/docs/dec206-pebble-glass:docs/design-v2/decisions/DEC-206.md) ruling 9",
+            "status": "spec"
+          }
+        }
+      },
+      "voiceFallback": {
+        "$type": "fontFamily",
+        "$value": "Frank Ruhl Libre",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "repo design-tokens/base.tokens.json type.face.voiceFallback (carried)",
+            "status": "open",
+            "note": "OPEN-14: no source defines a fallback; the prototype keeps Frank Ruhl Libre only as a comparison toggle"
+          }
+        }
+      },
+      "numeric": {
+        "$type": "string",
+        "$value": "tabular-nums",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › כללים לבנייה ב־React Native (lines 97-105) (fontVariant tabular-nums on heart rate, HRV, times, percentages)",
+            "status": "spec"
+          }
+        }
+      }
+    },
+    "scale": {
+      "caption": {
+        "$type": "composite",
+        "$value": {
+          "family": "Heebo",
+          "weights": [
+            400
+          ],
+          "sizeSp": {
+            "100%": 12,
+            "130%": 15.6,
+            "200%": 24
+          },
+          "use": "labels, source and data, axis"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95)",
+            "status": "spec",
+            "lineHeightRatio": 1.45,
+            "lineHeightSource": "prototype .app line-height inherited"
+          }
+        }
+      },
+      "label": {
+        "$type": "composite",
+        "$value": {
+          "family": "Heebo",
+          "weights": [
+            400,
+            500
+          ],
+          "sizeSp": {
+            "100%": 14,
+            "130%": 18.8,
+            "200%": 26
+          },
+          "use": "rows, secondary buttons"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95)",
+            "status": "spec",
+            "lineHeightRatio": 1.45,
+            "lineHeightSource": "prototype .app line-height inherited"
+          }
+        }
+      },
+      "body": {
+        "$type": "composite",
+        "$value": {
+          "family": "Heebo",
+          "weights": [
+            400
+          ],
+          "sizeSp": {
+            "100%": 16,
+            "130%": 20.2,
+            "200%": 28
+          },
+          "use": "running text, CTA"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95)",
+            "status": "spec",
+            "lineHeightRatio": 1.45,
+            "lineHeightSource": "docs/build-plan/prototype.html:32 (.app line-height:1.45)"
+          }
+        }
+      },
+      "title": {
+        "$type": "composite",
+        "$value": {
+          "family": "Heebo",
+          "weights": [
+            500
+          ],
+          "sizeSp": {
+            "100%": 20,
+            "130%": 23.6,
+            "200%": 34
+          },
+          "use": "row title, moment name"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95)",
+            "status": "spec",
+            "lineHeightRatio": 1.45,
+            "lineHeightSource": "prototype .app line-height inherited"
+          }
+        }
+      },
+      "voice.s": {
+        "$type": "composite",
+        "$value": {
+          "family": "Bellefair",
+          "weights": [
+            400
+          ],
+          "sizeSp": {
+            "100%": 24,
+            "130%": 26.4,
+            "200%": 36
+          },
+          "use": "body sentence, sheet title, dialog title"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95)",
+            "status": "spec",
+            "lineHeightRatio": 1.45,
+            "lineHeightSource": "prototype .app line-height inherited",
+            "maxFontSizeMultiplier": null,
+            "maxFontSizeMultiplierNote": "OPEN-15: dev-spec allows maxFontSizeMultiplier only on voice.m and voice.l, so voice.s grows to 36sp at 200%"
+          }
+        }
+      },
+      "voice.m": {
+        "$type": "composite",
+        "$value": {
+          "family": "Bellefair",
+          "weights": [
+            400
+          ],
+          "sizeSp": {
+            "100%": 32,
+            "130%": 32,
+            "200%": 39.8
+          },
+          "use": "screen title, word in the pebble"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95)",
+            "status": "spec",
+            "lineHeightRatio": 1.12,
+            "lineHeightSource": "docs/build-plan/prototype.html:46 (.h1 line-height:1.12)",
+            "maxFontSizeMultiplier": 1.24,
+            "maxFontSizeMultiplierStatus": "derived 39.8/32; verify on emulator (UI-691)"
+          }
+        }
+      },
+      "voice.l": {
+        "$type": "composite",
+        "$value": {
+          "family": "Bellefair",
+          "weights": [
+            400
+          ],
+          "sizeSp": {
+            "100%": 40,
+            "130%": 40,
+            "200%": 46.9
+          },
+          "use": "heart-rate number in the pebble"
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95)",
+            "status": "spec",
+            "lineHeightRatio": 1.12,
+            "lineHeightSource": "prototype .h1, inherited",
+            "maxFontSizeMultiplier": 1.17,
+            "maxFontSizeMultiplierStatus": "derived 46.9/40; verify on emulator (UI-691)"
+          }
+        }
+      }
+    },
+    "extra": {
+      "rowCaption": {
+        "$type": "fontSize",
+        "$value": 13,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828) (secondary text in rows 13, was 12); docs/build-plan/prototype.html:124 (.row small 13px)",
+            "status": "open",
+            "unit": "sp",
+            "note": "OPEN-16: the typography table says caption 12",
+            "lineHeightRatio": 1.4
+          }
+        }
+      },
+      "disclosureNotice": {
+        "$type": "fontSize",
+        "$value": 13,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828) (disclosure notice 13); docs/build-plan/prototype.html:108 (.aib font-size 13px)",
+            "status": "spec",
+            "unit": "sp",
+            "lineHeightRatio": 1.3
+          }
+        }
+      },
+      "legalList": {
+        "$type": "fontSize",
+        "$value": 14,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:145 (.cq font-size 14px, line-height 1.5)",
+            "status": "prototype",
+            "unit": "sp",
+            "lineHeightRatio": 1.5
+          }
+        }
+      },
+      "weight600": {
+        "$type": "fontWeight",
+        "$value": 600,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828) (primary button and selected state at weight 600); docs/build-plan/prototype.html:111 (.solid font-weight 600)",
+            "status": "open",
+            "note": "OPEN-17: the dev-spec table lists Heebo 400/500 only"
+          }
+        }
+      }
+    },
+    "rules": {
+      "minVoiceSizeSp": {
+        "$type": "fontSize",
+        "$value": 24,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95) (\"כותרות ב־Bellefair רק מ־24sp ומעלה\"); DEC-206 (origin/docs/dec206-pebble-glass:docs/design-v2/decisions/DEC-206.md) (no serif under 24 px)",
+            "status": "spec",
+            "unit": "sp"
+          }
+        }
+      },
+      "minText3Sp": {
+        "$type": "fontSize",
+        "$value": 12,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32) (text.3 usage)",
+            "status": "spec",
+            "unit": "sp"
+          }
+        }
+      },
+      "allowFontScaling": {
+        "$type": "boolean",
+        "$value": true,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › כללים לבנייה ב־React Native (lines 97-105) (allowFontScaling on everywhere; never off for running text, labels or regulated slots)",
+            "status": "spec"
+          }
+        }
+      },
+      "maxFontSizeMultiplierOnlyOn": {
+        "$type": "array",
+        "$value": [
+          "voice.m",
+          "voice.l"
+        ],
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › כללים לבנייה ב־React Native (lines 97-105)",
+            "status": "spec"
+          }
+        }
+      },
+      "androidFontScaleCurveBreakpointsSp": {
+        "$type": "array",
+        "$value": [
+          8,
+          10,
+          12,
+          14,
+          18,
+          20,
+          24,
+          30,
+          100
+        ],
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95) (Android 14 FontScaleConverterFactory tables, linear interpolation between points)",
+            "status": "spec"
+          }
+        }
+      },
+      "largeTextHeadingsFixedFromSp": {
+        "$type": "fontSize",
+        "$value": 30,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › טיפוגרפיה וטקסט גדול (lines 81-95) (at 130% headings of 30sp and above keep their size)",
+            "status": "spec",
+            "unit": "sp"
+          }
+        }
+      },
+      "reflow": {
+        "$type": "composite",
+        "$value": {
+          "stackPairsBelowWidthDp": 375,
+          "stackPairsAboveFontScale": 1.5,
+          "ctaDockMaxHeightFraction": 0.22,
+          "decorationShrinkSmallScreenPebbleDp": 64,
+          "decorationDroppedAtFontScale": 2,
+          "consentSheetFullScreenWhen": "small screen or font scale 200%",
+          "consentButtonsStackFullWidthEqual": true,
+          "regulatedSlotsNeverTruncated": true
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › כללי זרימה בטקסט גדול ובמסך קטן (lines 142-149)",
+            "status": "spec"
+          }
+        }
+      },
+      "songAndArtistMaxLines": {
+        "$type": "number",
+        "$value": 2,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › כללים לבנייה ב־React Native (lines 97-105) (two lines then ellipsis; every other text wraps, never cuts)",
+            "status": "spec"
+          }
+        }
+      },
+      "lineHeightsOpen": {
+        "$type": "string",
+        "$value": "only body 1.45, voice.m and voice.l 1.12, small rows 1.4, notice 1.3 and legal list 1.5 are shown by a source",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:32; docs/build-plan/prototype.html:46; docs/build-plan/prototype.html:124",
+            "status": "open",
+            "note": "OPEN-18"
+          }
+        }
+      },
+      "rangesBidiIsolated": {
+        "$type": "boolean",
+        "$value": true,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › כללים לבנייה ב־React Native (lines 97-105) (English ranges such as 64-80 BPM wrapped LTR; the progress bar is always LTR)",
+            "status": "spec"
+          }
+        }
+      }
+    }
+  },
+  "layout": {
+    "baseScreen": {
+      "$type": "composite",
+      "$value": {
+        "widthDp": 390,
+        "heightDp": 844
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149)",
+          "status": "spec"
+        }
+      }
+    },
+    "testedScreens": {
+      "small": {
+        "$type": "composite",
+        "$value": {
+          "widthDp": 360,
+          "heightDp": 640,
+          "marginXDp": 18
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › גדלים שנבדקו",
+            "status": "spec"
+          }
+        }
+      },
+      "normal": {
+        "$type": "composite",
+        "$value": {
+          "widthDp": 390,
+          "heightDp": 844,
+          "marginXDp": 22
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › גדלים שנבדקו",
+            "status": "spec"
+          }
+        }
+      },
+      "large": {
+        "$type": "composite",
+        "$value": {
+          "widthDp": 430,
+          "heightDp": 932,
+          "marginXDp": 22,
+          "plateMaxDp": 236
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › גדלים שנבדקו",
+            "status": "spec"
+          }
+        }
+      }
+    },
+    "touchTargetMin": {
+      "$type": "dimension",
+      "$value": 48,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/*PROMPT.md › Rulings that are final › Design; docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › יעדי מגע ואזורים; docs/build-plan/dev-spec.md › נגישות ומשבצות רגולטוריות (lines 217-236)",
+          "status": "spec",
+          "unit": "dp"
+        }
+      }
+    },
+    "pressableHitBox": {
+      "$type": "composite",
+      "$value": {
+        "minWidthDp": 48,
+        "minHeightDp": 48,
+        "measuredOn": "the Pressable view bounds",
+        "hitSlop": "not accepted as the way to reach 48"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/findings-r20/developer.md finding 16 (the prototype reaches 48 with CSS ::after; TalkBack and Accessibility Scanner use the view bounds)",
+          "status": "derived",
+          "note": "rule from the round-20 audit; not yet in dev-spec text"
+        }
+      }
+    },
+    "screenPadding": {
+      "top": {
+        "$type": "dimension",
+        "$value": 58,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:44 (.scr padding 58px 22px 0)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "x": {
+        "$type": "dimension",
+        "$value": 22,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149); docs/build-plan/prototype.html:44",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "xSmall": {
+        "$type": "dimension",
+        "$value": 18,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) (360x640)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "gap": {
+        "$type": "dimension",
+        "$value": 12,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:44 (.scr gap)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      }
+    },
+    "contentMaxWidth": {
+      "$type": "composite",
+      "$value": {
+        "dialogsMaxDp": 560,
+        "phoneColumnOnWide": true
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › סבב 10 (lines 640-670) › טאבלטים ומתקפלים (line 663)",
+          "status": "spec"
+        }
+      }
+    },
+    "quietZones": {
+      "$type": "composite",
+      "$value": {
+        "topFraction": [
+          0,
+          0.3
+        ],
+        "bottomFractionFrom": 0.66,
+        "effect": "ink dimmed"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › יעדי מגע ואזורים",
+          "status": "spec"
+        }
+      }
+    },
+    "scrollFade": {
+      "$type": "composite",
+      "$value": {
+        "topDp": 56,
+        "moreBelowDp": 24,
+        "moreBelowHairline": true
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › סבב 7 (lines 314-346) (56 top fade); docs/build-plan/prototype.html:207 (.scroll.morebelow 24px)",
+          "status": "spec"
+        }
+      }
+    },
+    "tabBar": {
+      "bottomDp": {
+        "$type": "dimension",
+        "$value": 20,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "widthDp": {
+        "$type": "dimension",
+        "$value": 278,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "heightDp": {
+        "$type": "dimension",
+        "$value": 62,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "heightAtFontScale200Dp": {
+        "$type": "dimension",
+        "$value": 84,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "items": {
+        "$type": "number",
+        "$value": 3,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › רכיבים (lines 151-168) (session, body, archive)",
+            "status": "spec"
+          }
+        }
+      },
+      "iconDp": {
+        "$type": "dimension",
+        "$value": 22,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:63 (.tab svg)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "iconStrokeDp": {
+        "$type": "dimension",
+        "$value": 1.6,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:63",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "labelAlwaysVisible": {
+        "$type": "boolean",
+        "$value": true,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) (\"התוויות לא נעלמות\")",
+            "status": "spec"
+          }
+        }
+      }
+    },
+    "miniPlayer": {
+      "bottomDp": {
+        "$type": "dimension",
+        "$value": 94,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:64 (.mini)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "heightDp": {
+        "$type": "dimension",
+        "$value": 58,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:64",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "insetXDp": {
+        "$type": "dimension",
+        "$value": 18,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:64",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      }
+    },
+    "cta": {
+      "minHeightDp": {
+        "$type": "dimension",
+        "$value": 50,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) (CTA at least 50dp); docs/build-plan/prototype.html:54 (.cta height:50px)",
+            "status": "open",
+            "unit": "dp",
+            "note": "OPEN-19: the repo Abyss token cta.height is 56"
+          }
+        }
+      },
+      "widthRule": {
+        "$type": "string",
+        "$value": "full content column (screen padding 22 on each side)",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:54 (.cta width:100%)",
+            "status": "open",
+            "note": "OPEN-20: the dev-spec says \"full row minus 50dp each side\""
+          }
+        }
+      }
+    },
+    "plate": {
+      "minDiameterDp": {
+        "$type": "dimension",
+        "$value": 220,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) (touch precision; scrolls rather than shrinks)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "innerRadiusDp": {
+        "$type": "dimension",
+        "$value": 118,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) (session plate)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "outerRingRadiusDp": {
+        "$type": "dimension",
+        "$value": 142,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "maxDiameterDp": {
+        "$type": "dimension",
+        "$value": 236,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) (large screens)",
+            "status": "spec",
+            "unit": "dp"
+          }
+        }
+      },
+      "maxDots": {
+        "$type": "number",
+        "$value": 3,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › רכיבים (lines 151-168) (plate)",
+            "status": "spec"
+          }
+        }
+      },
+      "dotSizeDp": {
+        "$type": "dimension",
+        "$value": 8,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:69 (.dot)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "accessibilityLabel": {
+        "$type": "string",
+        "$value": "n מתוך 3 נקודות",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › רכיבים (lines 151-168); docs/build-plan/dev-spec.md › נגישות ומשבצות רגולטוריות (lines 217-236)",
+            "status": "spec"
+          }
+        }
+      },
+      "listAlternativeAlwaysAvailable": {
+        "$type": "boolean",
+        "$value": true,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › נגישות ומשבצות רגולטוריות (lines 217-236) (\"בחירה מרשימה\")",
+            "status": "spec"
+          }
+        }
+      }
+    },
+    "pebblePlacement": {
+      "glideMs": {
+        "$type": "duration",
+        "$value": 600,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149); docs/build-plan/dev-spec.md › תנועה (lines 170-187) (pebble glide between screens, ease-in-out)",
+            "status": "spec",
+            "unit": "ms"
+          }
+        }
+      },
+      "screens": {
+        "splash": {
+          "$type": "array",
+          "$value": [
+            195,
+            422,
+            80,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "spec",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "onboarding": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            104,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "spec",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "age": {
+          "$type": "array",
+          "$value": [
+            195,
+            250,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "spec",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "ageBlocked": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "signIn": {
+          "$type": "array",
+          "$value": [
+            195,
+            282,
+            82,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "spec",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "emailForm": {
+          "$type": "array",
+          "$value": [
+            52,
+            98,
+            30,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "connect": {
+          "$type": "array",
+          "$value": [
+            195,
+            330,
+            0,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "consent": {
+          "$type": "array",
+          "$value": [
+            195,
+            330,
+            0,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "session": {
+          "$type": "array",
+          "$value": [
+            195,
+            400,
+            124,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "spec",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "genesis": {
+          "$type": "array",
+          "$value": [
+            195,
+            400,
+            124,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "playing": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            0,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "receipt": {
+          "$type": "array",
+          "$value": [
+            195,
+            360,
+            0,
+            0.8
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "body": {
+          "$type": "array",
+          "$value": [
+            195,
+            212,
+            64,
+            0.85
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "spec",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "archive": {
+          "$type": "array",
+          "$value": [
+            195,
+            420,
+            0,
+            0.8
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "you": {
+          "$type": "array",
+          "$value": [
+            195,
+            128,
+            40,
+            0.85
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "spec",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "vault": {
+          "$type": "array",
+          "$value": [
+            195,
+            440,
+            0,
+            0.7
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "document": {
+          "$type": "array",
+          "$value": [
+            195,
+            440,
+            0,
+            0.6
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "deletionPending": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "musicSettings": {
+          "$type": "array",
+          "$value": [
+            195,
+            440,
+            0,
+            0.85
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "about": {
+          "$type": "array",
+          "$value": [
+            195,
+            196,
+            46,
+            0.8
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "learned": {
+          "$type": "array",
+          "$value": [
+            195,
+            440,
+            0,
+            0.85
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "appLock": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "widget": {
+          "$type": "array",
+          "$value": [
+            195,
+            330,
+            0,
+            0.35
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "lockScreen": {
+          "$type": "array",
+          "$value": [
+            195,
+            330,
+            0,
+            0.3
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink]); docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149) › החלוק בכל מסך (lines 119-132); splash: docs/build-plan/dev-spec.md › סבב 9 › אייקון ומסך הפתיחה של המערכת (lines 579-592)",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "notif": {
+          "$type": "array",
+          "$value": [
+            195,
+            440,
+            0,
+            0.7
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:388 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "hcEntry": {
+          "$type": "array",
+          "$value": [
+            195,
+            170,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:900 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "remote": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:941 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "termsNo": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:941 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "crash": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:900 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "update": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:900 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        },
+        "down": {
+          "$type": "array",
+          "$value": [
+            195,
+            300,
+            84,
+            1
+          ],
+          "$extensions": {
+            "com.kokonada": {
+              "source": "docs/build-plan/prototype.html:900 (SCN [cx,cy,radius,ink])",
+              "status": "prototype",
+              "fields": [
+                "cx",
+                "cy",
+                "radius",
+                "ink"
+              ],
+              "note": "cx,cy at the 390x844 base, cy scales by screenHeight/844; radius 0 = no pebble"
+            }
+          }
+        }
+      }
+    },
+    "field": {
+      "cells": {
+        "$type": "composite",
+        "$value": {
+          "columns": 82,
+          "rows": 178
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › רכיבים (lines 151-168) (דיו / Field)",
+            "status": "spec"
+          }
+        }
+      },
+      "maxFps": {
+        "$type": "number",
+        "$value": 30,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187) (battery saver or weak device)",
+            "status": "spec"
+          }
+        }
+      },
+      "spiralPhaseIsFullCycle": {
+        "$type": "boolean",
+        "$value": true,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › רכיבים (lines 151-168) (the spiral phase must be a whole cycle, else a hard line appears left of the pebble)",
+            "status": "spec"
+          }
+        }
+      },
+      "lowPowerFallback": {
+        "$type": "string",
+        "$value": "static image of the same colour, redrawn only when the mood changes; paused in background",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187)",
+            "status": "spec"
+          }
+        }
+      },
+      "drawnIn": {
+        "$type": "string",
+        "$value": "Skia canvas; glass panels drawn in the same canvas (BackdropFilter blur 18 + saturate 1.3)",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/findings-r20/developer.md finding 17 (recommendation)",
+            "status": "open",
+            "note": "OPEN-21: the dev-spec does not say how blur is built in RN"
+          }
+        }
+      }
+    }
+  },
+  "spacing": {
+    "scale": {
+      "$type": "composite",
+      "$value": [
+        0,
+        2,
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        32,
+        40,
+        48,
+        64,
+        80
+      ],
+      "$extensions": {
+        "com.kokonada": {
+          "source": "repo design-tokens/base.tokens.json spacing (carried); no spacing scale exists in the dev-spec",
+          "status": "carried",
+          "unit": "dp",
+          "note": "OPEN-22: keep or drop"
+        }
+      }
+    },
+    "commonGapDp": {
+      "$type": "dimension",
+      "$value": 10,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html (gap:10px, the commonest gap, 81 uses)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "row": {
+      "padXDp": {
+        "$type": "dimension",
+        "$value": 17,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:50 (.row padding 12px 17px)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "padYDp": {
+        "$type": "dimension",
+        "$value": 12,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:50",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "minHeightDp": {
+        "$type": "dimension",
+        "$value": 52,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:50",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "gapDp": {
+        "$type": "dimension",
+        "$value": 12,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:50",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      }
+    },
+    "tile": {
+      "padXDp": {
+        "$type": "dimension",
+        "$value": 15,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:58 (.tile padding 13px 15px)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "padYDp": {
+        "$type": "dimension",
+        "$value": 13,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:58",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      }
+    },
+    "sheet": {
+      "padTopDp": {
+        "$type": "dimension",
+        "$value": 12,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:82 (.sheet padding 12px 24px 30px)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "padXDp": {
+        "$type": "dimension",
+        "$value": 24,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:82",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "padBottomDp": {
+        "$type": "dimension",
+        "$value": 30,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:82",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "gapDp": {
+        "$type": "dimension",
+        "$value": 12,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:82",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      }
+    },
+    "dialog": {
+      "padDp": {
+        "$type": "dimension",
+        "$value": 24,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:83 (.dialog)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "marginXDp": {
+        "$type": "dimension",
+        "$value": 22,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:83",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "gapDp": {
+        "$type": "dimension",
+        "$value": 12,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:83",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "maxHeightInsetDp": {
+        "$type": "dimension",
+        "$value": 128,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:83 (max-height calc(100% - 128px))",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      }
+    },
+    "chip": {
+      "padXDp": {
+        "$type": "dimension",
+        "$value": 16,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:77 (.chip)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      },
+      "gapBetweenDp": {
+        "$type": "dimension",
+        "$value": 6,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:21 (.chips gap)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      }
+    },
+    "segmented": {
+      "padDp": {
+        "$type": "dimension",
+        "$value": 4,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:159 (.seg padding 4px)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      }
+    },
+    "field": {
+      "minHeightDp": {
+        "$type": "dimension",
+        "$value": 64,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:102 (.fld min-height:64px)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      }
+    }
+  },
+  "radius": {
+    "pill": {
+      "$type": "dimension",
+      "$value": 9999,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "repo design-tokens/base.tokens.json radius.pill (carried); the prototype uses 99",
+          "status": "carried",
+          "unit": "dp",
+          "note": "any value at or above half the height"
+        }
+      }
+    },
+    "sheetTop": {
+      "$type": "dimension",
+      "$value": 30,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:82 (.sheet border-radius 30px 30px 0 0)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "dialog": {
+      "$type": "dimension",
+      "$value": 28,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:83 (.dialog)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "group": {
+      "$type": "dimension",
+      "$value": 21,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:49 (.grp)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "row": {
+      "$type": "dimension",
+      "$value": 18,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html (an archive row and the playing offer card, border-radius 18px)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "tile": {
+      "$type": "dimension",
+      "$value": 20,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:58 (.tile)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "miniPlayer": {
+      "$type": "dimension",
+      "$value": 20,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:64 (.mini)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "toast": {
+      "$type": "dimension",
+      "$value": 20,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:85 (.toast)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "coach": {
+      "$type": "dimension",
+      "$value": 20,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:168 (.coach)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "shareCard": {
+      "$type": "dimension",
+      "$value": 26,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:175 (.scard)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "note": {
+      "$type": "dimension",
+      "$value": 16,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:178 (.note)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "offlineBanner": {
+      "$type": "dimension",
+      "$value": 16,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:86 (.offl)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "input": {
+      "$type": "dimension",
+      "$value": 16,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:88 (textarea); docs/build-plan/prototype.html:187 (.sel)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "disclosureNotice": {
+      "$type": "dimension",
+      "$value": 14,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:108 (.aib)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "focusRing": {
+      "$type": "dimension",
+      "$value": 12,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:33 (focus-visible border-radius 12px)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "checkbox": {
+      "$type": "dimension",
+      "$value": 7,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:186 (.cbx)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "genreTile": {
+      "$type": "dimension",
+      "$value": 9,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:190 (.gtile)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "appIcon": {
+      "$type": "dimension",
+      "$value": 18,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:161 (.appi)",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "albumArtPhone": {
+      "$type": "dimension",
+      "$value": 4,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:66 (.art); repo base.tokens.json radius.art.phone (carried)",
+          "status": "carried",
+          "unit": "dp"
+        }
+      }
+    },
+    "albumArtLarge": {
+      "$type": "dimension",
+      "$value": 8,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "repo design-tokens/base.tokens.json radius.art.large (carried)",
+          "status": "carried",
+          "unit": "dp",
+          "note": "from 600dp width"
+        }
+      }
+    }
+  },
+  "elevation": {
+    "glassBlur": {
+      "$type": "composite",
+      "$value": {
+        "radiusDp": 18,
+        "saturate": 1.3,
+        "sameInDayAndNight": true
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › טוקנים של צבע › קרקע, טקסט וזכוכית (lines 18-32) (glass.blur)",
+          "status": "spec"
+        }
+      }
+    },
+    "disclosureNoticeBlurDp": {
+      "$type": "dimension",
+      "$value": 14,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:108 (backdrop-filter blur(14px))",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "dialogActionBarBlurDp": {
+      "$type": "dimension",
+      "$value": 10,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:152",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "glassOnlyOn": {
+      "$type": "array",
+      "$value": [
+        "tiles",
+        "secondary CTA",
+        "tab bar",
+        "sheets",
+        "dialogs"
+      ],
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › רכיבים (lines 151-168) (glass: never a full background)",
+          "status": "spec"
+        }
+      }
+    },
+    "coachShadow": {
+      "$type": "composite",
+      "$value": {
+        "color": {
+          "hex": "#000000",
+          "alpha": 0.35
+        },
+        "offsetX": 0,
+        "offsetY": 14,
+        "blur": 40
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:168",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "shareCardShadow": {
+      "$type": "composite",
+      "$value": {
+        "color": {
+          "hex": "#000000",
+          "alpha": 0.4
+        },
+        "offsetX": 0,
+        "offsetY": 18,
+        "blur": 50
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:175",
+          "status": "prototype",
+          "unit": "dp"
+        }
+      }
+    },
+    "textShadowNight": {
+      "$type": "composite",
+      "$value": {
+        "color": {
+          "hex": "#030A12",
+          "alpha": 0.35
+        },
+        "offsetX": 0,
+        "offsetY": 1,
+        "blur": 12
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:100 (.app text-shadow); docs/build-plan/dev-spec.md › נגישות ומשבצות רגולטוריות (lines 217-236) (add a shadow under text, never darken the ink)",
+          "status": "prototype",
+          "unit": "dp",
+          "note": "day: none"
+        }
+      }
+    }
+  },
+  "motion": {
+    "noVibrationNoSound": {
+      "$type": "boolean",
+      "$value": true,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187) (\"אין רטט ואין צליל בשום מקום באפליקציה\"); docs/build-plan/*PROMPT.md › Rulings that are final › Design",
+          "status": "spec"
+        }
+      }
+    },
+    "pebbleBreath": {
+      "$type": "composite",
+      "$value": {
+        "periodMs": 6000,
+        "scaleAmplitude": 0.02,
+        "inhaleFraction": 0.4,
+        "tiedToHeartRate": false
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187) (breath); docs/build-plan/dev-spec.md › רכיבים (lines 151-168) (±2% every 6 s, no pulse by heart rate)",
+          "status": "spec"
+        }
+      }
+    },
+    "touchBloom": {
+      "$type": "duration",
+      "$value": 6000,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187) (soft, from the touch point, no flash)",
+          "status": "spec",
+          "unit": "ms"
+        }
+      }
+    },
+    "pebbleGlide": {
+      "$type": "composite",
+      "$value": {
+        "durationMs": 600,
+        "easing": "ease-in-out"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187)",
+          "status": "spec"
+        }
+      }
+    },
+    "press": {
+      "$type": "composite",
+      "$value": {
+        "durationMs": 100,
+        "scale": 0.98,
+        "easing": "ease",
+        "reducedMotion": "none"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:116 (transform .1s ease); docs/build-plan/prototype.html:117 (scale(.98)); repo design-tokens/base.tokens.json motion.press 100 ms, cta.pressScale 0.98",
+          "status": "open",
+          "note": "OPEN-2: dev-spec round 14 says 96% at 120 ms"
+        }
+      }
+    },
+    "stateChange": {
+      "$type": "duration",
+      "$value": 200,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:116 (background-color .2s ease)",
+          "status": "prototype",
+          "unit": "ms"
+        }
+      }
+    },
+    "toggleSlide": {
+      "$type": "duration",
+      "$value": 300,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:70 (.sw transition .3s)",
+          "status": "prototype",
+          "unit": "ms"
+        }
+      }
+    },
+    "sheet": {
+      "riseMs": {
+        "$type": "duration",
+        "$value": 380,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:82 (.sheet animation rise .38s); the prototype's numbers win over the dev-spec's 320 (round 3 ruling, 2026-12-23)",
+            "status": "prototype",
+            "unit": "ms"
+          }
+        }
+      },
+      "fallMs": {
+        "$type": "duration",
+        "$value": 240,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187) (sheet fall 240)",
+            "status": "spec",
+            "unit": "ms"
+          }
+        }
+      },
+      "easing": {
+        "$type": "cubicBezier",
+        "$value": [
+          0.2,
+          0.8,
+          0.2,
+          1
+        ],
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:82 (cubic-bezier(.2,.8,.2,1))",
+            "status": "prototype"
+          }
+        }
+      }
+    },
+    "dialog": {
+      "popMs": {
+        "$type": "duration",
+        "$value": 300,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:83 (.dialog animation .3s)",
+            "status": "prototype",
+            "unit": "ms"
+          }
+        }
+      },
+      "easing": {
+        "$type": "cubicBezier",
+        "$value": [
+          0.2,
+          0.8,
+          0.2,
+          1
+        ],
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:83",
+            "status": "prototype"
+          }
+        }
+      },
+      "fromScale": {
+        "$type": "number",
+        "$value": 0.97,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:96 (@keyframes pop)",
+            "status": "prototype"
+          }
+        }
+      }
+    },
+    "enter": {
+      "durationMs": {
+        "$type": "duration",
+        "$value": 450,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:87 (.enter .45s)",
+            "status": "prototype",
+            "unit": "ms"
+          }
+        }
+      },
+      "easing": {
+        "$type": "cubicBezier",
+        "$value": [
+          0.2,
+          0.8,
+          0.2,
+          1
+        ],
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:87",
+            "status": "prototype"
+          }
+        }
+      },
+      "fromTranslateYDp": {
+        "$type": "dimension",
+        "$value": 10,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:93 (@keyframes enter)",
+            "status": "prototype",
+            "unit": "dp"
+          }
+        }
+      }
+    },
+    "scrimFadeMs": {
+      "$type": "duration",
+      "$value": 300,
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:81 (.scrimb fade .3s)",
+          "status": "prototype",
+          "unit": "ms"
+        }
+      }
+    },
+    "toast": {
+      "minVisibleMs": {
+        "$type": "duration",
+        "$value": 4000,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › מצבים שנוספו בסבב 4 (toast at least 4 s, by text length)",
+            "status": "spec",
+            "unit": "ms"
+          }
+        }
+      },
+      "popMs": {
+        "$type": "duration",
+        "$value": 300,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:85",
+            "status": "prototype",
+            "unit": "ms"
+          }
+        }
+      }
+    },
+    "splash": {
+      "minMs": {
+        "$type": "duration",
+        "$value": 600,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/*PROMPT.md › Rulings that are final › Design; docs/build-plan/prototype.html:721 (Math.min(1500,Math.max(600,readyMs||900)))",
+            "status": "open",
+            "unit": "ms",
+            "note": "OPEN-25: dev-spec round 9 says everything within one second (CMP-116)"
+          }
+        }
+      },
+      "maxMs": {
+        "$type": "duration",
+        "$value": 1500,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/*PROMPT.md › Rulings that are final › Design; docs/build-plan/prototype.html:721",
+            "status": "open",
+            "unit": "ms",
+            "note": "OPEN-25"
+          }
+        }
+      },
+      "defaultMs": {
+        "$type": "duration",
+        "$value": 900,
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:721 (readyMs||900)",
+            "status": "prototype",
+            "unit": "ms"
+          }
+        }
+      },
+      "rule": {
+        "$type": "string",
+        "$value": "shown until the app is ready, clamped to [min, max]",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/*PROMPT.md › Rulings that are final › Design",
+            "status": "spec"
+          }
+        }
+      }
+    },
+    "reducedMotion": {
+      "field": {
+        "$type": "string",
+        "$value": "frozen on one frame",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187)",
+            "status": "spec"
+          }
+        }
+      },
+      "breath": {
+        "$type": "string",
+        "$value": "stopped",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187)",
+            "status": "spec"
+          }
+        }
+      },
+      "screenTransition": {
+        "$type": "composite",
+        "$value": {
+          "kind": "crossfade",
+          "durationMs": 200
+        },
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187)",
+            "status": "spec",
+            "note": "the repo Abyss fadeReduced is 150 ms; the dev-spec wins"
+          }
+        }
+      },
+      "touchBloom": {
+        "$type": "string",
+        "$value": "plain colour transition",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/dev-spec.md › תנועה (lines 170-187)",
+            "status": "spec"
+          }
+        }
+      },
+      "pressScale": {
+        "$type": "string",
+        "$value": "none",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:118 (@media prefers-reduced-motion .app *:active transform none)",
+            "status": "prototype"
+          }
+        }
+      },
+      "sheetsDialogsToastsScrim": {
+        "$type": "string",
+        "$value": "no animation",
+        "$extensions": {
+          "com.kokonada": {
+            "source": "docs/build-plan/prototype.html:98 (@media prefers-reduced-motion)",
+            "status": "prototype"
+          }
+        }
+      }
+    },
+    "coachDots": {
+      "$type": "composite",
+      "$value": {
+        "dotDp": 6,
+        "activeWidthDp": 16,
+        "gapDp": 6
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:174 (.coach .dots)",
+          "status": "prototype"
+        }
+      }
+    }
+  },
+  "components": {
+    "primaryButton": {
+      "$type": "composite",
+      "$value": {
+        "perScreenMax": 1,
+        "fillTintedByMood": false,
+        "heightMinDp": 50,
+        "radius": "pill",
+        "fontWeight": 600,
+        "fontSize": "body (16sp)",
+        "fill": "themes.<theme>.primary.fill",
+        "text": "themes.<theme>.primary.text",
+        "shadow": "themes.<theme>.primary.shadow",
+        "states": {
+          "pressed": "motion.press",
+          "disabled": "themes.<theme>.primary.disabled (dashed border)",
+          "busy": "text with ellipsis, no spinner",
+          "noSpotify": "label becomes \"לשמור את הרגע\""
+        },
+        "appearsOnlyAfterTap": true
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828); docs/build-plan/*PROMPT.md › Rulings that are final › Design (\"One primary button per screen (ivory fill)\"); docs/build-plan/dev-spec.md › רכיבים (lines 151-168) (CTA)",
+          "status": "spec"
+        }
+      }
+    },
+    "secondaryButton": {
+      "$type": "composite",
+      "$value": {
+        "kind": "glass pill",
+        "visualHeightDp": 40,
+        "pressableMinDp": 48,
+        "border": "themes.<theme>.controlBorder",
+        "fill": "themes.<theme>.glass.fill",
+        "fontSize": "label (14sp)"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:53 (.pill); docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828) (secondary = glass)",
+          "status": "open",
+          "note": "OPEN-6: the prototype draws the pill 40dp high inside a 48dp hit area; the dev-spec only states the 48dp target"
+        }
+      }
+    },
+    "quietButton": {
+      "$type": "composite",
+      "$value": {
+        "kind": "text",
+        "heightDp": 48,
+        "color": "themes.<theme>.text.2"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:114 (.qb)",
+          "status": "prototype"
+        }
+      }
+    },
+    "selectedState": {
+      "$type": "composite",
+      "$value": {
+        "rule": "outline plus translucent fill, never the primary fill",
+        "ringWidthDp": 1.5,
+        "ring": "themes.<theme>.selected.ring",
+        "fill": "themes.<theme>.selected.chipFill | segmentFill",
+        "fontWeight": 600,
+        "appliesTo": [
+          "segments",
+          "set length",
+          "direction",
+          "chips",
+          "diversity bar steps"
+        ]
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828); docs/build-plan/*PROMPT.md › Rulings that are final › Design; docs/build-plan/prototype.html:78",
+          "status": "spec"
+        }
+      }
+    },
+    "chip": {
+      "$type": "composite",
+      "$value": {
+        "heightDp": 48,
+        "padXDp": 16,
+        "radius": "pill",
+        "border": "1px themes.<theme>.hairline",
+        "fontSize": "label (14sp)",
+        "selected": "components.selectedState"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:77 (.chip)",
+          "status": "prototype"
+        }
+      }
+    },
+    "segmented": {
+      "$type": "composite",
+      "$value": {
+        "heightDp": 48,
+        "padDp": 4,
+        "radius": "pill",
+        "columns": "2 or 3",
+        "steerHeightDp": 56,
+        "atFontScale200": "stack as a column, items at least 48dp, radius 16"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:159 (.seg); docs/build-plan/prototype.html:204 (.t200 .seg3)",
+          "status": "prototype"
+        }
+      }
+    },
+    "sheet": {
+      "$type": "composite",
+      "$value": {
+        "topRadiusDp": 30,
+        "maxHeight": "88%",
+        "fullScreenWhen": "small screen or font scale 200% (consent)",
+        "handle": {
+          "widthDp": 40,
+          "heightDp": 5,
+          "color": "themes.<theme>.text.3"
+        },
+        "surface": "glass (fallback: glass.fallbackSheetFill)",
+        "scrim": "themes.<theme>.scrim",
+        "actionBar": "sticky, themes.<theme>.dialogActionBar; the primary button sits in a bottom bar with its own background",
+        "motion": "motion.sheet",
+        "draggableDownToClose": true,
+        "drawnInRootNotModal": true
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › רכיבים (lines 151-168) (sheet); docs/build-plan/prototype.html:82; docs/build-plan/dev-spec.md › סבב 19 (primary button in a bottom bar)",
+          "status": "spec"
+        }
+      }
+    },
+    "erasureDialog": {
+      "$type": "composite",
+      "$value": {
+        "radiusDp": 28,
+        "title": "voice.s (Bellefair 24)",
+        "buttons": "exactly two; equal width, height, fill and weight (both glass, neither primary); each at least 48dp high",
+        "destructiveNeverGetsPrimaryFill": true,
+        "mustContainLine": "אי אפשר לשחזר",
+        "mustContainLineEmphasis": "bold, marked in data and not found by regex",
+        "listsWhatIsDeletedAndWhatStays": true,
+        "actionRowStaysVisibleWhenTextIsLong": "sticky bar",
+        "busyState": "text \"מוחקים…\" without a spinner, the scrim does not close it",
+        "failedState": "row stays with \"לנסות שוב\"",
+        "appliesTo": [
+          "delete account",
+          "withdraw consent",
+          "delete moment",
+          "reset learning",
+          "disconnect Google",
+          "sign out with pending items",
+          "Spotify reconnect"
+        ]
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828) (equal weight \"ביטול\" / \"למחוק\"); docs/build-plan/dev-spec.md › סבב 15 (equal buttons in every deletion dialog); docs/build-plan/dev-spec.md › סבב 20 (lines 1127-1171) (\"אי אפשר לשחזר\" in every deletion dialog); docs/build-plan/*PROMPT.md › Rulings that are final › Design",
+          "status": "spec"
+        }
+      }
+    },
+    "toggle": {
+      "$type": "composite",
+      "$value": {
+        "widthDp": 46,
+        "heightDp": 28,
+        "thumbDp": 22,
+        "insetDp": 3,
+        "travelDp": 18,
+        "colourNeutralNotMood": true,
+        "onState": "full track and dark thumb (night); dark track and white thumb (day)",
+        "offState": "translucent track with a 1.5dp inset ring",
+        "rtl": "the thumb moves on the logical start side; in Hebrew it moves left when on, thumb on the right means off",
+        "stateAnnounced": [
+          "פועל",
+          "כבוי"
+        ],
+        "rowPressableMinDp": 48
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › רכיבים (lines 151-168) (Switch); docs/build-plan/dev-spec.md › נגישות ומשבצות רגולטוריות (lines 217-236); docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828); docs/build-plan/prototype.html:70",
+          "status": "spec"
+        }
+      }
+    },
+    "tabBar": {
+      "$type": "composite",
+      "$value": {
+        "floating": true,
+        "items": 3,
+        "heightDp": 62,
+        "heightAtFontScale200Dp": 84,
+        "widthDp": 278,
+        "bottomDp": 20,
+        "radius": "pill",
+        "glass": true,
+        "selected": "translucent pill behind the item, weight 600"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › מידות ופריסה (lines 107-149); docs/build-plan/prototype.html:59 (.tab); docs/build-plan/prototype.html:60 (.tab button[aria-current=page])",
+          "status": "spec"
+        }
+      }
+    },
+    "inputField": {
+      "$type": "composite",
+      "$value": {
+        "minHeightDp": 64,
+        "radiusDp": 16,
+        "errorBorderDp": 2,
+        "errorGlyph": "!",
+        "focusMovesToFirstInvalid": true,
+        "errorTextInAccessibilityHint": true
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/prototype.html:102 (.fld); docs/build-plan/dev-spec.md › חשבון עם מייל וסיסמה (line 377); docs/build-plan/dev-spec.md › חשבון (line 410)",
+          "status": "prototype"
+        }
+      }
+    },
+    "disclosureNotice": {
+      "$type": "composite",
+      "$value": {
+        "fontSp": 13,
+        "ownLineBelowSource": true,
+        "neverClippedNorHidden": true,
+        "copy": "regulated slot; its text is owned by the owner (DEC), not by this file"
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › סבב 14 › מה השתנה (lines 815-828); docs/build-plan/dev-spec.md › נגישות ומשבצות רגולטוריות (lines 217-236)",
+          "status": "spec"
+        }
+      }
+    },
+    "legalSurface": {
+      "$type": "composite",
+      "$value": {
+        "neverMoodTinted": true,
+        "palette": "themes.<theme>.neutralPalette",
+        "surfaces": [
+          "splash",
+          "onboarding",
+          "age",
+          "sign in",
+          "connect",
+          "consent",
+          "vault",
+          "about",
+          "widget",
+          "documents",
+          "deletion pending"
+        ]
+      },
+      "$extensions": {
+        "com.kokonada": {
+          "source": "docs/build-plan/dev-spec.md › ניטרלי (line 74); docs/build-plan/dev-spec.md › נגישות ומשבצות רגולטוריות (lines 217-236) (\"מסכים משפטיים לעולם לא צבועים במצב רוח\"); docs/build-plan/*PROMPT.md › Rulings that are final › Design",
+          "status": "spec"
+        }
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "R-01",
+      "statement": "Every leaf has $extensions[\"com.kokonada\"].source and status."
+    },
+    {
+      "id": "R-02",
+      "statement": "Exactly one primary button per screen; its fill is themes.<theme>.primary.fill and is never mood-tinted."
+    },
+    {
+      "id": "R-03",
+      "statement": "A selected chip, segment or step is drawn with a 1.5dp ring plus a translucent fill, never with primary.fill."
+    },
+    {
+      "id": "R-04",
+      "statement": "An erasure dialog has two buttons of identical width, height, fill and weight, and contains the line \"אי אפשר לשחזר\"."
+    },
+    {
+      "id": "R-05",
+      "statement": "Every pressable has a hit box of at least 48dp by 48dp measured on the view bounds, not with hitSlop."
+    },
+    {
+      "id": "R-06",
+      "statement": "No vibration or sound API is called anywhere; the haptics group does not exist."
+    },
+    {
+      "id": "R-07",
+      "statement": "A legal or entry screen resolves its pebble and ink colours from themes.<theme>.neutralPalette only."
+    },
+    {
+      "id": "R-08",
+      "statement": "No mood, body or neutral colour lies in OKLCH hue 345 to 55 with chroma above 0.0145; no mood mixes hue below 90 with hue above 300."
+    },
+    {
+      "id": "R-09",
+      "statement": "The splash is shown for at least 600 ms and at most 1500 ms."
+    },
+    {
+      "id": "R-10",
+      "statement": "Bellefair is used only at 24sp or larger; Heebo everywhere else."
+    }
+  ]
+}

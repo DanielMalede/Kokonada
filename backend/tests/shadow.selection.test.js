@@ -157,7 +157,7 @@ describe('ATTACK 2 — filter bypass chaos (the blacklist must be impenetrable)'
       })),
       set: jest.fn().mockResolvedValue('OK'),
       exists: jest.fn().mockResolvedValue(0),
-      zadd: jest.fn(), zremrangebyscore: jest.fn(), zrangebyscore: jest.fn().mockResolvedValue([]), expire: jest.fn(),
+      zadd: jest.fn(), renamenx: jest.fn().mockResolvedValue(1), del: jest.fn(), zremrangebyscore: jest.fn(), zrangebyscore: jest.fn().mockResolvedValue([]), expire: jest.fn(),
     });
     await ledger.recordServes({ userId: 'u1', entries: [{ canonicalKey: 'at:artistt0|song t0', moodKey: 'calm' }] }, NOW - 3600_000);
 

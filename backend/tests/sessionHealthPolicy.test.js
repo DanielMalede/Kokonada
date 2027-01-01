@@ -82,8 +82,10 @@ describe('DT-1b′ O1 — an activity is kept on a trimmed mood row only when it
     for (const value of seen) expect(WATCH_VOCABULARY).toContain(value);
   });
 
-  it('every chip-only value is a chip the app offers or once offered (the retired Working and Focus)', () => {
-    const everOffered = new Set([...CHIP_ACTIVITY_KEYS, 'working', 'focus']);
+  it('every chip-only value is a chip the app offers or once offered (the retired Working, Focus and Winding down)', () => {
+    // R-25 (spec r20, OPEN-25): "winding down" left the offered list; rows stored with it stay provably a chip.
+    expect(CHIP_ACTIVITY_KEYS).not.toContain('winding down');
+    const everOffered = new Set([...CHIP_ACTIVITY_KEYS, 'working', 'focus', 'winding down']);
     for (const value of CHIP_ONLY_ACTIVITIES) expect(everOffered.has(value)).toBe(true);
     // the three values a chip and a watch share are NOT proof of a chip
     for (const shared of ['running', 'resting', 'walking']) expect(CHIP_ONLY_ACTIVITIES).not.toContain(shared);
@@ -233,6 +235,7 @@ describe('erasureSteps — what each step clears, in order', () => {
   it('runs the session steps, then the serve steps, in a fixed order', () => {
     expect(steps.map((s) => [s.name, s.model, s.count])).toEqual([
       ['heartSessions', 'PlaylistSession', 'sessions'],
+      ['liveMarks', 'PlaylistSession', 'sessions'],
       ['heartRates', 'PlaylistSession', 'sessions'],
       ['trimmedActivities', 'PlaylistSession', 'sessions'],
       ['targets', 'PlaylistSession', 'sessionTargets'],
@@ -250,13 +253,14 @@ describe('erasureSteps — what each step clears, in order', () => {
     // The targets and the trimmed sessions' activities are bounded by the latest withdrawal (B1, round 1):
     // after it the server holds no watch activity, so an activity on a later session is the listener's chip.
     for (const name of ['targets', 'trimmedActivities']) expect(byName[name].filter.createdAt.$lt).toBe(w.targetsBefore);
-    for (const name of ['heartSessions', 'heartRates']) expect(byName[name].filter.createdAt.$lt).toBe(w.heartRateBefore);
+    for (const name of ['heartSessions', 'liveMarks', 'heartRates']) expect(byName[name].filter.createdAt.$lt).toBe(w.heartRateBefore);
     for (const name of ['serveBioKeys', 'serveBands']) expect(byName[name].filter.servedAt.$lt).toBe(w.heartRateBefore);
   });
 
-  it('a heart session keeps only the Live mark, its tracks and its own record', () => {
+  // BE-567 (owner ruling 2026-12-22): not even the Live mark stays; a mark an earlier erasure left goes too.
+  it('a heart session keeps only its tracks and its own record: its moodKey goes to null, never the mark', () => {
     expect(byName.heartSessions.set).toEqual({
-      moodKey: 'bio:',
+      moodKey: null,
       'biometricSnapshot.heartRate': null,
       'biometricSnapshot.activity': null,
       targetBpm: null,
@@ -264,6 +268,11 @@ describe('erasureSteps — what each step clears, in order', () => {
       targetValence: null,
       targetGenres: [],
     });
+  });
+
+  it('a session an earlier erasure left with the Live mark loses the mark, and only the mark', () => {
+    expect(byName.liveMarks.filter.moodKey).toBe(ERASED_LIVE_MARK);
+    expect(byName.liveMarks.set).toEqual({ moodKey: null });
   });
 
   it('a mood session with a heart rate loses it, its activity and its targets — never its moodKey, genres or note', () => {

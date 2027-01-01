@@ -25,11 +25,14 @@ function _matchesProvider(track, provider) {
   return true;
 }
 
+const { genresNameStyle } = require('../discovery/styleWords');
+
 function applyHardFilters(candidates = [], {
   hardExcluded = new Set(),
   moodExcluded = new Set(),
   provider = null,
   excludeGenres = [],
+  excludeStyles = [],   // BE-835: the person's excluded styles (closed keys), met by a word in a song's genres; held through the ladder
   energyCeiling = null,
   targetConfidence = 0,
 } = {}) {
@@ -42,6 +45,7 @@ function applyHardFilters(candidates = [], {
     if (key && (hardExcluded.has(key) || moodExcluded.has(key))) return false;
     if (!_matchesProvider(track, provider)) return false;
     if ((track.genres || []).some(g => excludeSet.has(String(g).toLowerCase().trim()))) return false;
+    if (excludeStyles.length && genresNameStyle(track.genres, excludeStyles)) return false;
     if (hardEnergy && Number.isFinite(track.features?.energy) && track.features.energy > energyCeiling) return false;
     return true;
   });

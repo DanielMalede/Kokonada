@@ -54,6 +54,28 @@ beforeEach(() => {
 });
 
 describe('pipeline.selectPlaylist', () => {
+  // RA-330: the caller's ledger DEADLINE, read at the moment of each read; past it a read does not wait at all. Without one the call is as it was.
+  it('reads the ledger with what is left of the caller\'s deadline, and without one passes no wait option', async () => {
+    await selectPlaylist({ ...BASE, ledgerWaitUntil: Date.now() + 5000 });
+    for (const call of [ledger.hardExcluded.mock.calls[0][2], ledger.moodExcluded.mock.calls[0][3]]) {
+      expect(call.waitMaxMs).toBeGreaterThan(4000);
+      expect(call.waitMaxMs).toBeLessThanOrEqual(5000);
+    }
+    jest.clearAllMocks();
+    ledger.hardExcluded.mockResolvedValue(new Set());
+    ledger.moodExcluded.mockResolvedValue(new Set());
+    ledger.getExposure.mockResolvedValue(new Map());
+    await selectPlaylist({ ...BASE, ledgerWaitUntil: Date.now() - 1 });
+    expect(ledger.hardExcluded.mock.calls[0][2]).toEqual({ waitMaxMs: 0 });
+    jest.clearAllMocks();
+    ledger.hardExcluded.mockResolvedValue(new Set());
+    ledger.moodExcluded.mockResolvedValue(new Set());
+    ledger.getExposure.mockResolvedValue(new Map());
+    await selectPlaylist(BASE);
+    expect(ledger.hardExcluded.mock.calls[0]).toHaveLength(2);
+    expect(ledger.moodExcluded.mock.calls[0]).toHaveLength(3);
+  });
+
   it('assembles pool → exclusions → features → score → MMR and returns k tracks + telemetry', async () => {
     const { tracks, telemetry } = await selectPlaylist(BASE);
 

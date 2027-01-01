@@ -32,7 +32,7 @@ jest.mock('../app/models/PlaylistSession', () => ({
 
 jest.mock('../app/services/spotify', () => ({
   getValidToken: jest.fn(), getRecommendations: jest.fn(), fetchVibeDiscovery: jest.fn(),
-  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true), markDiscoveryUnavailable: jest.fn(),
+  getArtistsGenres: jest.fn(), artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false), markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({
   getValidToken: jest.fn(), searchRecommendations: jest.fn(),
@@ -102,7 +102,7 @@ const geminiEngine    = require('../app/services/geminiEngine');
 const featureRepo     = require('../app/repositories/audioFeatureRepo');
 const llmClient       = require('../app/services/llmClient');
 
-const { generateAndEmitPlaylist } = require('../app/sockets/biometricHandler');
+const { generateAndEmitPlaylist, _resetDebounceState } = require('../app/sockets/biometricHandler');
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────────
 
@@ -122,17 +122,17 @@ const AI_PARAMS = { target_bpm: 96, target_energy: 0.4, target_valence: 0.3, see
 
 // One familiar library track (never captioned) …
 const LIBRARY = [
-  { id: 'fam1', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1' },
+  { id: 'fam1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1ZZZZZZZZZZZZZZZZZZ' },
 ];
 // … and two discovery candidates as buildEmotionPlaylist would emit them: recordingKey +
 // title/artist, but crucially NO `features` (the real pipeline attaches those, or not).
 const DISCO_FEATURED = {
-  id: 'disco1', provider: 'spotify', recordingKey: 'youtube:disco1',
-  title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1',
+  id: 'disco1ZZZZZZZZZZZZZZZZ', provider: 'spotify', recordingKey: 'youtube:disco1',
+  title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1ZZZZZZZZZZZZZZZZ',
 };
 const DISCO_FEATURELESS = {
-  id: 'disco2', provider: 'spotify', recordingKey: 'youtube:disco2',
-  title: 'Disco Two', name: 'Disco Two', artist: 'Disco Artist Two', genres: ['pop'], uri: 'spotify:track:disco2',
+  id: 'disco2ZZZZZZZZZZZZZZZZ', provider: 'spotify', recordingKey: 'youtube:disco2',
+  title: 'Disco Two', name: 'Disco Two', artist: 'Disco Artist Two', genres: ['pop'], uri: 'spotify:track:disco2ZZZZZZZZZZZZZZZZ',
 };
 
 // The AudioFeature doc the mocked repo returns for disco1 ONLY — disco2 stays featureless.
@@ -159,8 +159,10 @@ function makeState(overrides = {}) {
 }
 
 let warnSpy;
+// BE-624: one account may build ten sets, then one a minute; every case here builds for the same account, so each starts with a full budget.
 beforeEach(() => {
   jest.clearAllMocks();
+  _resetDebounceState();
   User.findById.mockResolvedValue(SPOTIFY_USER);
   MusicProfile.findOne.mockReturnValue(musicProfileQuery({
     userId: 'user-123', restingHeartRate: 60, library: LIBRARY, lastAnalyzed: new Date('2026-07-01'),
@@ -204,8 +206,8 @@ describe('real features→caption→receipt pipeline (M1: no hand-set fixtures)'
     const byId = Object.fromEntries(payload.tracks.map((t) => [t.id, t]));
 
     // Featured discovery track → caption survived selection → filter → captionService → receipt.
-    expect(byId.disco1).toBeDefined();
-    expect(byId.disco1.receipt.caption).toBe(CAPTION_TEXT);
+    expect(byId['disco1ZZZZZZZZZZZZZZZZ']).toBeDefined();
+    expect(byId['disco1ZZZZZZZZZZZZZZZZ'].receipt.caption).toBe(CAPTION_TEXT);
 
     // The Groq prompt was built from the REAL attached features (96bpm) — never the title/artist.
     expect(llmClient.generateJson).toHaveBeenCalledTimes(1);
@@ -223,8 +225,8 @@ describe('real features→caption→receipt pipeline (M1: no hand-set fixtures)'
     expect(payload).not.toBeNull();
     const byId = Object.fromEntries(payload.tracks.map((t) => [t.id, t]));
 
-    expect(byId.disco2).toBeDefined();               // it still made the playlist
-    expect(byId.disco2.receipt).not.toHaveProperty('caption'); // …just no caption
+    expect(byId['disco2ZZZZZZZZZZZZZZZZ']).toBeDefined();               // it still made the playlist
+    expect(byId['disco2ZZZZZZZZZZZZZZZZ'].receipt).not.toHaveProperty('caption'); // …just no caption
     // Only the ONE featured track was sent to the model — the featureless one never was.
     expect(llmClient.generateJson).toHaveBeenCalledTimes(1);
   });
@@ -238,7 +240,7 @@ describe('real features→caption→receipt pipeline (M1: no hand-set fixtures)'
     await generateAndEmitPlaylist(socket, 'emotion', makeState());
 
     const tracks = readyPayload(socket).tracks;
-    expect(tracks.map((t) => t.id)).not.toContain('fam1');
+    expect(tracks.map((t) => t.id)).not.toContain('fam1ZZZZZZZZZZZZZZZZZZ');
     for (const t of tracks.filter((x) => x.receipt?.label !== 'New discovery')) expect(t.receipt).not.toHaveProperty('caption');
   });
 
@@ -265,21 +267,27 @@ describe('real features→caption→receipt pipeline (M1: no hand-set fixtures)'
     const line = warnSpy.mock.calls.map((c) => String(c[0])).find((s) => s.includes('[discovery.caption]'));
     expect(line).toBeUndefined();
     const byId = Object.fromEntries(readyPayload(socket).tracks.map((t) => [t.id, t]));
-    expect(byId.disco1.receipt).not.toHaveProperty('caption');
+    expect(byId['disco1ZZZZZZZZZZZZZZZZ'].receipt).not.toHaveProperty('caption');
   });
 
   // BE-221 — the owner's ruling (class c, 2026-10-27): no health information, and nothing derived
-  // from it, reaches Groq. A heart rate held when the run began shaped its targets and therefore
-  // the features of the tracks it chose, so the caption request does not leave at all.
-  it('a run shaped by a heart rate sends no caption request; the playlist still lands, uncaptioned', async () => {
+  // from it, reaches Groq. DEC-208 (2026-12-17) closes it at the source: a held heart rate no longer
+  // shapes the targets, so the run captions exactly as the mood-only control does, and the caption
+  // request it sends is byte-identical to the control's, so nothing of the reading is in it.
+  it('a heart rate held when the run began shapes nothing: the caption request equals the control\'s', async () => {
+    await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState());
+    const control = JSON.stringify(llmClient.generateJson.mock.calls);
+    llmClient.generateJson.mockClear();
+    warnSpy.mockClear();
+
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'emotion', makeState({ stableHR: 80, latestActivity: 'resting' }));
 
-    expect(llmClient.generateJson).not.toHaveBeenCalled();
+    expect(llmClient.generateJson).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(llmClient.generateJson.mock.calls)).toBe(control);
     const byId = Object.fromEntries(readyPayload(socket).tracks.map((t) => [t.id, t]));
-    expect(byId.disco1).toBeDefined();
-    expect(byId.disco1.receipt).not.toHaveProperty('caption');
+    expect(byId['disco1ZZZZZZZZZZZZZZZZ'].receipt).toHaveProperty('caption');
     const line = warnSpy.mock.calls.map((c) => String(c[0])).find((s) => s.includes('[discovery.caption]'));
-    expect(line).toMatch(/captionedDiscovery=0\/2\b/);
+    expect(line).toMatch(/captionedDiscovery=1\/2\b/);
   });
 });

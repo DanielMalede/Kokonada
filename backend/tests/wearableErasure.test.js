@@ -333,9 +333,9 @@ describe('purgeOrphanedAggregates — the rule purgeWearableData applies after i
 });
 
 describe('WEARABLE_PROVIDERS', () => {
-  it('enumerates the four supported wearable providers', () => {
+  it('enumerates the five supported wearable providers (R-12: any Bluetooth HR device is ble_strap)', () => {
     expect([...WEARABLE_PROVIDERS].sort()).toEqual(
-      ['apple_health', 'garmin', 'health_connect', 'suunto'],
+      ['apple_health', 'ble_strap', 'garmin', 'health_connect', 'suunto'],
     );
   });
 });

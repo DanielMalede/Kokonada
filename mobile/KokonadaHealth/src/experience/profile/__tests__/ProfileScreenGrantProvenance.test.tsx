@@ -14,7 +14,7 @@ jest.setTimeout(20000); // cold-require headroom for CI (same rationale as Profi
 
 const mockServer = { granted: false, posts: [] as Array<{ route: string; body: any }> };
 jest.mock('../../../net/apiClient', () => {
-  const statusOf = () => ({ granted: mockServer.granted, currentVersion: 1, staleVersion: false });
+  const statusOf = () => ({ granted: mockServer.granted, currentVersion: 2, staleVersion: false });
   return {
     apiGet: jest.fn(async (route: string) =>
       route.startsWith('/api/consent/status') ? { ok: true, data: statusOf() } : { ok: false, status: 404, error: 'not faked' }),
@@ -102,7 +102,7 @@ describe('Profile â€” a grant from "Sync now" carries the build and the deviceâ€
     await flush();
     const grants = mockServer.posts.filter((p) => p.route === '/api/consent');
     expect(grants).toHaveLength(1);
-    expect(grants[0].body).toEqual(expect.objectContaining({ appVersion: APP_VERSION, locale: 'en', clientVersion: 1 }));
+    expect(grants[0].body).toEqual(expect.objectContaining({ appVersion: APP_VERSION, locale: 'en', clientVersion: 2 }));
     expect(requestHealthPermissions).toHaveBeenCalledTimes(1);
   });
 });

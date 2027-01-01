@@ -19,7 +19,6 @@ const mongoose = require('mongoose');
 
 const MedicalProfile          = require('../app/models/MedicalProfile');
 const { persistMetrics }      = require('../app/services/wearable/metricStore');
-const { toPulseStateDTO }     = require('../app/controllers/pulseController');
 const { isCiphertextFormat }  = require('../app/utils/encryption');
 
 jest.setTimeout(120000);
@@ -51,7 +50,7 @@ describe('MedicalProfile encryption round-trip (real Mongo, real crypto)', () =>
     { metric: 'sleepDeep',        value: 60, unit: 'min', recordedAt: lastNight,  source: 'health_connect' },
   ];
 
-  it('F3 plaintext-at-rest: restingHeartRate, hrv, and the sleep-deep scalar are stored as CIPHERTEXT, never plaintext', async () => {
+  it('F3 plaintext-at-rest: restingHeartRate and hrv are stored as CIPHERTEXT, never plaintext; sleep is not stored (R-16)', async () => {
     await persistMetrics(userId, metrics);
 
     // Raw read (.lean bypasses the decrypting getters) → the actual bytes on disk.
@@ -68,25 +67,20 @@ describe('MedicalProfile encryption round-trip (real Mongo, real crypto)', () =>
     expect(raw.hrv).not.toBe('46');
     expect(raw.hrv).not.toBe(46);
 
-    // Both sleep-deep scalars the pipeline writes are encrypted at rest: the median baseline
-    // (sleepStages.deep) AND the last-night total (lastNightSleep.deep) — the one the DTO reads back.
-    expect(isCiphertextFormat(raw.sleepStages.deep)).toBe(true);
-    expect(raw.sleepStages.deep).not.toBe('60');
-    expect(isCiphertextFormat(raw.lastNightSleep.deep)).toBe(true);
-    expect(raw.lastNightSleep.deep).not.toBe('60');
-    expect(raw.lastNightSleep.deep).not.toBe(60);
+    // R-16 (DEC-212): the sleep-deep metric in the same batch is stored nowhere (this case used to prove its two
+    // scalars were ciphertext at rest).
+    expect(raw.sleepStages?.deep ?? null).toBeNull();
+    expect(raw.lastNightSleep?.deep ?? null).toBeNull();
   });
 
-  it('read-back through the getter + DTO decrypts the vitals (the "—" symptom guard): rHR=55, hrv=46, deep=60', async () => {
+  it('read-back through the getters decrypts the vitals (the "—" symptom guard): rHR=55, hrv=46', async () => {
     await persistMetrics(userId, metrics);
 
     // Non-lean load → the encryptedNumber getters decrypt on access, exactly as the Pulse controller does.
     const doc = await MedicalProfile.findOne({ userId });
     expect(doc).toBeTruthy();
-    const dto = toPulseStateDTO(doc);
-
-    expect(dto.vitals.restingHeartRate).toBe(55);
-    expect(dto.vitals.hrv).toBe(46);
-    expect(dto.sleep.lastNight.deep).toBe(60);
+    // H-26 took the vitals off the pulse wire, so the getters are read directly (this used to go through the DTO).
+    expect(doc.restingHeartRate).toBe(55);
+    expect(doc.hrv).toBe(46);
   });
 });

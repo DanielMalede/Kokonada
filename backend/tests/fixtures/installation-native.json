@@ -1,0 +1,11 @@
+{
+  "at": "2026-12-25T11:05:02.268Z",
+  "n": "p-Mk6_8rAqv51skov5u1uA",
+  "purpose": "sign_in",
+  "account": "google:sso-native",
+  "text": "kokonada:installation:v2\nsign_in\ngoogle:sso-native\n<nonce>",
+  "installationId": "07804e42-a5f2-4104-9712-2efefeb7105a",
+  "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEdqQpMJo3dTzmy5WSzg2iKaX0mcjNZaKWX3HNLUAQhjMza8BBVOg1T5hQwxiPD3vf6t0zaUEltOu9EveLgW7v8g==",
+  "model": "Pixel 8",
+  "sig": "MEQCIA6jUSM15eiODJHEGYhUHlSKEOKPJZLAuLIPCK0eHooxAiAXkWbfCu6PB5ycl9WmZvJu+2CIlBmWExipRjYjFmgMiA=="
+}

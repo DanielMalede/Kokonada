@@ -12,11 +12,12 @@
   },
   "tracks": [
     {
-      "id": "sp0",
-      "uri": "spotify:track:sp0",
+      "id": "sp0ZZZZZZZZZZZZZZZZZZZ",
+      "uri": "spotify:track:sp0ZZZZZZZZZZZZZZZZZZZ",
       "recordingKey": null,
       "title": "Library Song 0",
       "artist": "Library Artist 0",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -29,11 +30,12 @@
       }
     },
     {
-      "id": "disc1",
-      "uri": "spotify:track:disc1",
+      "id": "disc1ZZZZZZZZZZZZZZZZZ",
+      "uri": "spotify:track:disc1ZZZZZZZZZZZZZZZZZ",
       "recordingKey": null,
       "title": "Discovery One",
       "artist": "New Artist 1",
+      "art": null,
       "receipt": {
         "label": "New discovery",
         "detail": "Matched to your mood · 118 BPM",
@@ -47,11 +49,12 @@
       }
     },
     {
-      "id": "disc2",
-      "uri": "spotify:track:disc2",
+      "id": "disc2ZZZZZZZZZZZZZZZZZ",
+      "uri": "spotify:track:disc2ZZZZZZZZZZZZZZZZZ",
       "recordingKey": null,
       "title": "Discovery Two",
       "artist": "New Artist 2",
+      "art": null,
       "receipt": {
         "label": "New discovery",
         "detail": "Matched to your mood · 118 BPM",
@@ -65,11 +68,12 @@
       }
     },
     {
-      "id": "sp1",
-      "uri": "spotify:track:sp1",
+      "id": "sp1ZZZZZZZZZZZZZZZZZZZ",
+      "uri": "spotify:track:sp1ZZZZZZZZZZZZZZZZZZZ",
       "recordingKey": null,
       "title": "Library Song 1",
       "artist": "Library Artist 1",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -82,11 +86,12 @@
       }
     },
     {
-      "id": "sp2",
-      "uri": "spotify:track:sp2",
+      "id": "sp2ZZZZZZZZZZZZZZZZZZZ",
+      "uri": "spotify:track:sp2ZZZZZZZZZZZZZZZZZZZ",
       "recordingKey": null,
       "title": "Library Song 2",
       "artist": "Library Artist 2",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -99,11 +104,12 @@
       }
     },
     {
-      "id": "sp3",
-      "uri": "spotify:track:sp3",
+      "id": "sp3ZZZZZZZZZZZZZZZZZZZ",
+      "uri": "spotify:track:sp3ZZZZZZZZZZZZZZZZZZZ",
       "recordingKey": null,
       "title": "Library Song 3",
       "artist": "Library Artist 3",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -116,11 +122,12 @@
       }
     },
     {
-      "id": "sp4",
-      "uri": "spotify:track:sp4",
+      "id": "sp4ZZZZZZZZZZZZZZZZZZZ",
+      "uri": "spotify:track:sp4ZZZZZZZZZZZZZZZZZZZ",
       "recordingKey": null,
       "title": "Library Song 4",
       "artist": "Library Artist 4",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -133,11 +140,12 @@
       }
     },
     {
-      "id": "sp5",
-      "uri": "spotify:track:sp5",
+      "id": "sp5ZZZZZZZZZZZZZZZZZZZ",
+      "uri": "spotify:track:sp5ZZZZZZZZZZZZZZZZZZZ",
       "recordingKey": null,
       "title": "Library Song 5",
       "artist": "Library Artist 5",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -150,11 +158,12 @@
       }
     },
     {
-      "id": "sp6",
-      "uri": "spotify:track:sp6",
+      "id": "sp6ZZZZZZZZZZZZZZZZZZZ",
+      "uri": "spotify:track:sp6ZZZZZZZZZZZZZZZZZZZ",
       "recordingKey": null,
       "title": "Library Song 6",
       "artist": "Library Artist 6",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -167,11 +176,12 @@
       }
     },
     {
-      "id": "sp7",
-      "uri": "spotify:track:sp7",
+      "id": "sp7ZZZZZZZZZZZZZZZZZZZ",
+      "uri": "spotify:track:sp7ZZZZZZZZZZZZZZZZZZZ",
       "recordingKey": null,
       "title": "Library Song 7",
       "artist": "Library Artist 7",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {

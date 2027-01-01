@@ -119,9 +119,12 @@ describe('the normaliser emits nothing positional', () => {
   );
 
   it('a laden summary yields records with canonical keys only, and no coordinate in their values or text', () => {
+    // R-11: only dailies yields a record now (its resting rate); the night types yield nothing at all.
+    let total = 0;
     for (const { type, summary } of laden()) {
       const out = normalizeGarminSummaries(type, summary);
-      expect(out.length).toBeGreaterThan(0); // non-vacuous: the fixture really produces records
+      total += out.length;
+      if (type !== 'dailies') expect(out).toEqual([]);
       for (const record of out) {
         expect(Object.keys(record).filter((k) => !CANONICAL_KEYS.includes(k))).toEqual([]);
         expect([LAT, LON]).not.toContain(record.value);
@@ -129,6 +132,7 @@ describe('the normaliser emits nothing positional', () => {
       const text = JSON.stringify(out);
       for (const needle of NEEDLES) expect(text).not.toContain(needle);
     }
+    expect(total).toBeGreaterThan(0); // non-vacuous: the fixture really produces a record
   });
 });
 
@@ -157,9 +161,9 @@ describe('nothing positional reaches the database', () => {
     await ingestSummaries(userId, laden());
 
     const docs = await stored(userId);
-    // Non-vacuous: the lane really wrote heart rate, both vitals and a profile.
-    expect(docs.biometriclogs.length).toBeGreaterThan(0);
-    expect(docs.vitalsamples.map((d) => d.metric).sort()).toEqual(['hrv', 'restingHeartRate']);
+    // Non-vacuous: the lane really wrote the resting rate and a profile (R-11: no heart-rate rows, no HRV).
+    expect(docs.biometriclogs).toEqual([]);
+    expect(docs.vitalsamples.map((d) => d.metric).sort()).toEqual(['restingHeartRate']);
     expect(docs.medicalprofiles).toHaveLength(1);
 
     // JSON round trip so ObjectIds and Dates serialise the way they would leave the database.
@@ -175,7 +179,7 @@ describe('nothing positional reaches the database', () => {
 
     const heartRates = (await BiometricLog.find({ userId })).map((d) => Number(d.heartRate));
     const vitals = (await VitalSample.find({ userId })).map((d) => Number(d.value));
-    expect(heartRates.length).toBeGreaterThan(0);
+    expect(heartRates).toEqual([]); // R-11: Garmin writes no heart-rate rows
     expect(vitals.length).toBeGreaterThan(0);
     for (const v of [...heartRates, ...vitals]) expect([LAT, LON]).not.toContain(v);
 

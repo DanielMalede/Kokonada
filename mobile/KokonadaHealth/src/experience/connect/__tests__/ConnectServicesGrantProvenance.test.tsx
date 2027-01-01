@@ -16,7 +16,7 @@ jest.setTimeout(20000); // cold-require headroom for CI (compile time, not asser
 
 const mockServer = { granted: false, posts: [] as Array<{ route: string; body: any }> };
 jest.mock('../../../net/apiClient', () => {
-  const statusOf = () => ({ granted: mockServer.granted, currentVersion: 1, staleVersion: false });
+  const statusOf = () => ({ granted: mockServer.granted, currentVersion: 2, staleVersion: false });
   return {
     apiGet: jest.fn(async (route: string) =>
       route.startsWith('/api/consent/status') ? { ok: true, data: statusOf() } : { ok: false, status: 404, error: 'not faked' }),
@@ -91,7 +91,7 @@ describe('Connect — a grant carries the build and the device’s language sett
     jest.spyOn(I18nManager, 'getConstants').mockReturnValue({ isRTL: false, doLeftAndRightSwapInRTL: true, localeIdentifier: 'he_IL' });
     const grants = await grantThroughConnect();
     expect(grants).toHaveLength(1);
-    expect(grants[0].body).toEqual(expect.objectContaining({ appVersion: APP_VERSION, locale: 'he', clientVersion: 1 }));
+    expect(grants[0].body).toEqual(expect.objectContaining({ appVersion: APP_VERSION, locale: 'he', clientVersion: 2 }));
     expect(requestHealthPermissions).toHaveBeenCalledTimes(1); // the OS sheet follows the acked grant, as before
   });
 

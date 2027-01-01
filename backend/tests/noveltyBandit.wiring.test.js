@@ -179,7 +179,7 @@ describe('W4-013 · dispatchReward composes the novelty observation', () => {
   });
 });
 
-describe('W4-013 · the reward worker writes the novelty posterior', () => {
+describe('R-17 · the reward worker drains the novelty posterior without writing', () => {
   const load = (repo) => {
     jest.resetModules();
     jest.doMock('../app/repositories/rewardRepo', () => repo);
@@ -200,15 +200,13 @@ describe('W4-013 · the reward worker writes the novelty posterior', () => {
 
   const bucket = { stateDomain: 'stress', targetBand: 'resting', hourBin: 2 };
 
-  test('writes the novelty observation to the SAME bucket the reward was filed under', async () => {
+  // R-17 (DEC-213, ADR-0019): the ledger replaced the reward lane; a queued job is drained without a write.
+  test('a job carrying a novelty observation writes nothing, to no store', async () => {
     const repo = spyRepo();
     const worker = load(repo);
     const out = await worker.process({ data: { userId: 'u1', bucket, reward: -1, novelty: { alpha: 0, beta: 1 }, at: T0 } });
-    expect(out.novelty).toBe(true);
-    const call = repo.calls.find(([kind]) => kind === 'novelty')[1];
-    expect(call.bucket).toEqual(bucket);
-    expect(call.delta).toEqual({ alpha: 0, beta: 1 });
-    expect(call.at.getTime()).toBe(T0);
+    expect(out).toEqual({ bucket: false, posterior: false, novelty: false, weights: false });
+    expect(repo.calls).toHaveLength(0);
   });
 
   test('a job with no novelty observation writes none', async () => {
@@ -223,8 +221,9 @@ describe('W4-013 · the reward worker writes the novelty posterior', () => {
     const repo = spyRepo();
     const worker = load(repo);
     const out = await worker.process({ data: { userId: 'u1', bucket, reward: 0.5, at: T0 } });
-    // DELIBERATE ADDITIVE RE-PIN (W4-013 B7): the worker reports a FOURTH independent write.
-    expect(out).toEqual({ bucket: true, posterior: false, novelty: false, weights: false });
+    // R-17: an old job in flight completes, and writes nothing.
+    expect(out).toEqual({ bucket: false, posterior: false, novelty: false, weights: false });
+    expect(repo.calls).toHaveLength(0);
   });
 
   test('a bad clock writes nothing at all, novelty included', async () => {

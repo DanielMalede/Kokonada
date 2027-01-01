@@ -4,9 +4,9 @@
 //   node scripts/lab/assertPagesBoundary.mjs                  the real app (with a floor: the walk must reach AppFlow)
 //   node scripts/lab/assertPagesBoundary.mjs --root <dir>     another app root (a planted fixture tree)
 //
-// The walk starts at App.tsx and at the release entry index.js, when it exists. In index.js, the one edge
+// The walk starts at App.tsx and at the release entry index.js, when it exists. In index.js, an edge
 // named in DEV_ONLY_EDGES is skipped when every occurrence of it sits inside `if (__DEV__) { ... }`: Metro
-// folds that branch away with --dev false (scripts/jest/__tests__/devPreviewExcluded.test.ts). Every other
+// folds that branch away with --dev false (scripts/jest/__tests__/devPreviewExcluded.test.ts, parityWalkExcluded.test.ts). Every other
 // edge out of index.js is walked. The walk follows every edge Metro would follow into app code:
 //   · a relative specifier, resolved on every platform (importGraph.mjs's moduleSpecifiers and
 //     resolveRelative: every import form, parsed by the TypeScript compiler);
@@ -40,7 +40,7 @@ import { moduleSpecifiers, resolveRelative } from './importGraph.mjs';
 
 const REQUIRED_ENTRY = 'App.tsx';
 const ENTRIES = ['App.tsx', 'index.js'];
-const DEV_ONLY_EDGES = ['./src/design/v2/preview/devRoot.tsx'];
+const DEV_ONLY_EDGES = ['./src/design/v2/preview/devRoot.tsx', './scripts/lab/parity/devRoot.tsx'];
 const PAGES_DIR = 'src/pages';
 const PARSED = /\.(tsx?|jsx?|mjs|cjs)$/;
 const MAIN_FIELDS = ['react-native', 'browser', 'main'];

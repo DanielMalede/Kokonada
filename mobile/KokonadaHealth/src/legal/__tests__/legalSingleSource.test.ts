@@ -74,7 +74,8 @@ describe('the notice ships on exactly the three DT-7 surfaces', () => {
   });
 
   it('the legal copy is consumed only by those screens and the primitive', () => {
-    expect(importersOf('legal/legalCopy')).toEqual([...SCREENS, 'legal/LegalNote.tsx'].sort());
+    // The v3 string tables read the medical sentence from legalCopy (design r3), so it stays spelled once.
+    expect(importersOf('legal/legalCopy')).toEqual([...SCREENS, 'legal/LegalNote.tsx', 'i18n/v3/strings.account.ts', 'i18n/v3/strings.ts'].sort());
   });
 
   it('the consent sheet uses neither — its disclosure waits for counsel and the version bump', () => {

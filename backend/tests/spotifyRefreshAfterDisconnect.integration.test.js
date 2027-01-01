@@ -24,6 +24,9 @@ jest.mock('../app/config/redis', () => {
   const globToRegex = (glob) => new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
   const fake = {
     __keys: keys,
+    // BE-879: ending the account's Spotify sets and dropping their held songs reads the live store (get). No set exists in this test, so
+    // nothing is stored; a Redis that cannot even answer is now a failed erasure step (setPools), never a silent pass.
+    get: async () => null,
     scan: async (_c, _m, pattern) => ['0', [...keys].filter((k) => globToRegex(pattern).test(k))],
     del: async (...args) => args.reduce((n, k) => n + (keys.delete(k) ? 1 : 0), 0),
   };

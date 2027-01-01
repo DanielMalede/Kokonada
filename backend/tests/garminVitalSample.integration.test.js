@@ -25,7 +25,6 @@ jest.mock('../app/services/wearable/garminMusicFence', () => ({
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 const VitalSample = require('../app/models/VitalSample');
-const MedicalProfile = require('../app/models/MedicalProfile');
 const ConsentRecord = require('../app/models/ConsentRecord');
 const { CURRENT_CONSENT_VERSION, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consentState');
 const { ingestSummaries } = require('../app/services/wearable/garminIngest');
@@ -62,40 +61,32 @@ const NIGHT_LENGTH = 8 * HOUR;
 const NIGHT_END = NIGHT_START + NIGHT_LENGTH;
 const utcDate = (sec) => new Date(sec * 1000).toISOString().slice(0, 10);
 
-describe('a Garmin HRV summary in VitalSample', () => {
-  it('is stored at the end of its window with hrvMethod rmssd, and its value round-trips', async () => {
+// R-11 (DEC-211) and R-16 (DEC-212): Garmin is resting heart rate only, and no sleep is stored. These cases
+// used to pin the Garmin HRV row (rmssd, stamped at its window's end) and the Garmin night on lastNightSleep.
+describe('a Garmin HRV summary in VitalSample (R-11)', () => {
+  it('writes no row, whatever its window and offset', async () => {
     const userId = await consentedUser();
     await ingestSummaries(userId, [{
       type: 'hrv',
       summary: { startTimeInSeconds: NIGHT_START, startTimeOffsetInSeconds: 3 * HOUR, durationInSeconds: NIGHT_LENGTH, lastNightAvg: 48 },
     }]);
-
-    const rows = await VitalSample.find({ userId, metric: 'hrv' });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].hrvMethod).toBe('rmssd');
-    expect(rows[0].recordedAt).toEqual(new Date(NIGHT_END * 1000));
-    expect(Number(rows[0].value)).toBe(48);
-    expect(rows[0].tzOffsetMinutes).toBe(180);
-
-    // The label is on disk, not only on the model: the baseline engine reads it from there.
-    const onDisk = await mongoose.connection.db.collection('vitalsamples').findOne({ userId, metric: 'hrv' });
-    expect(onDisk.hrvMethod).toBe('rmssd');
+    expect(await VitalSample.countDocuments({ userId })).toBe(0);
+    expect(await mongoose.connection.db.collection('vitalsamples').countDocuments({ userId })).toBe(0);
   });
 
-  it('labels only HRV: the resting-HR row from the same push carries no method', async () => {
+  it('beside a dailies summary, only the resting-HR row lands, and it carries no method', async () => {
     const userId = await consentedUser();
     await ingestSummaries(userId, [
       { type: 'hrv', summary: { startTimeInSeconds: NIGHT_START, durationInSeconds: NIGHT_LENGTH, lastNightAvg: 48 } },
       { type: 'dailies', summary: { startTimeInSeconds: MIDNIGHT, restingHeartRateInBeatsPerMinute: 52 } },
     ]);
-
     const rows = await VitalSample.find({ userId }).sort({ metric: 1 });
-    expect(rows.map((r) => [r.metric, r.hrvMethod])).toEqual([['hrv', 'rmssd'], ['restingHeartRate', null]]);
+    expect(rows.map((r) => [r.metric, r.hrvMethod])).toEqual([['restingHeartRate', null]]);
   });
 });
 
-describe('a Garmin night in MedicalProfile.lastNightSleep', () => {
-  it('lands under the UTC date of the night\'s end, not of its start', async () => {
+describe('a Garmin night in MedicalProfile.lastNightSleep (R-11, R-16)', () => {
+  it('is never stored, on either side of midnight', async () => {
     expect(utcDate(NIGHT_START)).not.toBe(utcDate(NIGHT_END)); // the fixture really straddles midnight
     const userId = await consentedUser();
     await ingestSummaries(userId, [{
@@ -108,11 +99,8 @@ describe('a Garmin night in MedicalProfile.lastNightSleep', () => {
         remSleepInSeconds: 5400,
       },
     }]);
-
-    const profile = await MedicalProfile.findOne({ userId });
-    expect(profile.lastNightSleep.date).toEqual(new Date(utcDate(NIGHT_END)));
-    expect(Number(profile.lastNightSleep.deep)).toBe(60);
-    expect(Number(profile.lastNightSleep.light)).toBe(240);
-    expect(Number(profile.lastNightSleep.rem)).toBe(90);
+    const profile = await mongoose.connection.db.collection('medicalprofiles').findOne({ userId });
+    expect(profile?.lastNightSleep?.date ?? null).toBeNull();
+    expect(profile?.sleepStages?.deep ?? null).toBeNull();
   });
 });

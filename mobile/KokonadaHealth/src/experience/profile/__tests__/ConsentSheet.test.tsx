@@ -318,29 +318,21 @@ describe('ConsentSheet (GDPR Art.9 consent wall)', () => {
       expect(tree.root.findAll((n) => n.type === 'Image').length).toBe(0);
     });
 
-    it('lists every locked data category across wearable lanes (HC scope-min + Garmin-sourced shape)', async () => {
+    it('lists exactly the two categories the app sends and reads: heart rate and resting heart rate (BE-566)', async () => {
       const store = build();
       store.getState().hydrate(status({ granted: false }));
       const tree = await render(<ConsentSheet store={store} onProceed={jest.fn()} onDecline={jest.fn()} />);
       const all = texts(tree.toJSON()).join(' ').toLowerCase();
-      // The copy must enumerate exactly the categories sent to the backend — the UNION across
-      // wearable lanes. Health Connect stays scope-minimized (PR #152 T3); the Garmin server-to-
-      // server lane's SpO2/respiration/Body Battery/Training Readiness are disclosed too (Garmin-sourced)
-      // so the umbrella consent covers them before that backend-gated lane goes live.
-      expect(CONSENT_DATA_CATEGORIES.length).toBe(9);
-      // Health Connect lane:
+      // The copy enumerates exactly the categories sent to the backend, which are the manifest's two health permissions.
+      expect(CONSENT_DATA_CATEGORIES).toEqual(['heart_rate', 'resting_heart_rate']);
       expect(all).toContain('heart rate');
-      expect(all).toContain('hrv');
-      expect(all).toContain('sleep');
       expect(all).toContain('resting heart rate');
-      expect(all).toMatch(/6 month|historical/);
-      // Garmin server-to-server lane (provider-specific, disclosed ahead of go-live):
-      expect(all).toMatch(/spo|blood oxygen/);
-      expect(all).toContain('respiration');
-      expect(all).toContain('body battery');
-      expect(all).toContain('training readiness');
-      expect(all).toContain('garmin'); // each Garmin-only category names its source — never over-claiming for a Health-Connect-only user
-      // background_access is still NOT disclosed — no lane reads it.
+      // Nothing the app does not read is named: not HRV, not sleep, not a history horizon, no Garmin-only type, no background read.
+      expect(all).not.toContain('hrv');
+      expect(all).not.toContain('variability');
+      expect(all).not.toContain('sleep');
+      expect(all).not.toMatch(/6 month|historical/);
+      expect(all).not.toMatch(/blood oxygen|respiration|body battery|training readiness/);
       expect(all).not.toContain('background');
     });
 

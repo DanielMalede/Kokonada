@@ -37,6 +37,11 @@
 // GATING (W4-D60's rule, applied to the corpus rather than to the persona list): the full
 // 34-script sweep is `RUN_SOAK=1`; the default budget runs a strided six that spans the domains.
 // The number W4-015 cites comes from the gated run, and the ungated one keeps the wiring alive.
+//
+// R-04 (2026-12-17): `buildTargets` now reads the listener's choices only — it never calls
+// `resolveAffect`, so the SERVING lane forwards no evidence and resolves no state at all. The
+// serving pins below now assert exactly that (reached 0, an empty bundle, every target a blind
+// spot); the live-lane measurement of the engine is unchanged.
 
 process.env.NODE_ENV = 'test';
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
@@ -289,29 +294,27 @@ describe(`taxonomy coverage through the real seams (${FULL ? 'FULL' : 'default'}
     }
   });
 
-  test('the serving lane never reaches FEWER states than the live lane', () => {
-    // Scope-independent half of the load-bearing claim. The serving bundle is a strict superset
-    // of the live one, so on identical corpus, baselines, engine and clock the richer lane can
-    // never come out behind — at any scope, including the strided six.
-    expect(serving.report.reachedCount).toBeGreaterThanOrEqual(live.report.reachedCount);
-    expect(serving.report.coverage).toBeGreaterThanOrEqual(live.report.coverage);
+  test('the serving lane resolves no state at all (R-04: buildTargets reads choices only)', () => {
+    // Before R-04 the serving bundle was a strict superset of the live one and reached at least
+    // as many states. Now no generation consults the affect engine, so no serving script ends on
+    // a label, at any scope, and the coverage is exactly zero.
+    expect(serving.report.reachedCount).toBe(0);
+    expect(serving.report.coverage).toBe(0);
+    for (const r of serving.results) {
+      expect(r.label).toBeNull();
+      expect(r.axes).toBeNull();
+      expect(r.forwarded).toEqual([]);
+    }
   });
 
-  soakTest('over the WHOLE corpus the serving lane reaches strictly more, and the numbers are pinned', () => {
-    // THE NUMBER W4-015 CITES. Measured, not claimed:
-    //
-    //   serving  21/34 states, coverage 0.618, 13 unreached,  0 structural blind spots
-    //   live     13/34 states, coverage 0.382, 21 unreached,  7 structural blind spots
-    //
-    // Floors rather than equalities: a retune that reaches MORE states is the point of the wave
-    // and must not turn this suite red, while a regression that reaches fewer must.
-    expect(serving.report.reachedCount).toBeGreaterThanOrEqual(21);
+  soakTest('over the WHOLE corpus the serving lane reaches nothing, and the live floor is pinned', () => {
+    // Before R-04 (measured): serving 21/34, live 13/34. The serving lane no longer resolves
+    // affect, so it reaches 0; the live lane still measures the engine and keeps its floor.
+    expect(serving.report.reachedCount).toBe(0);
     expect(live.report.reachedCount).toBeGreaterThanOrEqual(13);
-    expect(serving.report.reachedCount).toBeGreaterThan(live.report.reachedCount);
-    expect(serving.report.coverage).toBeGreaterThan(live.report.coverage);
   });
 
-  soakTest('the live lane has STRUCTURAL blind spots and the serving lane has none', () => {
+  soakTest('the live lane has STRUCTURAL blind spots, and on the serving lane every target is one (R-04)', () => {
     // The sharpest thing this measurement says, and the reason "simulate more days" was the wrong
     // reading of the 34-vs-11 gap:
     //
@@ -322,7 +325,12 @@ describe(`taxonomy coverage through the real seams (${FULL ? 'FULL' : 'default'}
     //     `recovery` and `stress` (no sleep, HRV, body battery or readiness cross it). No amount
     //     of simulated time reaches those, because the evidence never arrives.
     const blind = (r) => r.report.missed.filter((m) => m.reason === MISS_REASONS.SIGNAL_ABSENT);
-    expect(blind(serving)).toEqual([]);
+    // R-04: the serving lane forwards nothing, so every state it targets misses, and none of them
+    // as a contest: a state with required axes misses for want of evidence, and one with none
+    // misses because no label resolved at all.
+    expect(serving.report.missed).toHaveLength(serving.report.targetedCount);
+    expect(serving.report.missed.filter((m) => m.reason === MISS_REASONS.OUTCOMPETED)).toEqual([]);
+    expect(blind(serving).length).toBeGreaterThanOrEqual(serving.report.targetedCount - 1);
     expect(blind(live).length).toBeGreaterThanOrEqual(7);
 
     // and the blindness is attributable to specific axes, not diffuse
@@ -330,7 +338,7 @@ describe(`taxonomy coverage through the real seams (${FULL ? 'FULL' : 'default'}
     expect([...axes].sort()).toEqual(['recovery', 'stress', 'valence']);
   });
 
-  test('the live lane forwards a strictly SMALLER evidence bundle, which is why', () => {
+  test('the live lane forwards its evidence bundle, and the serving lane forwards none (R-04)', () => {
     // Measured at the seam rather than read off the source, so a future lane that starts
     // forwarding sleep makes this test fail rather than quietly making its comment wrong.
     //
@@ -342,10 +350,9 @@ describe(`taxonomy coverage through the real seams (${FULL ? 'FULL' : 'default'}
     const bundleOf = (r) => new Set(r.results.flatMap((x) => x.forwarded));
     const servingBundle = bundleOf(serving);
     const liveBundle = bundleOf(live);
-    for (const k of liveBundle) expect([...servingBundle]).toContain(k);
-    expect(servingBundle.size).toBeGreaterThan(liveBundle.size);
+    // Before R-04 the serving bundle was a strict superset carrying state, sleep and taps.
+    expect([...servingBundle]).toEqual([]);
     expect([...liveBundle].sort()).toEqual(['baselines', 'live', 'tzOffsetMinutes']);
-    for (const k of ['state', 'sleep', 'taps']) expect([...servingBundle]).toContain(k);
   });
 
   test('every live-lane blind spot is a state requiring an axis the live bundle cannot feed', () => {

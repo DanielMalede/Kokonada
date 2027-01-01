@@ -24,6 +24,13 @@ const sv = { t: { value: 0 } } as never;
 const unanswered = { read: () => new Promise<boolean>(() => {}), subscribe: () => () => {} };
 const PORTS = { reduceMotion: unanswered, powerSave: unanswered };
 
+// Every tree a case leaves up comes down after it: a scene's ink clock (30 fps) and ProgressText's 400 ms wait run on real
+// timers, and went on after the file had ended ("Cannot log after tests are done").
+const standing: ReactTestRenderer.ReactTestRenderer[] = [];
+afterEach(() => {
+  for (const tree of standing.splice(0)) act(() => tree.unmount());
+});
+
 describe('the lab scenes', () => {
   it('there is at least the smoke scene, with a positive finite period', () => {
     expect(Object.keys(SCENES)).toContain('smoke');
@@ -40,6 +47,7 @@ describe('the lab scenes', () => {
           </ProbeRegistry>,
         );
       });
+      standing.push(tree);
       const pulse = tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'smoke-pulse')[0];
       return [pulse.props.style].flat().reduce((o: number | undefined, s: { opacity?: number } | undefined) => s?.opacity ?? o, undefined);
     };
@@ -61,6 +69,7 @@ describe('the lab scenes', () => {
         </ProbeRegistry>,
       );
     });
+    standing.push(tree);
     const rendered = tree.root
       .findAll((n) => typeof n.type === 'string' && typeof n.props.nativeID === 'string' && n.props.nativeID.startsWith('probe-'))
       .map((n) => n.props.nativeID.slice('probe-'.length));
