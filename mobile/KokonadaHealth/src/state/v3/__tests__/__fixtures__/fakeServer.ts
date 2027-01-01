@@ -87,6 +87,17 @@ export class FakeServer {
   /** The sets whose 15 minutes passed before set_playing (setEngine.js PENDING_SET_TTL_S). */
   private expired = new Set<string>();
   expirePending() { this.sets.forEach((s, id) => { if (s.status === 'pending') { this.sets.delete(id); this.expired.add(id); } }); }
+  /** The server's own clock (ms); null: it has none, and an end takes the time it was given. */
+  clock: (() => number) | null = null;
+  /** When each set's moment began and its last boundary came, on that clock. */
+  private since = new Map<string, number>();
+  /** setEngine.js endTimeOf: a phone's time counts only between the set's start, or its last boundary, and the server's clock. */
+  private endTimeOf(setId: string, at?: string): string {
+    if (!this.clock) return at ?? new Date(0).toISOString();
+    const now = this.clock();
+    const given = at === undefined ? NaN : Date.parse(at);
+    return new Date(given >= (this.since.get(setId) ?? 0) && given <= now ? given : now).toISOString();
+  }
   /** How many sets were built (each one costs provider requests). */
   builds = 0;
   /** BE-807: the playlist_ready of each built set, sent again to a repeated set_start while the set is pending. */
@@ -227,6 +238,7 @@ export class FakeServer {
     s.status = 'playing';
     const momentId = this.id('m');
     s.momentId = momentId;
+    if (this.clock) this.since.set(p.setId, this.clock());
     // compare-and-clear the one-shots (D-06): only what this set used is consumed; a repeat consumes nothing (S-01)
     const consumed = s.from === 'next'
       ? { styles: this.nextPlan.oneShot.styles !== null, noLearn: this.nextPlan.oneShot.noLearn }
@@ -244,6 +256,7 @@ export class FakeServer {
     if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
     if (s.status !== 'playing') return { ok: false, code: 'SET_NOT_PLAYING' };
     s.trackIndex = p.toIndex;
+    if (this.clock) this.since.set(p.setId, this.clock());
     const really = p.trackId && /^t\d+$/.test(p.trackId) ? Number(p.trackId.slice(1)) : null; // the phone was ahead of a change
     if (really !== null) { s.songs = s.songs ?? [1, 2, 3, 4, 5]; s.songs[p.toIndex] = really; }
     if (s.pendingOffer) {
@@ -320,7 +333,7 @@ export class FakeServer {
     s.pendingOffer = null;
     const m = this.moments.find((x) => x.momentId === s.momentId)!;
     if (!dup) {
-      m.endedAt = p.at ?? new Date(0).toISOString();
+      m.endedAt = this.endTimeOf(p.setId, p.at);
       if (!s.plan.noLearn) m.learnRows += 1;
     }
     return { ok: true, momentId: s.momentId, fitAsk: s.plan.fitAskDrawn && !s.plan.noLearn, ...(dup ? { duplicate: true } : {}) };

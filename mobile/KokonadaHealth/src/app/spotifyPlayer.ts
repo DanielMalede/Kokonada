@@ -566,6 +566,18 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     },
     startRefusal: () => refusal,
     release,
+    async quiet(list) {
+      const none = () => !state.disposed && !live(state) && !state.start;
+      // A silent phone has nothing to pause, and opening the link would start Spotify for it.
+      if (!none() || !remote.getPlayerState || (await remote.phone?.sounding().catch(() => null)) === false || !none()) return;
+      if ((await link()) !== 'connected') return;
+      const st = none() ? await attemptRead() : null;
+      if (st?.trackUri && !st.isPaused && list.includes(st.trackUri) && none()) {
+        paused = attempt(() => remote.pause()).catch(() => undefined);
+        await within(paused, ANSWER_MS, () => undefined);
+      }
+      release(); // a set that began meanwhile keeps the link
+    },
     next: () => call<void>((ref) => ({ type: 'next', ref })),
     previous: () => call<void>((ref) => ({ type: 'previous', ref })),
     stop: () => {

@@ -56,10 +56,12 @@ async function _refreshIfStarved({ first, refreshDiscovery, args, k, now, candid
 // pipeline says candidates are held back by the windows alone, select once more with `replayServed`: the unserved first, then the served, longest
 // ago first, the set just played only to fill an answer of fewer than ten, the excluded styles and the per-artist cap held. No request is made: these are
 // candidates already in hand. It only fills: a shorter answer than the one in hand, or any failure, leaves that one.
-async function _replayIfStarved({ result, args, candidates, k }) {
+async function _replayIfStarved({ result, args, candidates, k, playingSong }) {
   if (!(result.telemetry?.held > 0) || result.tracks.length >= MIN_FILL(k)) return result;
   try {
-    const again = await selectPlaylist({ ...args, discoveryTracks: candidates, replayServed: true });
+    let playingId = null;
+    try { playingId = (await playingSong?.()) ?? null; } catch (e) { console.warn(`[generate] the playing song could not be read: ${e?.message}`); }
+    const again = await selectPlaylist({ ...args, discoveryTracks: candidates, replayServed: true, ...(playingId ? { playingId } : {}) });
     if (again.tracks.length <= result.tracks.length) return result;
     const refresh = result.telemetry?.discoveryRefresh;
     return refresh ? { ...again, telemetry: { ...again.telemetry, discoveryRefresh: refresh } } : again;
@@ -76,7 +78,7 @@ function _spaced(lined, replayed, cap, closing) {
   const old = new Set(replayed);
   const fresh = spaceArtists(lined.filter((t) => !old.has(t)), { cap });
   const rest = spaceArtists(lined.filter((t) => old.has(t) && t !== closing), { before: fresh, cap });
-  return closing ? [...fresh, ...clearOfLast(rest, closing, fresh), closing] : [...fresh, ...rest];
+  return closing ? [...clearOfLast([...fresh, ...rest], closing), closing] : [...fresh, ...rest];
 }
 
 // RA-329/330: the cap on the ledger's wait for the account's running writes, handed down only when the caller has a wall clock to keep. It is ONE
@@ -101,6 +103,7 @@ async function generateV2({
   reserve = 0, // BE-417: a set asks for the best songs not chosen, for a later press
   slope = null, // BE-815: { side, setLenMin } of a set that goes softer or livelier; read only when no song has features
   ledgerWaitUntil = null, // RA-329/330: the epoch ms by which every wait for the account's running ledger writes ends (null: the ledger's own ceiling)
+  playingSong = null, // RA-10: resolves to the id of the song the live set is on, or null; asked only when songs are replayed
 }) {
   // Use a precomputed band verbatim when the caller supplies one (band-aware
   // discovery threads the SAME object so discovery and the pipeline never drift);
@@ -113,7 +116,7 @@ async function generateV2({
   const first = await selectPlaylist(selectArgs);
   const candidates = [...discoveryTracks];
   const refreshed = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now, candidates });
-  const { tracks: chosen, telemetry, gradients, reserve: held, closing = null } = await _replayIfStarved({ result: refreshed, args: selectArgs, candidates, k });
+  const { tracks: chosen, telemetry, gradients, reserve: held, closing = null } = await _replayIfStarved({ result: refreshed, args: selectArgs, candidates, k, playingSong });
 
   // planTrajectory lays the arc along measured energy; without features the songs know only their mood
   const lined = slope && telemetry?.featured === 0 ? orderLine(chosen, slope) : chosen;

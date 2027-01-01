@@ -116,7 +116,11 @@ it('a set that failed because the server went away is asked for once when it is 
 
 it.each(['a 429', 'no answer'])('the old set cannot be read (%s): no storm of requests, and nothing is taken for over (RA-1)', async (how) => {
   const w = await refused();
-  if (how === 'a 429') w.srv.limited = 60; else w.srv.socket.emitWithAck = async () => { throw new Error('socket has been disconnected'); };
+  if (how === 'a 429') w.srv.limited = 60;
+  else { // the socket works, and only this read is lost (RA-10)
+    const http = w.srv.http.request;
+    w.srv.http.request = (async (m: string, p: string, ...r: never[]) => (p.startsWith('/api/sets/') ? { ok: false, error: 'network error' } : http(m, p, ...r))) as never;
+  }
   w.store.setState({ orphanSet: null });
   const real = w.svc.set.start.bind(w.svc.set);
   let asked = 0;
@@ -140,6 +144,15 @@ describe('a set that is built by itself plays by itself only for the person who 
     w.fg.leave(); w.fg.back();
     expect(await free(w.h, w.takes)).toEqual(['ready', true, false]);
     w.s().genPlay(); await tick(10);
+    expect([w.s().set.phase, w.player.playing]).toEqual(['playing', true]);
+  });
+
+  it('"end the other set" is a press: the new set plays, however long ago the first one was (RA-8)', async () => {
+    const w = await refused();
+    w.fg.leave(); w.fg.back();
+    w.lock.clock += AUTO_PLAY_MS + 1;
+    w.takes();
+    await w.s().endOrphan(); await tick(10);
     expect([w.s().set.phase, w.player.playing]).toEqual(['playing', true]);
   });
 

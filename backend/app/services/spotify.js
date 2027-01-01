@@ -829,8 +829,9 @@ const P = require('./set/params');
 function extraReads({ until = null, off = false } = {}) {
   let deadline = null;
   let ended = false;
-  const room = () => until === null || until - Date.now() >= P.DISCOVERY_EXTRA_READ_MS + P.DISCOVERY_TAGGING_MARGIN_MS;
-  const open = () => !off && !ended && (deadline === null ? room() : Date.now() < deadline);
+  // `after`: what else has to fit behind these reads (the genre top-up, where one will follow).
+  const room = (after) => until === null || until - Date.now() >= P.DISCOVERY_EXTRA_READ_MS + P.DISCOVERY_TAGGING_MARGIN_MS + after;
+  const open = (after = 0) => !off && !ended && (deadline === null ? room(after) : Date.now() < deadline);
   async function run(call) {
     deadline ??= Date.now() + P.DISCOVERY_EXTRA_READ_MS;
     const left = Math.max(1, deadline - Date.now()); // the request's own timeout ends its socket; the race ends the wait
@@ -1022,7 +1023,9 @@ async function readSlope(accessToken, query, plan, slope, { limit, skip, signal,
       .filter(([lists, next]) => next && isThin(lists.flat(), Math.ceil(limit / 2)))
       .sort(([a], [b]) => underCap(a.flat(), ARTIST_CAP_SET) - underCap(b.flat(), ARTIST_CAP_SET));
     const spare = Math.min(query.playlist_queries.length + 1, P.DISCOVERY_REQUEST_CEILING) - requests;
-    for (const [lists, next] of thin.slice(0, Math.max(0, spare))) if (extras.open()) await read(lists, next, true);
+    // Under a pool's worth of songs the genre top-up follows: an extra read is started only if that fits behind it (the planned steps likewise).
+    const topUp = distinctCount([...starts, ...ends]) < limit ? P.DISCOVERY_TOPUP_MS : 0;
+    for (const [lists, next] of thin.slice(0, Math.max(0, spare))) if (extras.open(topUp)) await read(lists, next, true);
   } catch (err) {
     limited = isRateLimitedAbort(err); // CMP-590-2: a 429 ends the pass, the genre top-up included
     if (!limited) console.warn(`[spotify] vibe-playlist sourcing failed — falling back to genre search: ${err.message}`);
@@ -1057,7 +1060,7 @@ async function fetchVibeDiscoveryPlanned(accessToken, query, step, { limit, skip
       // Every read asks for the full page (one request either way); the spread takes the share, in turn.
       for (let i = 0; i < ids.length && !_aborted(signal); i++) {
         const extra = i >= plan.reads;
-        if (extra && (i >= plan.reads + spare || !extras.open() || !isThin(lists.flat(), limit))) break;
+        if (extra && (i >= plan.reads + spare || !extras.open(distinctCount(lists) < limit ? P.DISCOVERY_TOPUP_MS : 0) || !isThin(lists.flat(), limit))) break;
         lists.push(await getVibePlaylistTracks(accessToken, [ids[i]], { limit, skip, signal, probe, artistCap: ARTIST_CAP_SET, extras, extra }));
       }
     } catch (err) {

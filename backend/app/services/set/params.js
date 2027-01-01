@@ -96,6 +96,8 @@ const P = Object.freeze({
   DISCOVERY_EXTRA_READ_MS: 2500,
   // What a pass still needs after its reads, for the artists' tags: an extra read is started only while both fit (PROPOSED).
   DISCOVERY_TAGGING_MARGIN_MS: 1500,
+  // And for the genre top-up (six search pages), where the reads so far hold less than a pool, so that it follows them (PROPOSED).
+  DISCOVERY_TOPUP_MS: 3000,
 });
 
 module.exports = P;

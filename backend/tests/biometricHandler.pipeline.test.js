@@ -2088,6 +2088,16 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
     expect(opts.skip({ id: 'y', name: 'Song other', provider: 'spotify' })).toBe(false);
   });
 
+  it('generateV2 gets a playingSong that asks the set engine which song this account is on (RA-10)', async () => {
+    const asked = jest.spyOn(require('../app/services/set/setEngine'), 'currentSongOf').mockResolvedValue('song-on');
+    try {
+      const { args } = await run();
+      expect(asked).not.toHaveBeenCalled(); // only a replay asks it
+      await expect(args.playingSong()).resolves.toBe('song-on');
+      expect(asked).toHaveBeenCalledWith(args.userId);
+    } finally { asked.mockRestore(); }
+  });
+
   // BE-772 (BE-703): a raw Spotify track carries `artists[]` and no `artist`; two songs with one title are two songs to the skip.
   it('the served-window skip tells two same-title songs apart by their artists list', async () => {
     spotify.fetchVibeDiscovery.mockResolvedValue([]);

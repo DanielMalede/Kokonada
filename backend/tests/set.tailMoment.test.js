@@ -48,6 +48,18 @@ test.each([
   expect([after.createdAt, after.expiresAt]).toEqual([before.createdAt, before.expiresAt]);
 });
 
+// BE-930 (RA-10): the next build asks which song plays, by id alone.
+test('currentSongOf: the id of the song the playing set is on, and nothing for another account or once it ended', async () => {
+  const { userId, setId } = await ready();
+  expect(await engine.currentSongOf(userId)).toBe(idOf('b0'));
+  await S.boundary(userId, setId, 1);
+  await S.boundary(userId, setId, 2);
+  expect(await engine.currentSongOf(userId)).toBe(idOf('b2'));
+  expect(await engine.currentSongOf((await makeUser()).userId)).toBeNull();
+  await engine.end({ userId, payload: { v: 3, setId, reason: 'completed' } });
+  expect(await engine.currentSongOf(userId)).toBeNull();
+});
+
 test('a list that was erased before the end is not written again', async () => {
   const { userId, setId } = await ready();
   await MomentTracks.deleteMany({ userId });

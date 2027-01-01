@@ -56,6 +56,7 @@ export class FakePlayer implements PlayerPort {
     this.uris = uris.slice();
     this.index = 0;
     this.playing = true;
+    this.other = null;
     this.emit(null);
     return true;
   }
@@ -70,6 +71,9 @@ export class FakePlayer implements PlayerPort {
     if (this.unheard === 'plays') { this.unheard = null; this.playing = true; this.emit(null); }
     return this.playing;
   }
+  /** The song Spotify plays for nobody here: an old run's, or the person's own. A start of ours replaces it. */
+  other: string | null = null;
+  async quiet(uris: string[]) { if (!this.playing && this.other && uris.includes(this.other)) this.other = null; }
   async pause() { if (this.controlsFail) throw new Error('remote disconnected'); this.playing = false; this.emit(null); }
   async resume() {
     if (this.controlsFail) throw new Error('remote disconnected');

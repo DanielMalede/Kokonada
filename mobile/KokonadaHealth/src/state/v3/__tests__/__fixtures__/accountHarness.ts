@@ -154,6 +154,7 @@ export async function accountHarness(opts: FakeOptions & {
 } = {}) {
   const srv = opts.srv ?? new FakeServer(opts);
   const account = new FakeAccount();
+  srv.clock = () => account.clock;
   account.socketEvent = (e) => { srv.push(e as never, undefined); };
   const closed = { count: 0 };
   const phone = new FakeDevice();

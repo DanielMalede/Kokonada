@@ -329,6 +329,42 @@ describe('the extra reads', () => {
     expect(at).toBeLessThanOrEqual(10_600);
   });
 
+  // What a playlist holds is all of one artist and under a pool's worth, so the genre top-up follows: the time is the top-up's.
+  test.each([
+    ['a close set', { variety: 'close' }, 40, 1],
+    ['a softer set', { slope: END }, 25, 2],
+  ])('%s with a short playlist and 4.1 s left: no extra read before the genre top-up, and the whole pool comes back', async (_name, over, size, nth) => {
+    const real = axios.get.getMockImplementation();
+    let found = 0;
+    axios.get.mockImplementation((url, cfg = {}) => {
+      if (cfg.params?.type === 'track') {
+        const items = Array.from({ length: 10 }, () => { found += 1; return { id: `g${found}`, uri: `spotify:track:g${found}`, type: 'track', name: `g${found}`, artists: [{ id: `a-g${found}`, name: `g${found}` }] }; });
+        return after(500, { data: { tracks: { items } } })();
+      }
+      return real(url, cfg).then((res) => (res.data.items && url.includes('/playlists/') ? { data: { items: res.data.items.slice(0, size) } } : res));
+    });
+    for (let i = nth + 1; i < nth + 4; i += 1) answer[i] = HANG;
+    const { out, at } = await pass({ deadlineAt: Date.now() + 4100, ...over });
+    expect(reads).toHaveLength(nth);
+    expect(out).toHaveLength(60);
+    expect(at).toBeLessThanOrEqual(4100);
+  });
+
+  // Never a smaller pool where there is time: the top-up may bring nothing (a 429, no track found), and the extra read is then all there is.
+  test.each([
+    ['a close set', { variety: 'close' }, 40],
+    ['a softer set', { slope: END }, 25],
+  ])('%s with a short playlist, time to spare and a top-up that brings nothing: the extra reads are made', async (_name, over, size) => {
+    const real = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url, cfg = {}) => {
+      if (cfg.params?.type === 'track') return Promise.resolve({ data: { tracks: { items: [] } } });
+      return real(url, cfg).then((res) => (url.includes('/playlists/') ? { data: { items: res.data.items.slice(0, size) } } : res));
+    });
+    const { out } = await pass({ deadlineAt: Date.now() + 18_000, ...over });
+    expect(reads).toHaveLength(3);
+    expect(out).toHaveLength(60);
+  });
+
   test('two extra reads share the one deadline', async () => {
     answer[2] = () => after(2000, allOne('second'))();
     answer[3] = HANG;

@@ -1656,7 +1656,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         onCut: () => pauseSpotifyDiscoveryOnStall('discovery refresh exceeded its budget'),
         isStale: () => state.genSeq !== myGen || _supersededByWaiting(state),
       }),
-      live: { activity: effectiveActivity },
+      live: { activity: effectiveActivity }, playingSong: () => setEngine.currentSongOf(userId), // RA-10: asked only for a replay
       // The SAME band discovery filtered against (band-aware ON), so the pipeline enforces an
       // identical window — no second translate, no drift. Null when OFF ⇒ generateV2 recomputes.
       targets: selectionTargets,

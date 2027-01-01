@@ -67,13 +67,17 @@ function _underArtistCap(scored, cap) {
 // the song now playing comes last of all. The step's per-artist cap holds (P-36): an older artist's extras go to the tail, and the fill takes none past
 // the cap, even if that leaves fewer than the floor. In a set (`setCap`), an artist past the set's limit goes to the tail too, and the fill takes two of
 // an artist, then up to the set's limit, then up to the step's cap, only as long as it is under the floor. A candidate with no serve row (held by an
-// older key form) counts as the oldest. `closing` is the one song served after every other of those replayed (the song playing now, when it is
-// among them), or null when several share the latest moment: a set keeps it last however it is spaced.
-async function _replayOldest({ userId, held, aliases, picked, cap, setCap = cap, count, floor, now }) {
+// older key form) counts as the oldest. `closing` is the song a set keeps last however it is spaced. With `playingId` (the id of the song the
+// live set is on) it is that song when it is among those replayed, and it is taken and placed after the others; else there is none. Without it,
+// it is the one served after every other of those replayed, or null when several share that moment: the songs of one build share the build's
+// time, so that is the song started last, not surely the one playing.
+async function _replayOldest({ userId, held, aliases, picked, cap, setCap = cap, count, floor, now, playingId = null }) {
   if (!(count > 0)) return { songs: [], closing: null };
   const { at, lastSetFrom } = await ledger.lastServed(userId, now);
   const when = (tr) => Math.max(at.get(tr.canonicalKey) ?? 0, at.get(aliases.get(tr.canonicalKey)) ?? 0);
-  const oldestFirst = [...held].sort((a, b) => when(a) - when(b));
+  const bare = (v) => String(v ?? '').split(':').pop();
+  const playing = (tr) => playingId !== null && tr.id != null && bare(tr.id) === bare(playingId);
+  const oldestFirst = [...held].sort((a, b) => playing(a) - playing(b) || when(a) - when(b));
   const older = oldestFirst.filter((tr) => lastSetFrom === null || when(tr) < lastSetFrom);
   const lastSet = oldestFirst.filter((tr) => lastSetFrom !== null && when(tr) >= lastSetFrom);
   const per = new Map();
@@ -95,6 +99,10 @@ async function _replayOldest({ userId, held, aliases, picked, cap, setCap = cap,
   }
   out.push(...lastSet.filter((tr) => fill.has(tr))); // longest ago first, whichever pass took it
   const songs = out.slice(0, count);
+  if (playingId !== null) {
+    const current = songs.find(playing) ?? null;
+    return { songs: current ? [...songs.filter((tr) => tr !== current), current] : songs, closing: current };
+  }
   const latest = Math.max(...songs.map(when));
   const newest = songs.filter((tr) => when(tr) === latest);
   return { songs, closing: newest.length === 1 ? newest[0] : null };
@@ -116,6 +124,7 @@ async function selectPlaylist({
   reserve = 0, // BE-417: how many of the best songs not chosen to hand back beside them (0: none, and no `reserve` in the answer)
   ledgerWaitUntil = null, // RA-329/330: the epoch ms after which a ledger read stops waiting for the account's running writes (null: the ledger's own ceiling)
   replayServed = false, // BE-930: fill a starved answer from the candidates served longest ago (an empty library only; see _replayOldest)
+  playingId = null, // RA-10: the id of the song the live set is on, for the replay (null: not known)
 } = {}) {
   const stageMs = {};
   const t0 = Date.now();
@@ -379,7 +388,7 @@ async function selectPlaylist({
 
   // The replayed songs follow the ones nobody has heard, oldest first: the arc is laid over the fresh part only.
   const { songs: replay, closing } = replayServed && held.length
-    ? await _replayOldest({ userId, held, aliases, picked: ordered.map((p) => p.track), cap: CAP[variety] ?? Infinity, ...(variety != null ? { setCap: _artistCap(variety) } : {}), count: k - ordered.length, floor: MIN_FILL(k), now })
+    ? await _replayOldest({ userId, held, aliases, picked: ordered.map((p) => p.track), cap: CAP[variety] ?? Infinity, ...(variety != null ? { setCap: _artistCap(variety) } : {}), count: k - ordered.length, floor: MIN_FILL(k), now, playingId })
     : { songs: [], closing: null };
   if (replay.length) relaxLevel = 5;
 

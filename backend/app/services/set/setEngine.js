@@ -1251,8 +1251,19 @@ function forgetHeldHeartRate(userId) {
   hrLearnTap.forgetUser(String(userId));
 }
 
+/** RA-10: the id of the song the user's playing set is on, or null. For the next build's replay; nothing else of the set. */
+async function currentSongOf(userId) {
+  const uid = String(userId);
+  const setId = await playingSetOf(uid);
+  if (!setId) return null;
+  const s = await live.get(liveKey(uid, setId));
+  if (!hasTail(s)) return null;
+  const pool = await live.get(poolKeyOf(liveKey(uid, setId)));
+  return pool?.tracks[s.order[s.trackIndex]]?.id ?? null;
+}
+
 module.exports = {
-  start, pendingOf, recordBuilt, readyOf, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
+  start, pendingOf, recordBuilt, readyOf, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView, currentSongOf,
   eraseUser, endUserSets, dropPendingSet, eraseHrShifts, applyHrShift, forgetHeldHeartRate, recordHrFollow, currentGrantId, currentGrant,
   claimReserve, storeReserve, landReserve, dropPools,
   keyOf: Object.freeze({ pending: pendingKey, live: liveKey, cur: curKey, pendingPool: (u, id) => poolKeyOf(pendingKey(u, id)), livePool: (u, id) => poolKeyOf(liveKey(u, id)) }),

@@ -625,18 +625,7 @@ export function createAppStore(svc: AppServices): AppStore {
   let paused: { id: string; at: number; account: string | null } | null = null;
   /** RA-A1: every end is owed until the server took it, or said that no such set plays. */
   const ends = new OwedEnds(svc.local, () => now().getTime());
-  /** MB-1020: the set this store plays, and when its length runs out (ms), its pauses not counted. */
-  let runs: { setId: string; until: number } | null = null;
-  let playsAgain: (() => void) | undefined;
-  const clearPause = () => {
-    const was = paused;
-    paused = null;
-    if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; }
-    if (!was) return;
-    ends.settle(was.account, was.id);
-    if (runs?.setId === was.id) runs.until += now().getTime() - was.at;
-    playsAgain?.();
-  };
+  const clearPause = () => { if (paused) ends.settle(paused.account, paused.id); paused = null; if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; } };
   /** RA-17: the build watchdog of the build in progress. */
   let watchdog: ReturnType<typeof setTimeout> | null = null;
   const clearWatchdog = () => { if (watchdog) { clearTimeout(watchdog); watchdog = null; } };
@@ -727,6 +716,7 @@ export function createAppStore(svc: AppServices): AppStore {
       away = !active;
       if (!active) { noteHeard(); leftSince = true; }
       if (active ? timer.back(after) : timer.left(after)) lockNow();
+      if (active) quietOld();
       letGo();
       const covered = !active && on && !get().locked && (!svc.account || !!get().session);
       if (covered !== get().covered) rawSet({ covered });
@@ -1012,6 +1002,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (st.phase !== 'building') { repeatTimer = stopTimer(repeatTimer); ceilingTimer = stopTimer(ceilingTimer); stepTimer = stopTimer(stepTimer); }
         armOff();
         armBusy();
+        quietOld();
         if (st.phase !== 'ready' && get().genReady) setS({ genReady: false });
         if (st.phase !== 'building') waits = waits && st.phase === 'ready';
         if (st.phase !== 'building' && !(st.phase === 'failed' && (st.failure === 'busy' || st.failure === 'already_playing'))) busyTries = 0;
@@ -1071,24 +1062,34 @@ export function createAppStore(svc: AppServices): AppStore {
     const noteHeard = () => {
       const id = accountId();
       const st = get().set;
-      if (!svc.local || !id || paused || !runs || st.phase !== 'playing' || st.setId !== runs.setId) return;
-      svc.local.setItem(setHeardKey(id), JSON.stringify({ setId: runs.setId, at: now().toISOString(), until: runs.until }));
+      if (!svc.local || !id || paused || st.phase !== 'playing' || !st.setId) return;
+      svc.local.setItem(setHeardKey(id), JSON.stringify({ setId: st.setId, at: now().toISOString(), songs: get().tracks.map((t) => t.uri) }));
     };
-    playsAgain = noteHeard;
-    const heardOf = (setId: string): { at?: string; over: boolean } => {
+    const heardOf = (setId: string): { at?: string; songs: string[] } => {
       const id = accountId();
       try {
-        const h = JSON.parse((id && svc.local?.getItem(setHeardKey(id))) || 'null') as { setId?: unknown; at?: unknown; until?: unknown } | null;
-        if (h?.setId !== setId || typeof h.at !== 'string') return { over: false };
-        return { at: h.at, over: typeof h.until === 'number' && h.until < now().getTime() };
-      } catch { return { over: false }; }
+        const h = JSON.parse((id && svc.local?.getItem(setHeardKey(id))) || 'null') as { setId?: unknown; at?: unknown; songs?: unknown } | null;
+        if (h?.setId !== setId || typeof h.at !== 'string') return { songs: [] };
+        return { at: h.at, songs: Array.isArray(h.songs) ? h.songs.filter((u): u is string => typeof u === 'string') : [] };
+      } catch { return { songs: [] }; }
+    };
+    /** RA-6: the songs of the old set that a press ended. Its music gives way to the new set's; when that one fails, it is paused. */
+    let oldSongs: string[] | null = null;
+    const quietOld = () => {
+      const { phase } = get().set;
+      if (phase === 'playing') oldSongs = null;
+      if (!oldSongs || phase !== 'failed' || away) return;
+      const songs = oldSongs;
+      oldSongs = null;
+      void safe(svc.player.quiet?.(songs) ?? Promise.resolve(), undefined);
     };
     /** MB-1020: this phone's own old set is ended as any set is: owed with its time until the server took it. */
     const endOld = async (setId: string) => {
-      const { at } = heardOf(setId);
+      const { at, songs } = heardOf(setId);
       ends.add(accountId(), { setId, reason: 'user_stopped', ...(at ? { at } : {}) });
       if (sendingEnds) await sendingEnds; // that pass began without this end
       await sendOwedEnds();
+      if (markedSet() !== setId && songs.length) oldSongs = songs;
     };
     /** RA-3: a set left playing before this store: the server's word (H-03) decides whether there is one to end. */
     const markedSet = (): string | null => {
@@ -1102,10 +1103,8 @@ export function createAppStore(svc: AppServices): AppStore {
       if (!left || (left === cur.setId && (cur.phase === 'ready' || cur.phase === 'playing'))) return; // the set of this store
       const r = await svc.plan.set(left);
       if (disposed || markedSet() !== left) return;
-      if (r.ok && r.data.status === 'playing') {
-        setS({ orphanSet: left });
-        if (heardOf(left).over) await endOld(left); // MB-1020: longer ago than its own length: nobody needs to ask for its end
-      }
+      // Its end waits for a press: H-03 does not say when it began, and this phone's own clock may have jumped (RA-7).
+      if (r.ok && r.data.status === 'playing') setS({ orphanSet: left });
       else if (r.ok || r.status === 404) { rememberSet(null); if (r.ok) endExpired(left); if (get().orphanSet === left) setS({ orphanSet: null }); }
       else if (mayPass(r)) { missed.add('orphan'); noteWait(r); }
     };
@@ -1858,7 +1857,6 @@ export function createAppStore(svc: AppServices): AppStore {
       dispatch({ type: 'playing_ack', setId, momentId: ack.momentId, startedAt });
       if (get().set.momentId !== ack.momentId) return;
       rememberSet(setId);
-      runs = { setId, until: Date.parse(startedAt) + (get().set.plan?.setLenMin ?? NaN) * 60_000 };
       noteHeard();
       if (wordsOf && wordsOf.reqId === get().set.reqId) attachWords(ack.momentId, wordsOf.words);
       wordsOf = null;
@@ -2853,7 +2851,9 @@ export function createAppStore(svc: AppServices): AppStore {
       async endOrphan() {
         const left = get().orphanSet;
         if (!left) return;
-        const ack = await svc.set.end(left, 'user_stopped', heardOf(left).at);
+        pressed();
+        const { at, songs } = heardOf(left);
+        const ack = await svc.set.end(left, 'user_stopped', at);
         // As after the H-03 read: a store that ended, or a mark that changed, while the answer was out is not this end's.
         if (disposed || get().orphanSet !== left) return;
         // RA-31: the server saying it holds no such set, or that the set no longer plays, is the end done.
@@ -2869,6 +2869,7 @@ export function createAppStore(svc: AppServices): AppStore {
         }
         ends.settle(accountId(), left);
         rememberSet(null);
+        if (songs.length) oldSongs = songs;
         setS({ orphanSet: null, bgKilled: null });
         toast('play.endedOther');
         otherOver();

@@ -28,7 +28,7 @@ async function killed(later = 5 * MIN, o: { before?: (h: Harness) => Promise<voi
   await a.s().next(); await tick(10);
   await o.before?.(a);
   const last = iso(a);
-  const len = a.s().set.plan!.setLenMin * MIN;
+  const songs = a.s().tracks.map((t) => t.uri);
   a.s().dispose();
   const mark = local.getItem(setKey('uA'))!;
   if (o.forgets) local.removeItem(setKey('uA'));
@@ -39,7 +39,7 @@ async function killed(later = 5 * MIN, o: { before?: (h: Harness) => Promise<voi
   if (o.forgets) local.setItem(setKey('uA'), mark);
   const phases: string[] = [];
   h.store.subscribe((s, was) => { if (s.set.phase !== was.set.phase) phases.push(s.set.phase); });
-  return { h, srv: a.srv, local, old, last, len, phases, sent: starts(a.srv) };
+  return { h, srv: a.srv, local, old, last, songs, phases, sent: starts(a.srv) };
 }
 
 const presses: Array<[string, (h: Harness) => Promise<void>]> = [
@@ -122,22 +122,12 @@ it('this phone\'s own old set is over, and another phone\'s plays: that one is l
 });
 
 describe('at the start, with no press', () => {
-  it('older than its own length: ended quietly, at its last known time', async () => {
+  it('nothing is ended by this phone\'s clock, which may have jumped: the set is left for the press, and the start goes on (RA-7, RA-9)', async () => {
     const w = await killed(24 * 60 * MIN);
-    expect(ends(w.srv)).toEqual([{ v: 3, setId: w.old, reason: 'user_stopped', at: w.last }]);
-    expect([w.h.s().orphanSet, w.local.getItem(setKey('uA')), w.h.s().toast, w.h.s().set.phase]).toEqual([null, null, null, 'idle']);
-  });
-
-  it('still within its length, or lengthened by a pause: it may be playing, so it is left', async () => {
-    const w = await killed(5 * MIN);
-    expect([ends(w.srv), w.h.s().orphanSet]).toEqual([[], w.old]);
-    const p = await killed(0, { before: async (a) => {
-      await a.s().pause();
-      a.account.clock += 14 * MIN;
-      await a.s().resume(); await tick(10);
-      a.account.clock += a.s().set.plan!.setLenMin * MIN - 16 * MIN; // past its length by the clock, not by its music
-    } });
-    expect([ends(p.srv), p.h.s().orphanSet]).toEqual([[], p.old]);
+    expect([ends(w.srv), w.h.s().orphanSet, w.srv.sets.get(w.old)!.status]).toEqual([[], w.old, 'playing']);
+    expect(w.h.s().moments.items.map((m) => m.momentId)).toEqual(w.srv.moments.map((m) => m.momentId));
+    await presses[0][1](w.h); await tick(10);
+    expect(ends(w.srv).map((e) => e.at)).toEqual([w.last]);
   });
 
   it('killed in a pause: the end is the pause\'s beginning', async () => {
@@ -186,5 +176,70 @@ describe('behind the Kokonada lock nothing starts to play by itself (S3-4)', () 
     w.srv.endRefuse = null;
     await tick(MIN);
     await waits(w.h);
+  });
+});
+
+describe('what the archive then says of the old set', () => {
+  const ended = (w: Awaited<ReturnType<typeof killed>>) => w.srv.moments[w.srv.moments.length - 1].endedAt;
+
+  it('its last known time, which the server takes', async () => {
+    const w = await killed();
+    await presses[0][1](w.h); await tick(10);
+    expect(ended(w)).toBe(w.last);
+  });
+
+  it('a phone clock behind the server\'s: that time is from before the last boundary, so the server takes its own (accepted)', async () => {
+    const w = await killed(5 * MIN, { before: async (a) => { const phone = a.account; a.srv.clock = () => phone.clock + 10 * MIN; await a.s().next(); await tick(10); } });
+    const server = w.h.account.clock + 10 * MIN;
+    w.srv.clock = () => server;
+    await presses[0][1](w.h); await tick(10);
+    expect([ends(w.srv)[0].at, ended(w)]).toEqual([w.last, new Date(server).toISOString()]);
+  });
+});
+
+describe('the old set\'s music under the failure page (RA-6)', () => {
+  /** The old set still plays in Spotify; the press ends it on the server, and then the build fails. */
+  const fails = async (w: Awaited<ReturnType<typeof killed>>, on: string) => {
+    w.h.player.other = on;
+    w.h.svc.set.start = (async () => ({ ack: { ok: false, code: 'SERVER_ERROR' } })) as never;
+    await presses[0][1](w.h); await tick(10);
+    expect([w.h.s().set.phase, w.srv.sets.get(w.old)!.status]).toEqual(['failed', 'ended']);
+  };
+
+  it('it is paused, as no set of ours is on any more', async () => {
+    const w = await killed();
+    await fails(w, w.songs[1]);
+    expect(w.h.player.other).toBeNull();
+  });
+
+  it('other music is the person\'s, and is not touched', async () => {
+    const w = await killed();
+    await fails(w, 'spotify:track:theirs');
+    expect(w.h.player.other).toBe('spotify:track:theirs');
+  });
+
+  it('the old set was not ended: its music is left alone', async () => {
+    const w = await killed();
+    w.srv.endRefuse = 'RATE_LIMITED';
+    w.h.player.other = w.songs[1];
+    await presses[0][1](w.h); await tick(10);
+    expect([w.h.s().set.phase, w.h.player.other]).toEqual(['failed', w.songs[1]]);
+  });
+
+  it('the app is behind another one when it fails: paused when the person is back at the failure page', async () => {
+    const w = await killed();
+    w.h.fg.leave();
+    await fails(w, w.songs[0]);
+    expect(w.h.player.other).toBe(w.songs[0]);
+    w.h.fg.back(); await tick(10);
+    expect(w.h.player.other).toBeNull();
+  });
+
+  it('a set that plays again later does not pause it a second time', async () => {
+    const w = await killed();
+    await fails(w, w.songs[1]);
+    w.h.player.other = w.songs[1]; // the person put it on again
+    w.h.fg.leave(); w.h.fg.back(); await tick(10);
+    expect(w.h.player.other).toBe(w.songs[1]);
   });
 });

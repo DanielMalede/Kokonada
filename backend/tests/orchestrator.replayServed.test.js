@@ -204,6 +204,52 @@ test('the song served last is by an artist another replayed song shares: the two
   expect(out.map((t) => t.id)).toEqual(['f', 'a1', 'x', 'a2']);
 });
 
+// RA-10: a build writes all its songs at one time, so the times cannot say which of them plays; the live set can.
+test.each([[null], ['middle']])('ten songs served in one call, one of them playing: it comes last (variety %s)', async (variety) => {
+  await served(POOL.slice(0, 10), 'set-1', 1);
+  const out = await build({ discoveryTracks: POOL.slice(0, 10), variety, playingSong: async () => POOL[3].id });
+  expect(out.merged).toHaveLength(10);
+  expect(ids(out)[9]).toBe('c03');
+});
+
+test('a reserve song that started earlier is not held in place of the song playing now', async () => {
+  await served(POOL.slice(0, 10), 'set-1', 1);
+  await served([POOL[7]], 'set-1', 0.5); // started after the build, and over
+  const out = await build({ discoveryTracks: POOL.slice(0, 10), variety: 'middle', playingSong: async () => `spotify:track:${POOL[2].id}` });
+  expect(out.merged).toHaveLength(10);
+  expect(ids(out)[9]).toBe('c02');
+});
+
+test('the song playing now is among the older ones: it comes last and the set is no shorter', async () => {
+  await served(POOL.slice(0, 6), 'set-1', 7);
+  await served(POOL.slice(6), 'set-2', 1);
+  const out = await build({ playingSong: async () => POOL[0].id });
+  expect(out.merged).toHaveLength(10);
+  expect(ids(out).at(-1)).toBe('c00');
+});
+
+test('the song playing now is not needed for the ten: it is left out, and the set is still ten', async () => {
+  await served(POOL.slice(0, 12), 'set-1', 1);
+  const out = await build({ discoveryTracks: POOL.slice(0, 12), playingSong: async () => POOL[0].id });
+  expect(ids(out)).toEqual(POOL.slice(1, 11).map((t) => t.id));
+});
+
+test.each([
+  ['there is no live set', async () => null],
+  ['it cannot be read', async () => { throw new Error('store away'); }],
+])('%s: the replay is as it was', async (_name, playingSong) => {
+  await served(POOL.slice(0, 10), 'set-1', 1);
+  await served([POOL[1]], 'set-1', 0.5);
+  const out = await build({ discoveryTracks: POOL.slice(0, 10), variety: 'middle', playingSong });
+  expect(ids(out)).toEqual([...POOL.slice(0, 1), ...POOL.slice(2, 10), POOL[1]].map((t) => t.id));
+});
+
+test('the song playing now is the only one replayed: the joint before it is still parted', async () => {
+  await served([bandA('a')], 'set-1', 1);
+  const out = await build({ discoveryTracks: [song('x'), bandA('f'), bandA('a')], variety: 'middle' });
+  expect(ids(out)).toEqual(['f', 'x', 'a']);
+});
+
 test('ten or more unserved candidates: nothing is replayed', async () => {
   await served(POOL.slice(0, 6), 'set-1', 7);
   const out = await build();
