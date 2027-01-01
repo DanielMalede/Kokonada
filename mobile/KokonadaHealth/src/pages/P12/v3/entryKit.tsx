@@ -4,7 +4,7 @@
 // pebble's room is on every phone. Everything here is drawn with React Native views, the Pebble & Glass tokens and track 1's
 // Pressable48 and GlassPanel; no UI kit. Cards sit on GlassPanel (prototype .gs / .grp / .note / .sel).
 import React, { useContext, useEffect, useRef } from 'react';
-import { Animated, ScrollView, TextInput, View, useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Animated, TextInput, View, useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { BackBar, Glyph, Txt, useUi } from '../../../app/ui/primitives';
 import { BannerContext } from '../../../app/ui/surfaceScreen';
 import { Entrance, EnterView } from '../../../design/pg/motion/Enter';
@@ -15,7 +15,8 @@ import { EASE } from '../../../design/pg/motion/motion';
 import { rgba, radius, space, stroke, type } from '../../../app/theme/pebble';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { M } from './entryMetrics';
-import { GlassPanel, GlassSinkContext, useGlassScroll } from '../../../design/pg/glass/GlassPanel';
+import { GlassPanel, GlassSinkContext } from '../../../design/pg/glass/GlassPanel';
+import { GlassScrollView } from '../../../design/pg/glass/GlassScrollView';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
 import { usePG } from '../../../design/pg/theme/PGProvider';
@@ -89,7 +90,6 @@ export function EntryFrame({ testID, covered = false, footer, footerBottom = 34,
   /** Drawn over the scroll at its own place (an absolutely placed control: the skip). */
   overlay?: React.ReactNode; /** Read first by TalkBack (the skip): drawn before the scroll, so its own `zIndex` keeps it on top. */ overlayFirst?: boolean; children: React.ReactNode;
 }) {
-  const glassScroll = useGlassScroll();
   const sink = useContext(GlassSinkContext);
   const footLaidOut = useQuietFoot(!!footer);
   const { height } = useWindowDimensions();
@@ -103,17 +103,17 @@ export function EntryFrame({ testID, covered = false, footer, footerBottom = 34,
       <View testID={testID} style={{ flex: 1, paddingBottom: keyboard }} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
         <EnterView testID="enter">
           {overlayFirst ? overlay : null}
-          <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padX, paddingBottom: scrollBottom }}>
+          <GlassScrollView testID="entry-scroll" keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padX, paddingBottom: scrollBottom }}>
             {/* The content fills the screen, so on a page that fits it stays as high when a part of it grows. This view is as high as the parts,
                 and tells the glass of it (UI-1176). It has no style: the parts stand as they would without it, so none of them may flex. */}
             <View testID="entry-parts" onLayout={() => sink?.moved?.()}>{children}</View>
-          </ScrollView>
+          </GlassScrollView>
           {footer ? (
             // Pinned, but never taller than 60% of the window: past that (200% text) the footer itself scrolls, so a notice is never cut off.
-            <ScrollView testID="screen-footer" onLayout={footLaidOut} {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, maxHeight: Math.round(height * FOOTER_MAX) }}
+            <GlassScrollView testID="screen-footer" onLayout={footLaidOut} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, maxHeight: Math.round(height * FOOTER_MAX) }}
               contentContainerStyle={{ paddingHorizontal: footerInset, paddingBottom: footerBottom + lift }}>
               {footer}
-            </ScrollView>
+            </GlassScrollView>
           ) : null}
           {overlayFirst ? null : overlay}
         </EnterView>

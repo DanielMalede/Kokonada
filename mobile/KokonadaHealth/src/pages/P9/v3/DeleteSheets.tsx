@@ -93,7 +93,9 @@ export function DelDialog() {
   const newPhone = a.isNewPhone();
   const needsPassword = !offline && deviceLock === 'none' && !newPhone && session?.kind === 'email';
   const googleNote = !offline && deviceLock === 'none' && !newPhone && session?.kind === 'google';
-  const busy = phase === 'busy';
+  const once = useOnce(); // MB-828: as the export's button
+  // From the press on (RA-14): the phone is asked first, and a cancel in that time was taken together with the deletion.
+  const busy = phase === 'busy' || once.busy;
   // L658: a refused password marks the password field itself (the thick edge and its sentence under it).
   const pwNote = needsPassword && (note === 'del.pwWrong' || note === 'del.pwLocked' || note === 'del.pwNeeded');
 
@@ -105,7 +107,6 @@ export function DelDialog() {
   if (googleNote) remarks.push({ text: tr('del.googleNote') });
   const failedDeletion = note === 'del.failed' || (!note && phase === 'failed');
 
-  const once = useOnce(); // MB-828: as the export's button
   const go = async () => {
     setNote(null);
     // UI-981: a request that throws is a failed deletion, said as one, never an unhandled rejection with nothing on screen.

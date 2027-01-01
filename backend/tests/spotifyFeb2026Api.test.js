@@ -140,7 +140,8 @@ describe('BE-590 · discovery search under the 10-item search limit', () => {
       throw rateLimited(1);
     });
     await spotify.getRecommendations(SECRET_TOKEN, { seed_genres: ['pop'], limit: 1 }).catch(() => {});
-    expect(warnSpy.mock.calls.map((c) => c.join(' ')).filter((l) => l.includes('/search'))).toHaveLength(0);
+    // F-17: the one /search line is the pause's own
+    expect(warnSpy.mock.calls.map((c) => c.join(' ')).filter((l) => l.includes('/search'))).toEqual(['[spotify] 429 on GET /search: paused 1s (Retry-After yes)']);
   });
 
   it('clamps the vibe-playlist search to 10 whatever perQuery is asked', async () => {
@@ -961,25 +962,27 @@ describe('RA-29 · artist tags unavailable is not discovery paused', () => {
     expect(axios.get).not.toHaveBeenCalled();
   });
 
-  it('SEC-R6-4: a 429 on /artists with Retry-After 3600 pauses discovery and searches, and still throws as before', async () => {
+  // SEC-R6-4 made a 429 here set the shared pause. F-17: /artists has a quota of its own, so on the phone one such 429 refused every later
+  // set (PROVIDER_DOWN) while search answered. It holds the tags alone now, as the title look does (BE-747); still never asked meanwhile.
+  it('SEC-R6-4 / F-17: a 429 on /artists with Retry-After 3600 holds the tags alone, not discovery or searches, and still throws as before', async () => {
     axios.get.mockRejectedValue(rateLimited(3600));
     await expect(spotify.getArtistsGenres(SECRET_TOKEN, ['a1'])).rejects.toMatchObject({ response: { status: 429 } });
-    expect(spotify.discoveryPaused()).toBe(true);
-    expect(spotify.searchPaused()).toBe(true);
-    expect(spotify.artistTagsAvailable()).toBe(true);
+    expect(spotify.discoveryPaused()).toBe(false);
+    expect(spotify.searchPaused()).toBe(false);
+    expect(spotify.artistTagsAvailable()).toBe(false);
     const now = Date.now();
     jest.spyOn(Date, 'now').mockReturnValue(now + 3_500_000);
-    expect(spotify.discoveryPaused()).toBe(true);
+    expect(spotify.artistTagsAvailable()).toBe(false);
     Date.now.mockReturnValue(now + 3_700_000);
-    expect(spotify.discoveryPaused()).toBe(false);
+    expect(spotify.artistTagsAvailable()).toBe(true);
   });
 
-  it('SEC-R6-4: a 429 on /artists with no readable Retry-After pauses for the one-hour default', async () => {
+  it('SEC-R6-4: a 429 on /artists with no readable Retry-After holds the tags for the one-hour default', async () => {
     axios.get.mockRejectedValue(rateLimited(undefined));
     await expect(spotify.getArtistsGenres(SECRET_TOKEN, ['a1'])).rejects.toMatchObject({ response: { status: 429 } });
     const now = Date.now();
     jest.spyOn(Date, 'now').mockReturnValue(now + 3_500_000);
-    expect(spotify.discoveryPaused()).toBe(true);
+    expect(spotify.artistTagsAvailable()).toBe(false);
   });
 
   it('the process-state reset clears both', async () => {

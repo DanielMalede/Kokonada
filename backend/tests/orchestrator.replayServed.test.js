@@ -250,6 +250,15 @@ test('the song playing now is the only one replayed: the joint before it is stil
   expect(ids(out)).toEqual(['f', 'x', 'a']);
 });
 
+// RA-13: a replayed song never moves ahead of an unheard one, so two replayed songs that only an unheard one could part stay together.
+test('unserved first holds at the joint: no replayed song is moved among the unheard ones', async () => {
+  await served([bandA('a1')], 'set-1', 7);
+  await served([bandA('a2')], 'set-2', 1);
+  const out = await build({ discoveryTracks: [song('x'), song('y'), bandA('a1'), bandA('a2')], variety: 'middle' });
+  expect(ids(out).slice(0, 2).sort()).toEqual(['x', 'y']);
+  expect(ids(out).slice(2)).toEqual(['a1', 'a2']);
+});
+
 test('ten or more unserved candidates: nothing is replayed', async () => {
   await served(POOL.slice(0, 6), 'set-1', 7);
   const out = await build();

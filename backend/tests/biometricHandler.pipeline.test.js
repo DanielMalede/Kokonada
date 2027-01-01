@@ -2291,7 +2291,8 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
     expect(lined.map((a) => a.taps)).toEqual(lined.map(() => started));
   });
 
-  // SEC-R6-4 (the Spotify lane's pause on a /artists 429) x BE-661: the refresh's own tagging pass honours it.
+  // A 429 while tagging costs the refresh its genres only (F-17: /artists holds the tags alone). A pause of discovery, which a search or a
+  // playlist 429 sets, is another thing: the next pass then sends Spotify nothing.
   it('compliance F1: a 429 while tagging artists returns the collected tracks, untagged, and the pause stands', async () => {
     spotify.fetchVibeDiscovery.mockResolvedValue([{ id: 'r1', name: 'R', artists: [{ id: 'a1' }, { id: 'a2' }] }]);
     spotify.getArtistsGenres.mockRejectedValue(Object.assign(new Error('429'), { response: { status: 429, headers: {} } }));
@@ -2302,7 +2303,7 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
     expect(out).toHaveLength(1);
     expect(out[0].genres).toEqual([]);
 
-    // The adapter has now recorded the pause (discoveryPaused() is true): the next pass sends Spotify nothing.
+    // With discovery paused the next pass sends Spotify nothing.
     spotify.discoveryPaused.mockReturnValue(true);
     spotify.fetchVibeDiscovery.mockClear();
     try {
@@ -2964,6 +2965,12 @@ describe('variety on the Spotify path ("כמה גיוון", VECTOR_DISCOVERY off
       expect(await idsRead({ set: setFor('middle') })).toHaveLength(120);
       expect(await idsRead(undefined)).toHaveLength(120);
     });
+  });
+
+  it('the tagging is given the same deadline as the pass: late tags never cost the songs (F-17)', async () => {
+    spotify.getArtistsGenres.mockClear();
+    const [[, , opts]] = await run({ set: setFor('middle') });
+    expect(spotify.getArtistsGenres.mock.calls.at(-1)[2]).toEqual({ until: opts.deadlineAt });
   });
 
   it('request_playlist (no set) sends exactly what it sent before: the query, the limit, the signal, no step', async () => {

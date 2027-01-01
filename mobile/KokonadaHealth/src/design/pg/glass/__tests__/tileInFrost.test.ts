@@ -8,10 +8,10 @@ import { frostScrim } from '../frost';
 import { glassScrim, type Fill } from '../glassModel';
 
 type Rgb = [number, number, number];
-/** WCAG's 4.5 less the rounding of 8 bit channels, as in ceiling.skia.test.tsx: six layers each round here, and the same stack unrounded holds 4.4998. */
-const LEAST = 4.49;
-/** The screen behind, channel by channel in quarters: 125 colours. */
-const LEVELS = [0, 0.25, 0.5, 0.75, 1];
+/** WCAG's own number, with each of the six layers rounded to 8 bits as the phone rounds it: the tile's scrim is sized for the whole stack (RA-12). */
+const LEAST = 4.5;
+/** The screen behind, channel by channel: quarters, and the two levels between them where the stack asked most of all in a search by sixteenths. */
+const LEVELS = [0, 0.25, 0.375, 0.4375, 0.5, 0.75, 1];
 const SCREEN: Rgb[] = LEVELS.flatMap((r) => LEVELS.flatMap((g) => LEVELS.map((b): Rgb => [r, g, b])));
 /** The layers over a colour, each rounded to 8 bits as the phone paints it. */
 const over = (under: Colour, ...layers: (Colour | undefined)[]) => layers.reduce<Colour>((u, c) => (c ? { hex: srgbToHex(compositeOver(c, u)) } : u), under);

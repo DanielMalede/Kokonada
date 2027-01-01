@@ -8,6 +8,12 @@ import type { FrameScheduler } from '../../../surface/ScreenSurface';
 import { placeTile, type GlassRect } from '../../glassModel';
 import { liesIn } from './fabric';
 
+/** What scrollFake.ts names the view around a list's content: the list's own testID and this. */
+const CONTENT = '.content';
+const listOf = (m: Mounted, id: string) => m.root.findAllByType(ScrollView).filter((n) => n.props.testID === id)[0];
+/** A list scrolls to an offset, as Android says it. No view has a new layout, and measureLayout answers as before (DOM.cpp: includeTransform false). */
+export const scrollTo = (m: Mounted, id: string, y: number) => act(() => listOf(m, id).props.onScroll({ nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 390, height: 2000 }, layoutMeasurement: { width: 390, height: 700 }, zoomScale: 1 } }));
+
 type Frame = { x: number; y: number; width: number; height: number };
 /** Every view's frame in its parent, by testID: [parent, frame]. */
 export type Layout = Record<string, [string | null, Frame]>;
@@ -89,6 +95,7 @@ export function layoutOf(m: Mounted) {
         const host = m.root.findAll((n) => n.props?.testID === id && typeof n.type === 'string')[0];
         host?.props.onLayout?.({ nativeEvent: { layout: own } });
         if (id === 'content') m.root.findAllByType(ScrollView)[0].props.onContentSizeChange?.(own.width, own.height);
+        else if (id.endsWith(CONTENT)) listOf(m, id.slice(0, -CONTENT.length)).props.onContentSizeChange?.(own.width, own.height);
       }
     });
   };
@@ -98,5 +105,5 @@ export function layoutOf(m: Mounted) {
 /** The end of the task a commit ran in: on a phone every commit has one of its own. */
 export const nextTask = () => act(async () => { await new Promise<void>((ok) => { setTimeout(() => ok(), 0); }); });
 
-/** Where the canvas draws each tile, top to bottom. */
-export const plates = (m: Mounted, scrolled = 0) => (m.root.findByType(InkCanvas).props.glass as GlassRect[]).map((r) => { const p = placeTile(r, r.link ? scrolled : 0); return p && { x: p.x, y: p.y, width: p.width, height: p.height }; }).sort((a, b) => a!.y - b!.y);
+/** Where the canvas draws each tile, top to bottom: each at the offset its own list is at now, or at the one given. */
+export const plates = (m: Mounted, scrolled?: number) => (m.root.findByType(InkCanvas).props.glass as GlassRect[]).map((r) => { const p = placeTile(r, r.link ? scrolled ?? r.link.offset.value : 0); return p && { x: p.x, y: p.y, width: p.width, height: p.height }; }).sort((a, b) => a!.y - b!.y);

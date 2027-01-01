@@ -10,6 +10,7 @@ import { Card, Group, Row } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import { addressIsSet } from '../../../i18n/v3/supportAddress';
 import type { SentenceKey } from '../../../net/wire';
+import { openKind } from '../../../state/v3/openSheet';
 import { space } from '../../../app/theme/pebble';
 import { useOnce } from './useOnce';
 
@@ -43,7 +44,7 @@ export function RightsSheet() {
       <SheetHead title={tr('rights.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
       <Txt v="body" tone={2}>{tr('rights.sentTo')} {tr('support.address')}{tr('rights.within')}</Txt>
       <Group testID="group-rights">
-        <Row chevron title={tr('rights.copy')} sub={tr('rights.copy.sub')} onPress={() => { void copy.run(() => a.exportAll()).then((r) => { if (r === undefined || store.getState().sheet?.kind !== 'rights') return; /* closed meanwhile: the store has said the rest (D-2) */ if (r === 'reauth_needed') a.openSheet({ kind: 'expauth', then: 'export' }); else if (r !== 'stepup') a.openSheet({ kind: 'exp' }); }); }} />
+        <Row chevron title={tr('rights.copy')} sub={tr('rights.copy.sub')} onPress={() => { void copy.run(() => a.exportAll()).then((r) => { if (r === undefined || openKind(store.getState()) !== 'rights') return; /* closed meanwhile: the store has said the rest (D-2) */ if (r === 'reauth_needed') a.openSheet({ kind: 'expauth', then: 'export' }); else if (r !== 'stepup') a.openSheet({ kind: 'exp' }); }); }} />
         <Row chevron title={tr('rights.fix')} sub={tr('rights.fix.sub')} onPress={() => { void a.writeSupport('rights'); }} />
         <Row chevron title={tr('rights.restrict')} sub={tr('rights.restrict.sub')} onPress={() => { void a.writeSupport('rights'); }} />
         <Row chevron title={tr('rights.withdraw')} sub={tr('rights.withdraw.sub')} onPress={() => go('vault')} />

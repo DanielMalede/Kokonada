@@ -126,7 +126,7 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
       return () => { setLayers((n) => n - 1); if (isNeutral) setNeutralLayers((n) => n - 1); };
     },
   }), []);
-  // The scroll signal: a list calls notify (useGlassScroll) and every tile measures again.
+  // The signal by which every tile measures again: the surface was resized, an entrance is over.
   const scrollers = useRef(new Set<() => void>()).current;
   const scrollBus = useMemo<GlassScrollBus>(() => ({ subscribe(listener) { scrollers.add(listener); return () => { scrollers.delete(listener); }; } }), [scrollers]);
   const notifyScroll = useCallback(() => { scrollers.forEach((l) => l()); }, [scrollers]);

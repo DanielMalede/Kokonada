@@ -73,7 +73,14 @@ export class FakePlayer implements PlayerPort {
   }
   /** The song Spotify plays for nobody here: an old run's, or the person's own. A start of ours replaces it. */
   other: string | null = null;
-  async quiet(uris: string[]) { if (!this.playing && this.other && uris.includes(this.other)) this.other = null; }
+  /** Opening the link for it takes this long. */
+  quietGate: Promise<void> | null = null;
+  async quiet(uris: string[], still: () => boolean) {
+    if (this.quietGate) await this.quietGate;
+    if (!still()) return false;
+    if (!this.playing && this.other && uris.includes(this.other)) this.other = null;
+    return true;
+  }
   async pause() { if (this.controlsFail) throw new Error('remote disconnected'); this.playing = false; this.emit(null); }
   async resume() {
     if (this.controlsFail) throw new Error('remote disconnected');

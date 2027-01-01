@@ -38,10 +38,13 @@ export type GlassSink = {
 };
 export const GlassSinkContext = createContext<GlassSink | null>(null);
 
-/** A scroll signal: a list in the surface tells the tiles in it that they moved. */
+/** A signal to measure again. */
 export type GlassScrollBus = { subscribe(listener: () => void): () => void };
 export const GlassScrollContext = createContext<GlassScrollBus | null>(null);
-/** What a list calls when it scrolls (the surface provides it): every tile in the surface measures again. */
+/**
+ * Every tile on the surface measures again (the surface provides it): it was resized, a screen's entrance is over. Never for a scroll: a
+ * place measured on Fabric leaves the offset out, so a list of tiles is a GlassScrollView, whose offset the canvas follows (RA-11).
+ */
 export const GlassScrollNotifyContext = createContext<(() => void) | null>(null);
 
 /** The list a tile is in, when that list is a GlassScrollView. */
@@ -51,24 +54,16 @@ export const GlassScrollHostContext = createContext<GlassScrollHost | null>(null
 /** The entrance of the screen a tile is on (motion/Enter.tsx), while it runs; null once it is over. */
 export const EnterMotionContext = createContext<GlassEnterLink | null>(null);
 
-/**
- * The props a plain ScrollView spreads so the glass in it follows the scroll by measuring again on every event. A list of
- * tiles should be a GlassScrollView instead, which measures nothing while it moves.
- */
-export function useGlassScroll(): { onScroll: () => void; onContentSizeChange: () => void; scrollEventThrottle: number } {
-  const notify = useContext(GlassScrollNotifyContext);
-  const sink = useContext(GlassSinkContext);
-  // A part of the list that grew by itself moved the tiles after it.
-  return { onScroll: notify ?? noop, onContentSizeChange: () => sink?.moved?.(), scrollEventThrottle: SCROLL_THROTTLE_MS };
-}
-const SCROLL_THROTTLE_MS = 16;
-const noop = () => undefined;
 const sameBox = (a: Box | null, b: Box): boolean => a !== null && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** A place that was refused is said, so that a trace never reads as if the glass were there (F-15). */
 function notPlaced(what: string): void {
   if (__DEV__) console.log(`[koko-frost] not placed: ${what}`);
 }
+
+/** How often a layer's place is asked for in the window, and how many times (three seconds): a finger may hold it on its way. */
+const ASK_AGAIN_MS = 100;
+const MOST_ASKS = 30;
 
 /** Where a node stands now, seen from the surface: with its transforms, so only for one that stands still. */
 function placeInWindow(node: HostNode, root: HostNode, place: (box: Box) => void): void {
@@ -129,6 +124,8 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
   const [rest, setRest] = useState<Box | null>(null);
   /** The wait for a layer to stand, when its place was refused; its longest way in is a sheet's. */
   const standing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** That this panel gets no frost was said. */
+  const unplaced = useRef(false);
   const { riseMs } = env.motion.sheet;
 
   const measure = useCallback(() => {
@@ -139,13 +136,30 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
     if (!sink || !last || !node) return;
     if (frosted) {
       const root = sink.root?.();
-      if (!root) return;
+      if (!root) {
+        // Nothing to place it against: no frost at all. Its first layout is when that is known; before it the surface's own view may still be on its way.
+        if (size.current && sink.backdrop?.() && !unplaced.current) { unplaced.current = true; notPlaced(usage); }
+        return;
+      }
       const put = (box: Box) => setRest((was) => (sameBox(was, box) ? was : box));
       placeOnSurface(node, sink, last, put, () => {
         if (standing.current !== undefined) return;
         notPlaced(usage);
-        // In the window its place holds the way it still has to go: asked there once the layer stands, by then the frost fades in.
-        standing.current = setTimeout(() => { standing.current = undefined; placeInWindow(node, root, put); }, FROST_CEILING_MS + riseMs);
+        // In the window its place holds the way it still has to go: asked there once the layer should stand, by then the frost fades in, and
+        // again until two answers agree, for a finger may hold it (RA-13). One that never stands keeps its solid fill: no picture at a wrong place.
+        let asked = 0;
+        let before: Box | null = null;
+        const ask = () => {
+          asked += 1;
+          standing.current = asked < MOST_ASKS ? setTimeout(ask, ASK_AGAIN_MS) : undefined;
+          placeInWindow(node, root, (box) => {
+            if (!sameBox(before, box)) { before = box; return; }
+            clearTimeout(standing.current);
+            standing.current = undefined;
+            put(box);
+          });
+        };
+        standing.current = setTimeout(ask, FROST_CEILING_MS + riseMs);
       });
       return;
     }
@@ -171,7 +185,7 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
   // place is asked in every commit that draws it, from the layout of that commit, or its picture would travel with it.
   useLayoutEffect(() => { if (frosted) measure(); });
   useEffect(() => () => clearTimeout(standing.current), []);
-  // A tile in a GlassScrollView moves with it and measures again only when the list itself does; in any other list, on every signal.
+  // A tile in a GlassScrollView moves with it and measures again only when the list itself does; any other, on every signal.
   const signal = list ?? bus;
   useLayoutEffect(() => (onInk && signal ? signal.subscribe(measure) : undefined), [onInk, signal, measure]);
   // Whatever moves it. A tile in a list is told by its list, which finds its own place first; a frosted panel lies over the lists.

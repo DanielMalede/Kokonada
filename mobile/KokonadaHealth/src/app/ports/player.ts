@@ -61,8 +61,9 @@ export interface PlayerPort {
   /** MB-896: lets go of a link that was opened for no set, or for one that was left before it played. A set that plays keeps it. `now`: the app went
    *  behind another one (MB-1012): the late start of a song asked for in vain is not waited for, as a sleeping app's timers stand still. */
   release?(opts?: { now?: boolean }): void;
-  /** RA-6: pauses the player if it plays one of these songs, and no set is on or on its way here. Any other music is left alone. */
-  quiet?(uris: string[]): Promise<void>;
+  /** RA-6: pauses the player if it plays one of these songs, and no set is on or on its way here. Any other music is left alone.
+   *  `still` is asked again right before the pause, as opening the link can take long; false: it was not wanted any more (RA-12). */
+  quiet?(uris: string[], still: () => boolean): Promise<boolean>;
   /** Moves the music from another device to this phone; false when it could not be moved. */
   playHere?(): Promise<boolean>;
   /** MB-595: what stopped the music `agoMs` ago, as far as the phone tells; null: not known. */

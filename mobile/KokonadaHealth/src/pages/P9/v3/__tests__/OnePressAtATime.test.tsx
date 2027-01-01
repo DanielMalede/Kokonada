@@ -49,7 +49,8 @@ describe('one press, one request', () => {
     h.lock.authenticate = async () => { asked += 1; return asked === 1 ? never() : 'error'; };
     h.s().openSheet({ kind });
     const r = await h.mount(<></>);
-    await twice(() => button(r.root, t(go, 'he')).props.onPress());
+    const press = button(r.root, t(go, 'he')).props.onPress; // the deletion's dialog is busy from the first press and has no button for a second (RA-14)
+    await twice(press);
     expect(asked).toBe(1);
     expect(texts(r.root)).not.toContain(t(failed, 'he'));
   });

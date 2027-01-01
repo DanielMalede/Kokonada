@@ -86,6 +86,7 @@ test('never two writes at once for one user: presses made during a write become 
 
 test('a 429: the answer and the songs still go out, no further call to Spotify is made while it lasts, and discovery is not paused', async () => {
   const { userId, setId } = await ready();
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
   answer = async () => { throw failWith(429, { 'retry-after': '120' }); };
   expect(await S.press(userId, setId, 'softer')).toMatchObject({ ok: true, changed: true });
   await S.drain();
@@ -96,6 +97,8 @@ test('a 429: the answer and the songs still go out, no further call to Spotify i
   expect(axios.post).not.toHaveBeenCalled();
   expect(phones.tails()).toHaveLength(2);
   expect(spotify.discoveryPaused()).toBe(false);
+  // F-17: the hold is said once, with its length and whether Spotify named it
+  expect(warn.mock.calls.map((c) => c.join(' ')).filter((l) => l.startsWith('[tailPlaylist]'))).toEqual(['[tailPlaylist] rewrite failed op=PUT /playlists/{id}/items status=429 held=120s retry-after=yes']);
   // after the time Spotify asked for, the next press writes again
   answer = async () => {};
   const now = Date.now();

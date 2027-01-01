@@ -19,7 +19,7 @@ export { ErasureDialog, ERASURE_COPY, ERASURE_KINDS, type ErasureKind, type Eras
 export { Plate, addDot, plateLabel, plateToMood, type PlateDot } from './components/Plate';
 export { TabBar, type TabItem } from './components/TabBar';
 export { ProgressBar, RangeText } from './components/Numbers';
-export { GlassPanel, GlassSinkContext, useGlassScroll } from './glass/GlassPanel';
+export { GlassPanel, GlassSinkContext } from './glass/GlassPanel';
 export { GLASS_USAGES, GlassRegistry, glassSpec, type GlassUsage } from './glass/glassModel';
 export { InkCanvas } from './ink/InkCanvas';
 export { useInkClock, type Placement } from './ink/useInkClock';

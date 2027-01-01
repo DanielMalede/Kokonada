@@ -59,6 +59,8 @@ const ackedBy = (gate) => (event, run) => async (payload, ack) => {
     captureException(err, { scope: `set.${event}` });
     answer = SERVER_ERROR;
   }
+  // F-17: a refused set_start left no trace on the server. The code alone.
+  if (event === 'set_start' && !answer?.ok) console.warn(`[set] set_start refused: ${answer?.code}`);
   try { ack(answer); } catch { /* a client that hung up */ }
 };
 

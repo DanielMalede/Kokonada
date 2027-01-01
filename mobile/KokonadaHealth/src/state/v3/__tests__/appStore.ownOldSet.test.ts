@@ -206,6 +206,9 @@ describe('the old set\'s music under the failure page (RA-6)', () => {
     expect([w.h.s().set.phase, w.srv.sets.get(w.old)!.status]).toEqual(['failed', 'ended']);
   };
 
+  /** The press, with the old set's second song on. */
+  const fails2 = async (w: Awaited<ReturnType<typeof killed>>) => { w.h.player.other = w.songs[1]; await presses[0][1](w.h); await tick(10); };
+
   it('it is paused, as no set of ours is on any more', async () => {
     const w = await killed();
     await fails(w, w.songs[1]);
@@ -233,6 +236,111 @@ describe('the old set\'s music under the failure page (RA-6)', () => {
     expect(w.h.player.other).toBe(w.songs[0]);
     w.h.fg.back(); await tick(10);
     expect(w.h.player.other).toBeNull();
+  });
+
+  it.each([['within the minute', 60 * SEC, true], ['later: the person may have put it on themselves (RA-11)', 60 * SEC + 1, false]] as const)('back at the failure page %s', async (_, ms, paused) => {
+    const w = await killed();
+    w.h.fg.leave();
+    await fails(w, w.songs[0]);
+    w.h.lock.clock += ms;
+    w.h.fg.back(); await tick(10);
+    expect(w.h.player.other).toBe(paused ? null : w.songs[0]);
+    w.h.fg.leave(); w.h.fg.back(); await tick(10);
+    expect(w.h.player.other).toBe(paused ? null : w.songs[0]);
+  });
+
+  it.each([['the app', true], ['the page', false]] as const)('the person leaves %s while the link to Spotify is being opened: nothing is paused (RA-12)', async (_, app) => {
+    const w = await killed();
+    let open!: () => void;
+    w.h.player.quietGate = new Promise<void>((r) => { open = r; });
+    await fails(w, w.songs[1]);
+    if (app) w.h.fg.leave(); else w.h.s().backToBoard();
+    open(); await tick(10);
+    expect(w.h.player.other).toBe(w.songs[1]);
+    if (!app) return;
+    w.h.fg.back(); await tick(10); // back at once: it is the old set's music still
+    expect(w.h.player.other).toBeNull();
+  });
+
+  it.each(['before', 'after'] as const)('left for the board while the link opens, and a new press fails too, %s the link is open: the old music goes on (RA-14)', async (when) => {
+    const w = await killed();
+    let open!: () => void;
+    w.h.player.quietGate = new Promise<void>((r) => { open = r; });
+    await fails(w, w.songs[1]);
+    w.h.s().backToBoard();
+    if (when === 'after') {
+      let answer!: () => void;
+      w.h.svc.set.start = (() => new Promise((r) => { answer = () => r({ ack: { ok: false, code: 'SERVER_ERROR' } }); })) as never;
+      void w.h.s().makeSet(); await tick(10);
+      open(); await tick(10);
+      answer(); await tick(10);
+    } else {
+      await w.h.s().makeSet(); await tick(10);
+      open(); await tick(10);
+    }
+    expect([w.h.s().set.phase, w.h.player.other]).toEqual(['failed', w.songs[1]]);
+    w.h.fg.leave(); w.h.fg.back(); await tick(10);
+    expect(w.h.player.other).toBe(w.songs[1]);
+  });
+
+  it.each([['4 minutes', 4 * MIN, true], ['4 minutes and a millisecond', 4 * MIN + 1, false]] as const)('the build fails %s after the press', async (_, ms, paused) => {
+    const w = await killed();
+    w.h.player.other = w.songs[1];
+    let answer!: () => void;
+    w.h.svc.set.start = (() => new Promise((r) => { answer = () => r({ ack: { ok: false, code: 'SERVER_ERROR' } }); })) as never;
+    void presses[0][1](w.h); await tick(10);
+    w.h.lock.clock += ms;
+    answer(); await tick(10);
+    expect([w.h.s().set.phase, w.h.player.other]).toEqual(['failed', paused ? null : w.songs[1]]);
+  });
+
+  it('the end was refused at the press and taken later, and the build fails then: paused (RA-13)', async () => {
+    const w = await killed();
+    w.srv.endRefuse = 'RATE_LIMITED';
+    await fails2(w);
+    expect([w.h.s().set.failure, w.h.player.other]).toEqual(['already_playing', w.songs[1]]);
+    w.srv.endRefuse = null;
+    w.h.svc.set.start = (async () => ({ ack: { ok: false, code: 'SERVER_ERROR' } })) as never;
+    await tick(16 * SEC);
+    expect([w.srv.sets.get(w.old)!.status, w.h.s().set.failure, w.h.player.other]).toEqual(['ended', 'server', null]);
+  });
+
+  it('the same long after the press: the song may be the person\'s own by now, so it plays on', async () => {
+    const w = await killed();
+    w.srv.endRefuse = 'RATE_LIMITED';
+    await fails2(w);
+    w.h.lock.clock += 60 * MIN;
+    w.srv.endRefuse = null;
+    w.h.svc.set.start = (async () => ({ ack: { ok: false, code: 'SERVER_ERROR' } })) as never;
+    await tick(16 * SEC);
+    expect([w.h.s().set.failure, w.h.player.other]).toEqual(['server', w.songs[1]]);
+  });
+
+  it('a decision: back to the board while the new set is built, the old music goes on, and no later failure pauses it', async () => {
+    const w = await killed();
+    w.h.player.other = w.songs[1];
+    let answer!: () => void;
+    w.h.svc.set.start = (() => new Promise((r) => { answer = () => r({ ack: { ok: false, code: 'SERVER_ERROR' } }); })) as never;
+    void presses[0][1](w.h); await tick(10);
+    w.h.s().backToBoard();
+    answer(); await tick(10);
+    expect([w.h.s().screen, w.h.player.other]).toEqual(['session', w.songs[1]]);
+    w.h.svc.set.start = (async () => ({ ack: { ok: false, code: 'SERVER_ERROR' } })) as never;
+    await w.h.s().makeSet(); await tick(10);
+    expect([w.h.s().set.phase, w.h.player.other]).toEqual(['failed', w.songs[1]]);
+  });
+
+  it('an end of its own set that the person pressed and the server took late pauses nothing', async () => {
+    const h = (await killed()).h;
+    await presses[0][1](h); await tick(10);
+    const songs = h.s().tracks.map((t) => t.uri);
+    h.srv.endRefuse = 'RATE_LIMITED';
+    await h.s().endSet('user_stopped');
+    h.player.other = songs[0];
+    h.srv.endRefuse = null;
+    h.svc.set.start = (async () => ({ ack: { ok: false, code: 'SERVER_ERROR' } })) as never;
+    await h.s().again(); await tick(10);
+    expect([h.s().set.phase, h.player.other]).toEqual(['failed', songs[0]]);
   });
 
   it('a set that plays again later does not pause it a second time', async () => {

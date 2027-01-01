@@ -5,6 +5,7 @@ const { toDiscoveryQuery } = require('./discovery/discoveryQuery');
 const { planFor, genreQuotas, shapePool, distinctCount, artistKeyOf } = require('./discovery/varietyPlan');
 const { pickArtUrl } = require('../utils/trackArt');
 const User = require('../models/User');
+const { getRedis } = require('../config/redis');
 
 const BASE_AUTH = 'https://accounts.spotify.com';
 const BASE_API  = 'https://api.spotify.com/v1';
@@ -416,7 +417,7 @@ async function getRecentlyPlayed(accessToken, limit = 50) {
  * @returns {Promise<Record<string, string[]>>} map of artistId → genres
  */
 // TWO STATES THAT LOOK ALIKE AND ARE NOT (RA-29):
-//   * ARTIST TAGS UNAVAILABLE: this app's /artists calls 403 (genre data not served). Once we see that,
+//   * ARTIST TAGS UNAVAILABLE: /artists calls 403 (not served), or 429 (F-17: its own hold, below). Once we see that,
 //     we cache it for an hour and stop asking: every generation otherwise wastes 1-2 round-trips and burns
 //     the limited Dev-Mode rate budget. Untagged tracks are only a problem for a listener who has a taste
 //     to filter by (playlistMixer.personalizeWhitelist passes everything when there is none), so the
@@ -474,23 +475,50 @@ function markDiscoveryUnavailable(ttlMs = 3_600_000) { _discoveryPausedUntil = M
 // The /artists 403: the tags (not discovery) are unavailable for the hour; never shortens a longer mark.
 function markArtistTagsUnavailable(ttlMs = 3_600_000) { _artistTagsDownUntil = Math.max(_artistTagsDownUntil, Date.now() + ttlMs); }
 
-async function getArtistsGenres(accessToken, ids) {
+// F-17: /artists has a quota of its own. Its 429 holds the tags alone (artistTagsAvailable), as the title look's does (BE-747), and the end
+// time is kept in Redis, so that a restart or a second process does not ask before it. The key holds that time and lives until it.
+const TAGS_PAUSE_KEY = 'spotify:pause:artist-tags';
+async function loadTagsPause() {
+  try {
+    const until = Number(await getRedis()?.get(TAGS_PAUSE_KEY));
+    if (until > Date.now()) markArtistTagsUnavailable(Math.min(until - Date.now(), PAUSE_MAX_MS));
+  } catch { /* Redis away: this process's own pause answers */ }
+}
+// Kept without waiting: this process holds it already, and the songs wait for no store.
+function holdArtistTags(ms) {
+  markArtistTagsUnavailable(ms);
+  try { Promise.resolve(getRedis()?.set(TAGS_PAUSE_KEY, String(Date.now() + ms), 'PX', Math.ceil(ms))).catch(() => {}); } catch { /* as above */ }
+}
+// F-17: every pause a 429 sets is one line: the endpoint's template, the seconds held, whether Spotify sent Retry-After. No id, no token.
+function logPause(endpoint, ms, err) {
+  console.warn(`[spotify] 429 on ${endpoint}: paused ${Math.ceil(ms / 1000)}s (Retry-After ${err.response.headers?.['retry-after'] === undefined ? 'no' : 'yes'})`);
+}
+
+// `until` (a build: the epoch ms its pass ends at): the tags are the pass's last request and the one the songs can do without, so they
+// get what is left of it, and what is late is left out. No deadline: the request's own timeout.
+async function getArtistsGenres(accessToken, ids, { until = null } = {}) {
   const unique = [...new Set((ids || []).filter(Boolean))];
   if (!unique.length) return {};
   if (!artistGenresAvailable()) return {}; // known-403 or paused — skip the wasted call
+  const end = until === null ? null : until - P.DISCOVERY_AFTER_TAGS_MS;
+  // The store's answer comes out of the same time: a silent Redis may not cost the pass its songs
+  await (end === null ? loadTagsPause() : cutAfter(loadTagsPause(), end - Date.now()).catch(() => {}));
+  if (!artistTagsAvailable()) return {};
 
   const BATCH = 50;
   const map = {};
   try {
     for (let i = 0; i < unique.length; i += BATCH) {
       const batch = unique.slice(i, i + BATCH);
-      const { data } = await withRetry(() =>
+      if (end !== null && Date.now() >= end) break;
+      // No withRetry: a 429 holds the tags (below) and nothing asks again inside the hold.
+      const ask = () =>
         axios.get(`${BASE_API}/artists`, {
           headers: authHeader(accessToken),
           params:  { ids: batch.join(',') },
           timeout: 10_000,
-        })
-      );
+        });
+      const { data } = await (end === null ? ask() : cutAfter(ask(), end - Date.now()));
       for (const a of data.artists ?? []) {
         if (a?.id) map[a.id] = a.genres ?? [];
       }
@@ -500,9 +528,16 @@ async function getArtistsGenres(accessToken, ids) {
       markArtistTagsUnavailable(3_600_000); // the tags, not discovery: cached for 1h, never shortening a longer mark
       return {};
     }
-    // SEC-R6-4: a 429 here is Spotify asking the app to hold: the shared pause is set through the same
-    // reader as every other 429 (Retry-After, or an hour), then the error goes up as before.
-    if (err.response?.status === 429) pauseOnRateLimit(err);
+    // F-17: a 429 here is about /artists alone (SEC-R6-4 had it pause search and discovery too, and refused every later set).
+    if (err.response?.status === 429) {
+      const ms = retryAfterMs(err.response.headers); // Retry-After, or an hour
+      logPause('GET /artists', ms, err);
+      holdArtistTags(ms);
+    }
+    if (end !== null && Date.now() >= end) {
+      console.warn('[spotify] GET /artists: no time left in the pass, served without tags');
+      return map;
+    }
     throw err;
   }
   return map;
@@ -551,15 +586,16 @@ function retryAfterMs(headers) {
   return Math.min(ms, RATE_LIMIT_MAX_MS);
 }
 // Sets the shared discovery and search pauses for a 429's Retry-After (an hour when it carries none).
-function pauseOnRateLimit(err) {
+function pauseOnRateLimit(err, endpoint) {
   const ms = retryAfterMs(err.response.headers);
+  logPause(endpoint, ms, err);
   markDiscoveryUnavailable(ms);
   _searchPausedUntil = Math.max(_searchPausedUntil, Date.now() + ms);
   return ms;
 }
-function abortOnRateLimit(err, partial) {
+function abortOnRateLimit(err, endpoint, partial) {
   if (err?.response?.status !== 429) return;
-  const ms = pauseOnRateLimit(err);
+  const ms = pauseOnRateLimit(err, endpoint);
   throw Object.assign(new Error('Spotify rate limited — discovery paused'), { code: 'spotify_rate_limited', statusCode: 429, retryAfterMs: ms, partial });
 }
 const isRateLimitedAbort = (err) => err?.code === 'spotify_rate_limited';
@@ -696,7 +732,7 @@ async function searchTracksByGenres(accessToken, genres, limit = 10, keywords = 
           }));
           items = data.tracks?.items ?? [];
         } catch (err) {
-          abortOnRateLimit(err, collected);
+          abortOnRateLimit(err, 'GET /search', collected);
           logRejectionOnce(err, 'GET /search');
           break; // try the next query form / genre
         }
@@ -758,7 +794,7 @@ async function searchTrackUri(accessToken, { title, artist } = {}, { probe = nul
     } catch (err) {
       if (err?.response?.status === 429) {
         // The first 429 stops the remaining query forms; the pass reads as "no match", not as a throw.
-        try { abortOnRateLimit(err); } catch (_e) { return null; }
+        try { abortOnRateLimit(err, 'GET /search'); } catch (_e) { return null; }
       }
       logRejectionOnce(err, 'GET /search'); /* try the next query form */
     }
@@ -792,6 +828,7 @@ async function getTrackById(accessToken, id, { signal = null } = {}) {
     if (status === 429) {
       const ms = retryAfterMs(err.response.headers);
       _titlesPausedUntil = Math.max(_titlesPausedUntil, Date.now() + ms);
+      logPause('GET /tracks/{id}', ms, err);
       throw Object.assign(new Error('Spotify rate limited — track titles paused'), { code: 'spotify_rate_limited', statusCode: 429, retryAfterMs: ms });
     }
     if (status === 400 || status === 404) return null;
@@ -821,6 +858,14 @@ const { ARTIST_CAP_SET, splitByCap } = require('./selection/artistSpread');
 const THIN_EXTRA_READS = 2;
 const P = require('./set/params');
 
+// `work`, waited for `ms` at most. What it does after the cut is dropped.
+async function cutAfter(work, ms) {
+  let timer;
+  work.catch(() => {}); // it may still fail after the cut
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('request cut')), ms); });
+  try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
+}
+
 // The reads past a pass's own share widen a pool already in hand, so they may never cost it: they share one short deadline and the
 // first that fails ends them. Such a read is not stamped on the caller's probe, so its failure or its cut is neither a stall nor a
 // failed request of the build. A 429 is a 429: the caller's abortOnRateLimit reads it like any other.
@@ -835,11 +880,7 @@ function extraReads({ until = null, off = false } = {}) {
   async function run(call) {
     deadline ??= Date.now() + P.DISCOVERY_EXTRA_READ_MS;
     const left = Math.max(1, deadline - Date.now()); // the request's own timeout ends its socket; the race ends the wait
-    let timer;
-    const work = call(left);
-    work.catch(() => {}); // it may still fail after the cut
-    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('extra read cut')), left); });
-    try { return await Promise.race([work, late]); } catch (err) { ended = true; throw err; } finally { clearTimeout(timer); }
+    try { return await cutAfter(call(left), left); } catch (err) { ended = true; throw err; }
   }
   return { open, run };
 }
@@ -868,7 +909,7 @@ async function searchVibePlaylists(accessToken, queries = [], { perQuery = VIBE_
         if (pl?.owner?.id === 'spotify') continue;
         if (pl?.id && !seen.has(pl.id)) { seen.add(pl.id); ids.push(pl.id); }
       }
-    } catch (err) { abortOnRateLimit(err); logRejectionOnce(err, 'GET /search'); /* try the next query */ }
+    } catch (err) { abortOnRateLimit(err, 'GET /search'); logRejectionOnce(err, 'GET /search'); /* try the next query */ }
   }
   return ids;
 }
@@ -944,7 +985,7 @@ async function getVibePlaylistTracks(accessToken, playlistIds = [], { limit = 50
         out.push(t);
         if (!artistCap && out.length >= limit) break;
       }
-    } catch (err) { abortOnRateLimit(err, out); logRejectionOnce(err, 'GET /playlists/{id}/items'); /* skip this playlist */ }
+    } catch (err) { abortOnRateLimit(err, 'GET /playlists/{id}/items', out); logRejectionOnce(err, 'GET /playlists/{id}/items'); /* skip this playlist */ }
   }
   if (!artistCap) return out;
   const head = out.slice(0, limit);

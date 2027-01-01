@@ -21,6 +21,7 @@ import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { MOOD_ANCHORS } from '../../../state/v3/pebbleFace';
 import { PICK_COLUMNS, PICK_DOT, PICK_RING, PICK_TILE_MIN } from './boardMetrics';
 import { TOGGLE_RADIUS } from '../../../state/v3/plate';
+import { openKind } from '../../../state/v3/openSheet';
 import { MAX_STYLES, toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
 import type { ContextKey, NextPlan, PlanDir, SetLenMin, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -175,7 +176,7 @@ export function SetPlanSheet() {
     setSaving(false);
     // The answer may come after this sheet was closed, and another opened: it closes only its own, and a failure nobody can see on
     // the sheet is said by a toast instead (C-9).
-    if (store.getState().sheet?.kind !== 'setplan') {
+    if (openKind(store.getState()) !== 'setplan') {
       if (r !== 'ok') a.showToast(r === 'conflict' ? 'plan.conflict' : 'plan.notSaved');
       return;
     }

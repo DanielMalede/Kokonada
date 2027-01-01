@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useMemo } from 'react';
 import { useStore } from 'zustand';
 import type { AppState, AppStore } from '../state/v3/appStore';
+import { closing } from '../state/v3/openSheet';
 import { useLeaveLayer } from '../design/pg/components/layers';
 import { UiProvider } from './ui/primitives';
 import type { ThemeName } from './theme/pebble';
@@ -36,6 +37,7 @@ export function useApp<T>(sel: (s: AppState) => T): T {
  *
  * closeSheet and openSheet are the page's (T-7): a page that closes its sheet lets the one on the screen fall first, and the store hears when
  * it is down; a page that opens another ends that fall now. The store's own closing is not touched.
+ * From the press on the sheet counts as closed for an answer that comes meanwhile (openSheet.ts, RA-9).
  */
 export function useActions(): AppState {
   const store = useAppStore();
@@ -47,13 +49,18 @@ export function useActions(): AppState {
         const { sheet, device } = store.getState();
         // Leaving the wait for Spotify cancels it (L821): that is an answer, and is given at once.
         if (!sheet || (sheet.kind === 'spotify' && device.spotifyFlow === 'waiting')) { s.closeSheet(); return; }
-        layer.leave(() => {
+        let over = false;
+        const taken = layer.leave(() => {
+          over = true;
           // Another sheet has taken its place meanwhile: that one is not this one's to close.
           const now = store.getState().sheet;
           if (now === null || now === sheet) s.closeSheet();
+          closing.clear(sheet);
         });
+        // Not a close that came in the fall of another: the sheet that took its place is open, and comes up (RA-16).
+        if (taken && !over) closing.mark(sheet);
       },
-      openSheet: (next) => { layer.finish(); s.openSheet(next); },
+      openSheet: (next) => { layer.finish(); closing.clear(next); s.openSheet(next); },
     };
     return Object.assign(Object.create(s) as AppState, page);
   }, [store, layer]);

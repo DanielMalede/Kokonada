@@ -98,6 +98,8 @@ const P = Object.freeze({
   DISCOVERY_TAGGING_MARGIN_MS: 1500,
   // And for the genre top-up (six search pages), where the reads so far hold less than a pool, so that it follows them (PROPOSED).
   DISCOVERY_TOPUP_MS: 3000,
+  // What a pass still does after the artists' tags, which are cut this long before it ends (PROPOSED).
+  DISCOVERY_AFTER_TAGS_MS: 500,
 });
 
 module.exports = P;

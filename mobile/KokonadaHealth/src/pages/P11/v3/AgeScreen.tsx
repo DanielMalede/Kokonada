@@ -65,9 +65,11 @@ export function AgeScreen() {
   const [invalid, setInvalid] = useState(false);
 
   /** The sheet falls as it stands, and is let go when it is down (T-7). */
-  const shut = () => leave(() => setPicker(null));
+  const falls = useRef(false);
+  const shut = () => { falls.current = true; leave(() => { falls.current = false; setPicker(null); }); };
   // L986: Android's back on the year steps back to the month; on the month the sheet's own listener closes it.
-  useBackToClose(picker === 'y', () => setPicker('m'));
+  // Once the year is chosen its sheet falls, and there is no step back from it (RA-10).
+  useBackToClose(picker === 'y', () => { if (!falls.current) setPicker('m'); });
 
   const band = month && year ? a.ageBand(month, year) : null;
   const minor = band === 'minor';

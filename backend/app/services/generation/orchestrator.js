@@ -73,12 +73,14 @@ async function _replayIfStarved({ result, args, candidates, k, playingSong }) {
 
 // The arc and the line lay songs blind to their artists, so a set is spaced last: the songs nobody has heard first, then the replayed ones behind
 // them, the joint included. The given order (oldest served first, among the replayed) stands among songs the limits treat alike.
-// `closing` (BE-930: the song served last, the one playing now) stays last whatever the limits would rather.
+// `closing` (BE-930) stays last whatever the limits would rather. The joint before it is parted inside the replayed songs (the fresh ones when no
+// other is replayed), never by moving a replayed song among the unheard ones: where only an unheard song could part two, they stay together.
 function _spaced(lined, replayed, cap, closing) {
   const old = new Set(replayed);
   const fresh = spaceArtists(lined.filter((t) => !old.has(t)), { cap });
   const rest = spaceArtists(lined.filter((t) => old.has(t) && t !== closing), { before: fresh, cap });
-  return closing ? [...clearOfLast([...fresh, ...rest], closing), closing] : [...fresh, ...rest];
+  if (!closing) return [...fresh, ...rest];
+  return rest.length ? [...fresh, ...clearOfLast(rest, closing, fresh), closing] : [...clearOfLast(fresh, closing), closing];
 }
 
 // RA-329/330: the cap on the ledger's wait for the account's running writes, handed down only when the caller has a wall clock to keep. It is ONE

@@ -566,17 +566,20 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     },
     startRefusal: () => refusal,
     release,
-    async quiet(list) {
+    async quiet(list, still) {
       const none = () => !state.disposed && !live(state) && !state.start;
       // A silent phone has nothing to pause, and opening the link would start Spotify for it.
-      if (!none() || !remote.getPlayerState || (await remote.phone?.sounding().catch(() => null)) === false || !none()) return;
-      if ((await link()) !== 'connected') return;
-      const st = none() ? await attemptRead() : null;
-      if (st?.trackUri && !st.isPaused && list.includes(st.trackUri) && none()) {
+      if (!none() || !remote.getPlayerState || (await remote.phone?.sounding().catch(() => null)) === false || !none()) return true;
+      if (!still()) return false;
+      if ((await link()) !== 'connected') return true;
+      const st = none() && still() ? await attemptRead() : null;
+      const wanted = still();
+      if (wanted && st?.trackUri && !st.isPaused && list.includes(st.trackUri) && none()) {
         paused = attempt(() => remote.pause()).catch(() => undefined);
         await within(paused, ANSWER_MS, () => undefined);
       }
-      release(); // a set that began meanwhile keeps the link
+      release({ now: !wanted }); // a set that began meanwhile keeps the link; left behind another app, no timer may hold it (RA-15)
+      return wanted;
     },
     next: () => call<void>((ref) => ({ type: 'next', ref })),
     previous: () => call<void>((ref) => ({ type: 'previous', ref })),

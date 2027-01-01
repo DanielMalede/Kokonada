@@ -11,7 +11,7 @@ import { FROST_CEILING_MS, FrostGateContext, useFrostFirst, usePopOnFrost } from
 import { GlassPanel } from '../glass/GlassPanel';
 import { LayerHeadingContext, useLayerFocus } from '../surface/layerFocus';
 import { QuietTextContext } from '../surface/quietText';
-import { useKeyboardLift } from './keyboard';
+import { KeptLiftContext, useKeyboardLift } from './keyboard';
 import { useInkCover } from '../ink/inkSignals';
 import { onceDrawn, popStyle, run } from '../motion/anim';
 import { EASE } from '../motion/motion';
@@ -205,13 +205,26 @@ export function SheetFrame({ children, head, actions, actionsTestID, full: asked
   );
 }
 
-/** Where a sheet stands, how far it has scrolled, how high it is and the frosted picture in it: what its fall starts from. */
-export type Standing = { y: number; scroll: number; height?: number; frost?: KeptFrost | null; /** It has not set off yet: nobody has seen it; or it has fallen by itself: no copy of it falls. */ unseen?: () => boolean };
+/** Where a sheet stands, how far it has scrolled, how high it is, the keyboard it stands on and the frosted picture in it: what its fall starts from. */
+export type Standing = { y: number; scroll: number; height?: number; lift?: number; frost?: KeptFrost | null; /** It has not set off yet: nobody has seen it; or it has fallen by itself: no copy of it falls. */ unseen?: () => boolean };
 
 /** A hold for the frost of an open layer: what is kept is written where the layer's last picture is taken from. */
 function holdIn(ref: { current: { frost?: KeptFrost | null } } | undefined): FrostHold | null {
   if (!ref) return null;
   return { leaving: false, get kept() { return ref.current.frost ?? null; }, set kept(v) { ref.current.frost = v; } };
+}
+
+/**
+ * The keyboard a layer stands on. It is put away as the layer closes, and the layer goes from where it stood: one that followed it dropped
+ * to the bottom edge in the middle of its way, and its frosted picture, taken for the place above, was the wrong piece of the screen.
+ * `follow`: the layer stays after all, and stands where the keyboard is now.
+ */
+function useStandingLift(leaves: () => boolean): { lift: number; follow(): void } {
+  const now = useKeyboardLift();
+  const lift = useRef(now);
+  const [, again] = useState(0);
+  if (!leaves()) lift.current = now;
+  return { lift: lift.current, follow: () => again((n) => n + 1) };
 }
 
 /** When a layer that comes in for `ms` is surely up: its frost may hold it for the ceiling first. */
@@ -227,7 +240,6 @@ export function RisingSheet({ onPull, closing = false, onGone, from, closes = fa
   from?: React.MutableRefObject<Standing>;
 }) {
   const { motion, fontScale } = usePG();
-  const keyboard = useKeyboardLift();
   const window = useWindowDimensions();
   const y = useRef(new Animated.Value(motion.sheet.riseMs === 0 ? 0 : window.height)).current;
   const drag = useRef(new Animated.Value(0)).current;
@@ -260,16 +272,19 @@ export function RisingSheet({ onPull, closing = false, onGone, from, closes = fa
     },
     back: () => {
       setPulled(false);
+      follow();
       setOff?.scrim.current?.(1, motion.scrimFadeMs, EASE);
       run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
     },
   });
+  const { lift, follow } = useStandingLift(() => closing || fall.left());
+  if (from) from.current.lift = lift;
   if (from) from.current.unseen = () => fall.left() || (frost.gate?.waiting() ?? false);
   /** From where it stands. The finger may have left it pulled down: not from the top (y plus the drag, then the drag is spent). */
   const drop = (done: () => void) => {
     y.setValue(where.current.y + where.current.drag);
     drag.setValue(0);
-    run(y, height.current === null ? window.height : height.current + keyboard, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) done(); });
+    run(y, height.current === null ? window.height : height.current + lift, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) done(); });
   };
   // One turn of JS: both runs reach the UI thread together and start in one frame.
   const rise = () => { setOff?.go(); run(y, 0, motion.sheet.riseMs, motion.sheet.easing); };
@@ -313,12 +328,14 @@ export function RisingSheet({ onPull, closing = false, onGone, from, closes = fa
   }), [drag, back]);
 
   return (
-    <Animated.View onStartShouldSetResponderCapture={fall.left} style={[styles.dock, { bottom: keyboard, transform: [{ translateY: Animated.add(y, drag) }] }]} pointerEvents="box-none">
+    <Animated.View onStartShouldSetResponderCapture={fall.left} style={[styles.dock, { bottom: lift, transform: [{ translateY: Animated.add(y, drag) }] }]} pointerEvents="box-none">
       <View testID="sheet-body" pointerEvents="box-none" onLayout={laidOut}>
         <FrostGateContext.Provider value={frost.gate}>
           <FrostHoldContext.Provider value={hold}>
             <LayerHeadingContext.Provider value={heading}>
-              <SheetFrame {...frame} dragHandlers={frame.handle === false ? undefined : responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
+              <KeptLiftContext.Provider value={lift}>
+                <SheetFrame {...frame} dragHandlers={frame.handle === false ? undefined : responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
+              </KeptLiftContext.Provider>
             </LayerHeadingContext.Provider>
           </FrostHoldContext.Provider>
         </FrostGateContext.Provider>
@@ -333,10 +350,10 @@ export function RisingSheet({ onPull, closing = false, onGone, from, closes = fa
 // else has opened in its place. A picture holds a person's words, so it is never kept for later: the host forgets it the moment it
 // may not be drawn (another layer opens, the host goes off, another account or none is signed in).
 
-type Leaving = { id: number; /** Who was signed in when the layer opened. */ owner: string | null; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; /** How far a dialog had come in, 0 to 1: it goes from there. */ shown?: number; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; /** The frosted picture it had, drawn at once: the fall never pictures the screen again. */ frost?: KeptFrost | null; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall' | 'maxFraction' | 'handle' | 'fadeBody'> };
+type Leaving = { id: number; /** Who was signed in when the layer opened. */ owner: string | null; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; /** How far a dialog had come in, 0 to 1: it goes from there. */ shown?: number; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; /** The keyboard it stood on: it goes from there, and the keyboard goes by itself. */ lift?: number; /** The frosted picture it had, drawn at once: the fall never pictures the screen again. */ frost?: KeptFrost | null; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall' | 'maxFraction' | 'handle' | 'fadeBody'> };
 type Picture = Omit<Leaving, 'id' | 'owner'>;
 /** One open layer the person can close. */
-type Fall = { leave(close: () => void): void; finish(): void };
+type Fall = { /** False: it falls already, and this close is not called. */ leave(close: () => void): boolean; finish(): void };
 export type ExitRegistry = { /** The open layers that fall by themselves, the last one on top. */ falls: Fall[]; open: number; /** Whose app it is now (LayerExitHost). */ owner: string | null; /** A picture to let fall, or null: forget the one there is. */ host: ((l: Omit<Leaving, 'id'> | null) => void) | null };
 const ExitContext = createContext<ExitRegistry | null>(null);
 export function LayerExitProvider({ children }: { children?: React.ReactNode }) {
@@ -354,11 +371,11 @@ const FALL_LATE_MS = 200;
 /** After what closes a layer has been called: still on the screen then, it was not closed, or was asked for again, and it comes back up. */
 const STILL_HERE_MS = 50;
 
-/** What a page closes its layer through: `leave` lets the top layer fall and then calls `close`, `finish` ends a fall under way now. */
-export function useLeaveLayer(): { leave(close: () => void): void; finish(): void } {
+/** What a page closes its layer through: `leave` lets the top layer fall and then calls `close` (false: a fall is under way and `close` is dropped), `finish` ends a fall under way now. */
+export function useLeaveLayer(): { leave(close: () => void): boolean; finish(): void } {
   const registry = useContext(ExitContext);
   return useMemo(() => ({
-    leave: (close) => { const top = registry?.falls[registry.falls.length - 1]; if (top) top.leave(close); else close(); },
+    leave: (close) => { const top = registry?.falls[registry.falls.length - 1]; if (top) return top.leave(close); close(); return true; },
     finish: () => { registry?.falls.slice().forEach((f) => f.finish()); },
   }), [registry]);
 }
@@ -392,15 +409,16 @@ function useFall(closes: boolean, fallMs: number, way: { fall(done: () => void):
     return {
       left: () => state !== 'open',
       leave: (go: () => void) => {
-        if (state === 'falling') return;
-        if (state === 'down') { go(); return; }
+        if (state === 'falling') return false;
+        if (state === 'down') { go(); return true; }
         state = 'falling';
         close = go;
-        if (!now.current.way.fall(finish)) { finish(); return; }
+        if (!now.current.way.fall(finish)) { finish(); return true; }
         counted = frostLayerPresent(true, false);
         if (Keyboard.isVisible()) Keyboard.dismiss();
         due = setTimeout(finish, now.current.fallMs + FALL_LATE_MS);
         app = AppState.addEventListener('change', (to) => { if (to !== 'active') finish(); });
+        return true;
       },
       finish,
       mounted: () => { here = true; },
@@ -466,10 +484,10 @@ export function LayerExitHost({ enabled = true, owner = null }: { enabled?: bool
   return <Out key={leaving.id} leaving={leaving} onGone={() => setLeaving((l) => (l?.id === leaving.id ? null : l))} />;
 }
 
-/** The layer that goes wears the frost it had, and its title is not the screen's: the ink's quiet band does not follow it (UI-1172). */
+/** The layer that goes stands on the lift it had and wears the frost it had, and its title is not the screen's: the ink's quiet band does not follow it (UI-1172). */
 function Frosted({ leaving, children }: { leaving: Leaving; children: React.ReactNode }) {
   const hold = useMemo<FrostHold>(() => ({ leaving: true, kept: leaving.frost ?? null }), [leaving]);
-  return <FrostHoldContext.Provider value={hold}><QuietTextContext.Provider value={null}>{children}</QuietTextContext.Provider></FrostHoldContext.Provider>;
+  return <KeptLiftContext.Provider value={leaving.lift ?? 0}><FrostHoldContext.Provider value={hold}><QuietTextContext.Provider value={null}>{children}</QuietTextContext.Provider></FrostHoldContext.Provider></KeptLiftContext.Provider>;
 }
 
 /** Takes every touch over a copy that goes, until it moves: it still looks open, and a second tap is not the page's (RA-5). Only it is drawn again then. */
@@ -484,6 +502,7 @@ function FallingSheet({ leaving, onGone }: { leaving: Leaving; onGone: () => voi
   const window = useWindowDimensions();
   const p = useRef(new Animated.Value(1)).current;
   const shield = useRef<(() => void) | null>(null);
+  const lift = leaving.lift ?? 0;
   useEffect(() => {
     // T-7: this picture is a tree of its own, and putting it on the screen takes the UI thread a tenth of a second and more: the clock waits.
     const off = onceDrawn(() => { run(p, 0, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGone(); }); shield.current?.(); });
@@ -494,7 +513,7 @@ function FallingSheet({ leaving, onGone }: { leaving: Leaving; onGone: () => voi
     <View testID="sheet-leaving" pointerEvents="box-none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
       <View testID="sheet-leaving-picture" pointerEvents="none" style={styles.overlay}>
         <Scrim opacity={p} />
-        <Animated.View style={[styles.dock, { transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [leaving.height ?? window.height, leaving.y] }) }] }]}>
+        <Animated.View style={[styles.dock, { bottom: lift, transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [leaving.height === undefined ? window.height : leaving.height + lift, leaving.y] }) }] }]}>
           <Frosted leaving={leaving}><SheetFrame {...leaving.frame} startAtY={leaving.scroll} /></Frosted>
         </Animated.View>
       </View>
@@ -524,10 +543,12 @@ export function DialogCard(props: DialogFrameProps) {
       return true;
     },
     back: () => {
+      follow();
       setOff?.scrim.current?.(1, motion.scrimFadeMs, EASE);
       run(p, 1, motion.dialog.popMs, motion.dialog.easing);
     },
   });
+  const { lift, follow } = useStandingLift(fall.left);
   const last = useRef<{ frost?: KeptFrost | null }>({});
   const hold = useMemo(() => holdIn(last), []);
   const heading = useLayerFocus(true, upMs(motion.dialog.popMs));
@@ -535,8 +556,8 @@ export function DialogCard(props: DialogFrameProps) {
   const shown = useRef(motion.dialog.popMs === 0 ? 1 : 0);
   useEffect(() => { const id = p.addListener(({ value }) => { shown.current = value; }); return () => p.removeListener(id); }, [p]);
   // Closed inside the short wait for its frost it was never on the screen: a copy that goes would be a flash of it (UI-1170).
-  useLeaving(() => (fall.left() || gate?.waiting() ? null : { dialog: true, shown: shown.current, y: 0, scroll: 0, ...last.current, frame: { children: props.children, actions: props.actions } }));
-  return <FrostGateContext.Provider value={gate}><FrostHoldContext.Provider value={hold}><LayerHeadingContext.Provider value={heading}><DialogFrame {...props} p={p} caught={fall.left} /></LayerHeadingContext.Provider></FrostHoldContext.Provider></FrostGateContext.Provider>;
+  useLeaving(() => (fall.left() || gate?.waiting() ? null : { dialog: true, shown: shown.current, y: 0, scroll: 0, lift, ...last.current, frame: { children: props.children, actions: props.actions } }));
+  return <FrostGateContext.Provider value={gate}><FrostHoldContext.Provider value={hold}><LayerHeadingContext.Provider value={heading}><KeptLiftContext.Provider value={lift}><DialogFrame {...props} p={p} caught={fall.left} /></KeptLiftContext.Provider></LayerHeadingContext.Provider></FrostHoldContext.Provider></FrostGateContext.Provider>;
 }
 
 function GoingDialog({ leaving, onGone }: { leaving: Leaving; onGone: () => void }) {

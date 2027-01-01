@@ -63,8 +63,13 @@ async function writeOnce(uid, setId) {
     await require('../spotifySessionPlaylist').rewriteSessionPlaylist(user, uris);
   } catch (e) {
     const status = e?.statusCode ?? e?.response?.status ?? null;
-    if (status === 429) holdUntil = Date.now() + Math.min(HOLD_MAX_MS, parseRetryAfterMs(e.response?.headers) ?? HOLD_DEFAULT_MS);
-    console.warn(`[tailPlaylist] rewrite failed op=${e?.op ?? '?'} status=${status ?? ''}`);
+    let held = ''; // F-17: a 429's hold is said with it
+    if (status === 429) {
+      const ms = Math.min(HOLD_MAX_MS, parseRetryAfterMs(e.response?.headers) ?? HOLD_DEFAULT_MS);
+      holdUntil = Date.now() + ms;
+      held = ` held=${Math.ceil(ms / 1000)}s retry-after=${e.response?.headers?.['retry-after'] === undefined ? 'no' : 'yes'}`;
+    }
+    console.warn(`[tailPlaylist] rewrite failed op=${e?.op ?? '?'} status=${status ?? ''}${held}`);
   }
 }
 

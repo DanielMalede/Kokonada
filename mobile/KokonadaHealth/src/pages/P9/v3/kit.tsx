@@ -4,8 +4,8 @@
 // builds from these, so a list looks the same on every page of it. The shared parts (BackBar, SheetHead, SectionHead,
 // ToggleRow, Segmented, Glyph, the switch track) come from app/ui/primitives; this file only draws what they do not.
 import React, { useContext } from 'react';
-import { FlatList, View, type ListRenderItem, type StyleProp, type ViewStyle } from 'react-native';
-import { GlassPanel, useGlassScroll } from '../../../design/pg/glass/GlassPanel';
+import { FlatList, View, type ListRenderItem, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native';
+import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { GlassScrollView } from '../../../design/pg/glass/GlassScrollView';
 import { PGText } from '../../../design/pg/components/PGText';
 import { PGGlyph } from '../../../design/pg/components/PGGlyph';
@@ -153,6 +153,9 @@ export function PageScroll({ children, testID, covered = false, top, footer, gap
   );
 }
 
+/** The list's own scroll: the glass in it follows its offset on the UI thread. One function for all of them: another would mount another scroll. */
+const glassList = (props: ScrollViewProps) => <GlassScrollView {...props} fadeTop={SCROLL_TOP_FADE} />;
+
 /**
  * The same page as PageScroll for a long list that must open fast (the open-source licences): a virtualised FlatList with the
  * page's start, edges, fade and gap; `header` is drawn first (the back bar, the title, what comes before the rows), `footer` last.
@@ -161,17 +164,15 @@ export function PageList<T>({ data, renderItem, keyExtractor, header, footer, te
   data: readonly T[]; renderItem: ListRenderItem<T>; keyExtractor: (item: T, index: number) => string;
   header?: React.ReactElement; footer?: React.ReactElement; testID?: string; gap?: number;
 }) {
-  const glassScroll = useGlassScroll();
   const banner = useContext(BannerContext);
   const start = banner ? UNDER_BANNER_DP : layout.screenTop;
   return (
     <EnterView testID={testID}>
       <FlatList
-        {...glassScroll} data={data} renderItem={renderItem} keyExtractor={keyExtractor}
+        testID="page-list" renderScrollComponent={glassList} data={data} renderItem={renderItem} keyExtractor={keyExtractor}
         ListHeaderComponent={header} ListFooterComponent={footer}
         initialNumToRender={8} maxToRenderPerBatch={8} updateCellsBatchingPeriod={32} windowSize={5} removeClippedSubviews
         keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flex: 1, marginTop: SCROLL_TOP_CLEAR }}
-        fadingEdgeLength={{ start: SCROLL_TOP_FADE, end: 0 }}
         contentContainerStyle={{ paddingTop: start - SCROLL_TOP_CLEAR, paddingHorizontal: layout.screenX, paddingBottom: space.s40, gap }}
       />
     </EnterView>

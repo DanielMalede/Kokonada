@@ -427,7 +427,7 @@ function emitToUser(socket, event, payload) {
 // genre-less tracks (the mixer treats them as "looser", not outliers).
 // `maxIds` (a plan step of "כמה גיוון" only) limits the ids read to one /artists request: every track's lead artist first, then the
 // others in order, so no track leaves the pool for the number of artists it names (RA-313). Without it every id is read, as always.
-async function tagSpotifyDiscovery(accessToken, tracks, maxIds = null) {
+async function tagSpotifyDiscovery(accessToken, tracks, maxIds = null, until = null) {
   const list = Array.isArray(tracks) ? tracks : [];
   const idsByTrack = list.map((t) => (t.artists || []).map((a) => a.id).filter(Boolean));
   const ordered = maxIds ? [...idsByTrack.map((ids) => ids[0]).filter(Boolean), ...idsByTrack.flatMap((ids) => ids.slice(1))] : idsByTrack.flat();
@@ -435,7 +435,7 @@ async function tagSpotifyDiscovery(accessToken, tracks, maxIds = null) {
 
   let genreMap = {};
   if (allIds.length) {
-    try { genreMap = await spotify.getArtistsGenres(accessToken, allIds); }
+    try { genreMap = await spotify.getArtistsGenres(accessToken, allIds, ...(until ? [{ until }] : [])); }
     catch (e) { log(`[generate] artist-genre tagging failed: ${e.message}`); }
   }
 
@@ -490,7 +490,7 @@ async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, excl
     const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}), ...(slope ? { slope } : {}), ...(run?.deadlineAt ? { deadlineAt: run.deadlineAt } : {}) });
     if (signal?.aborted) return []; // the pass was cut: what it gathered is not tagged, and nothing more is asked
     stamp(Date.now()); // the genre tagging is the pass's last request
-    const tagged = await tagSpotifyDiscovery(accessToken, raw, slope || (variety && variety !== 'middle') ? ARTIST_IDS_PER_REQUEST : null);
+    const tagged = await tagSpotifyDiscovery(accessToken, raw, slope || (variety && variety !== 'middle') ? ARTIST_IDS_PER_REQUEST : null, run?.deadlineAt);
     return personalizeWhitelist(tagged, {
       genreSet:       musicProfile.genreSet,
       knownArtistIds: musicProfile.knownArtistIds,

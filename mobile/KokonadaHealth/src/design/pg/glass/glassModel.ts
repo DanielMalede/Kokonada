@@ -144,10 +144,18 @@ function scrimAlpha(t: PGEnv['t'], look: LookName, fill: Fill, palette: Palette 
   return result;
 }
 
-/** The scrim colour of a look (the blur fill or the fallback fill) in a theme: the ground at the least alpha that holds text over this palette's ink. */
+/**
+ * A tile that paints its own scrim may stand on a frosted sheet and not on the ink (RA-12). The sheet's scrim brings its ground down to what
+ * text stands on the sheet itself; the tile's fill lies over that, and the neutral palette's scrim alone (0.021) left text.3 under 4.5:1 there.
+ * The most the whole stack asks for over any screen is 0.0306 (a search by sixteenths of each channel); by day the fill is light enough.
+ */
+const SHEET_TILE_SCRIM: Record<Theme, number> = { night: 0.035, day: 0 };
+
+/** The scrim colour of a look (the blur fill or the fallback fill) in a theme: the ground at the least alpha that holds text over this palette's ink, and for a panel with the blur fill over a frosted sheet too. */
 export function glassScrim(t: PGEnv['t'], look: LookName, palette?: Palette, levels: TextLevels = PANEL_TEXT, mk = 1): Colour {
   const fill = (look === 'blur' ? t.glass.fill : t.glass.fallbackFill) as Fill;
-  return { hex: t.ground.hex, alpha: scrimAlpha(t, look, fill, palette, levels, mk) };
+  const onSheet = look === 'blur' && levels.includes(3) ? SHEET_TILE_SCRIM[themeOf(t)] : 0;
+  return { hex: t.ground.hex, alpha: Math.max(onSheet, scrimAlpha(t, look, fill, palette, levels, mk)) };
 }
 
 export function glassSpec(env: Pick<PGEnv, 't' | 'blur'> & { palette?: Palette; mk?: number }, usage: GlassUsage): GlassSpec {

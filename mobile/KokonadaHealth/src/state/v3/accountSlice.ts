@@ -23,6 +23,7 @@ import type { AppServices, AppState, ReturnPoint, Screen, Sheet, Toast } from '.
 import type { OnPhoneExport } from '../../storage/wordsStore';
 import { exportKey, OWED_LEFT_KEY } from './accountKeys';
 import { legalKeeper, NOTHING_DUE } from './legalVersions';
+import { openKind } from './openSheet';
 
 /** Where sign-in leads (designer round 2, item 11): connect while the phone has the device layer and Spotify is not
  *  connected (the rule onboarding's end uses), so the first set does not fail for want of a provider; else the board. */
@@ -380,10 +381,12 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   const fileOut = async (how: 'save' | 'share'): Promise<DeviceResult> => {
     if (get().expireExport()) return 'gone';
     const { handle } = get().exportView;
+    const from = openKind(get());
     if (!handle || !svc.phone) return 'unsupported';
     if (!provenFor(handle)) {
       const lock = svc.appLock;
       if (!lock || (await lock.canAuthenticate()) !== 'ok') {
+        if (from && openKind(get()) !== from) return 'cancelled'; // its sheet was closed meanwhile: no password is asked for (RA-15)
         if (!reachable()) { toast('notme.offline'); return 'cancelled'; }
         if (get().exportView.handle !== handle) return 'cancelled';
         asked = { how, handle };
@@ -410,7 +413,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (r.code !== 'CANCELLED') toast(r.code === 'NETWORK' ? 'notme.offline' : 'bio.failed');
       return 'cancelled';
     }
-    if (get().sheet?.kind !== 'expauth') { asked = null; return 'cancelled'; } // closed while it was checked: a cancel
+    if (openKind(get()) !== 'expauth') { asked = null; return 'cancelled'; } // closed while it was checked: a cancel
     asked = null;
     set({ sheet: { kind: 'exp' } });
     if (get().expireExport()) { toast('exp.gone'); return 'ready'; }
@@ -492,14 +495,14 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       toast('su.nothing');
       return { stop: 'cancelled' };
     }
-    if (get().sheet?.kind !== kind) return { stop: 'cancelled' }; // closed while the phone was asking
+    if (openKind(get()) !== kind) return { stop: 'cancelled' }; // closed while the phone was asking
     get().requestStepUp(action, { kind }, again);
     return { stop: 'stepup' };
   };
-  const googleIdle = (err: GoogleLinkErr | null = null) => set((s) => ({ googleLink: { busy: false, err: s.sheet?.kind === 'glinkacct' ? err : null } }));
+  const googleIdle = (err: GoogleLinkErr | null = null) => set((s) => ({ googleLink: { busy: false, err: openKind(s) === 'glinkacct' ? err : null } }));
   /** The account says it now, and the sheet or dialog that asked is done. */
   const googleNow = (on: boolean, kind: 'glinkacct' | 'gunlink') => set((s) => ({
-    session: s.session && { ...s.session, googleLinked: on }, googleLink: { busy: false, err: null }, sheet: s.sheet?.kind === kind ? null : s.sheet,
+    session: s.session && { ...s.session, googleLinked: on }, googleLink: { busy: false, err: null }, sheet: openKind(s) === kind ? null : s.sheet,
   }));
   /** Whether this account can have a Google sign-in added at all. */
   const canLink = (s: AccountSession | null): s is AccountSession => !!svc.emailAccounts && s?.kind === 'email';
@@ -783,6 +786,10 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const sess = get().session;
       if (!p || !sess) return 'failed';
       const again = () => get().deleteAccount(opts);
+      // The dialog it is asked in, if any ("try now" on the waiting page has none). Closed before anything left the phone, nothing does (RA-14).
+      const dialog = openKind(get()) === 'del' ? get().sheet : null;
+      const left = () => !!dialog && !(openKind(get()) && get().sheet === dialog);
+      const notSent = () => { set({ stepUpToken: null }); toast('del.notConfirmed'); return 'cancelled' as const; };
       // "לנסות עכשיו" on a queued one: a try that fails leaves it queued, on the phone and on the screen.
       const held = queuedAs?.accountId === sess.id ? queuedAs : null;
       const waiting = held && get().deletion.phase === 'queued' ? get().deletion : null;
@@ -793,6 +800,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         const ok = await askPhone(svc.appLock, 'bio.del');
         if (ok === 'cancel') toast('del.notConfirmed'); // prototype L909
         if (ok !== 'ok') return ok === 'cancel' ? 'cancelled' : 'failed';
+        if (left()) return notSent();
         const since = waiting?.since ?? now().toISOString();
         const id = held?.id ?? newId();
         if (!(await queueDeletion(sess.id, id, since, !!held || tried === sess.id))) { set({ deletion: waiting ?? { ...IDLE_DELETION, phase: 'failed' } }); return 'failed'; }
@@ -805,6 +813,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       }
       const got = await proofFor('delete', { kind: 'del' }, opts, again);
       if ('stop' in got) return got.stop;
+      if (left()) return notSent();
       set({ deletion: { ...IDLE_DELETION, phase: 'busy' } });
       const before = tried;
       const remark = (tries = waiting?.tries ?? 0) => { if (waiting && held) markQueued(held, waiting.since ?? now().toISOString(), tries); };
@@ -832,6 +841,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (waiting) void get().requeueDeletion(); // a queue lost while this try was out was not made again then
       if (r.code === 'CANCELLED') { toast('del.notConfirmed'); return 'cancelled'; }
       if (r.code === 'WRONG_PASSWORD' || r.code === 'RATE_LIMITED') return wrongOrLocked(r.code);
+      // Its dialog was closed meanwhile: nothing was deleted, and no code is asked for in its place.
+      if (r.code === 'STEPUP_REQUIRED' && left()) return notSent();
       if (r.code === 'STEPUP_REQUIRED') { get().requestStepUp('delete', { kind: 'del' }, again); return 'stepup'; }
       if (!waiting) set({ deletion: { ...IDLE_DELETION, phase: 'failed' } });
       return 'failed';
@@ -915,12 +926,12 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       asked = null;
       if (!reachable()) { set({ exportView: { phase: 'idle', handle: null, sizeLabel: null } }); return 'offline'; }
       // L817: a file that is ready after its sheet was closed is said in a toast; the sheet is not opened again.
-      const wasOpen = get().sheet?.kind === 'exp';
+      const from = openKind(get());
       const got = await proofFor('export', { kind: 'exp' }, opts, () => get().exportAll(opts));
       if ('stop' in got) return got.stop === 'needs_connection' || got.stop === 'no_lock_offline' ? 'offline' : got.stop === 'failed' ? 'failed' : got.stop;
       const provenAt = clocks();
       const who = get().session?.id;
-      const asking = get().sheet?.kind; // the sheet, or the dialog that took the password
+      const asking = openKind(get()); // the sheet, or the dialog that took the password
       const run = ++exportRun;
       const epoch = exportEpoch;
       set({ exportView: { phase: 'busy', handle: null, sizeLabel: null } });
@@ -932,9 +943,9 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         if (run === exportRun) { void svc.phone?.clearShared?.().catch(() => undefined); set({ exportView: NO_EXPORT }); }
         return 'failed';
       }
+      const open = openKind(get());
+      const closed = (!!from || !!asking) && open !== 'exp' && (!open || open !== asking);
       if (r.ok) {
-        const open = get().sheet?.kind;
-        const closed = (wasOpen || !!asking) && open !== 'exp' && (!open || open !== asking);
         exportUntil = now().getTime() + EXPORT_WAITS_MS;
         proven = { handle: r.data.handle, at: provenAt };
         // MB-805: a phone that cannot write this down still has the copy; only the next start does not know of it.
@@ -947,6 +958,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         set({ exportView: { phase: 'idle', handle: null, sizeLabel: null } });
         if (r.code === 'CANCELLED') { toast('exp.notConfirmed'); return 'cancelled'; }
         if (r.code !== 'STEPUP_REQUIRED') return wrongOrLocked(r.code) as ExportOutcome;
+        // RA-9: the password dialog was cancelled while the server looked: no code is asked for in its place.
+        if (closed && (from === 'expauth' || asking === 'expauth')) { toast('exp.notConfirmed'); return 'cancelled'; }
         get().requestStepUp('export', { kind: 'exp' }, () => get().exportAll(opts));
         return 'stepup';
       }
@@ -1048,7 +1061,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (r.code === 'WRONG_PASSWORD') return 'wrong';
       if (r.code === 'WEAK_PASSWORD') return 'weak';
       if (r.code === 'RATE_LIMITED') return 'locked';
-      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'pwchg') { // the server knows better whether this phone is new
+      if (r.code === 'STEPUP_REQUIRED' && openKind(get()) === 'pwchg') { // the server knows better whether this phone is new
         get().requestStepUp('password', { kind: 'pwchg' }, () => get().changePassword(current, next));
         return 'stepup';
       }
@@ -1075,7 +1088,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (r.code === 'GOOGLE_ACCOUNT') return 'google';
       if (r.code === 'RATE_LIMITED') return 'locked';
       if (r.code === 'SENDS_LIMITED') return 'sends';
-      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'emchg') {
+      if (r.code === 'STEPUP_REQUIRED' && openKind(get()) === 'emchg') {
         get().requestStepUp('email', { kind: 'emchg' }, () => get().requestEmailChange(current, newEmail));
         return 'stepup';
       }
@@ -1097,7 +1110,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       linkCode = !r.ok && gate.stepUpToken && LINK_NOT_SENT.has(r.code) ? { accountId: who.id, token: gate.stepUpToken } : null;
       if (get().session?.id !== who.id) { googleIdle(); return 'failed'; }
       if (r.ok) { googleNow(true, 'glinkacct'); toast('glink.done'); return 'ok'; }
-      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'glinkacct') {
+      if (r.code === 'STEPUP_REQUIRED' && openKind(get()) === 'glinkacct') {
         googleIdle();
         get().requestStepUp('google_link', { kind: 'glinkacct' }, () => get().linkGoogle());
         return 'stepup';
@@ -1112,7 +1125,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const who = get().session;
       if (!p?.unlinkGoogle || !canLink(who)) return 'failed';
       if (get().googleLink.busy) return 'busy';
-      const shut = (key: StrKey) => { set((s) => ({ googleLink: { busy: false, err: null }, sheet: s.sheet?.kind === 'gunlink' ? null : s.sheet })); toast(key); };
+      const shut = (key: StrKey) => { set((s) => ({ googleLink: { busy: false, err: null }, sheet: openKind(s) === 'gunlink' ? null : s.sheet })); toast(key); };
       if (!reachable()) { shut('gunlink.offline'); return 'offline'; }
       set({ googleLink: { busy: true, err: null } });
       const gate = await googleGate('google_unlink', () => get().unlinkGoogle()).catch(() => ({ stop: 'cancelled' as const }));
@@ -1121,7 +1134,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       set({ stepUpToken: null });
       if (get().session?.id !== who.id) { googleIdle(); return 'failed'; }
       if (r.ok) { googleNow(false, 'gunlink'); toast('gunlink.done'); return 'ok'; }
-      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'gunlink') {
+      if (r.code === 'STEPUP_REQUIRED' && openKind(get()) === 'gunlink') {
         googleIdle();
         get().requestStepUp('google_unlink', { kind: 'gunlink' }, () => get().unlinkGoogle());
         return 'stepup';
@@ -1322,11 +1335,12 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async writeSupport(kind) {
+      const from = openKind(get());
       const addr = t('support.address', lang());
       const subject = t(kind === 'abuse' ? 'support.subjectAbuse' : kind === 'rights' ? 'rights.subject' : 'support.subject', lang());
       // The owner's address is not set yet (a bracketed placeholder): it is never handed to a mail app.
       const sent = addressIsSet(addr) && svc.phone ? await svc.phone.openMail(addr, subject, svc.phone.supportDetails()) : false;
-      if (!sent) set({ sheet: { kind: 'nomail' } });
+      if (!sent && (!from || openKind(get()) === from)) set({ sheet: { kind: 'nomail' } }); // not over a sheet that was closed meanwhile (RA-15)
       return sent;
     },
 

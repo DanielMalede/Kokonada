@@ -2,7 +2,7 @@
 // carries. Night and day, Hebrew and English are four mounts of this one component; the design lab draws each of the four.
 // It is a specimen, not a product screen: the words are synthetic (galleryCopy.ts), and nothing it does leaves the screen.
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { PrimaryButton, QuietButton, SecondaryButton } from '../components/Buttons';
 import { ErasureDialog } from '../components/ErasureDialog';
@@ -14,7 +14,7 @@ import { Sheet } from '../components/Sheet';
 import { TabBar } from '../components/TabBar';
 import { Toggle } from '../components/Toggle';
 import { GlassPanel } from '../glass/GlassPanel';
-import { useGlassScroll } from '../glass/GlassPanel';
+import { GlassScrollView } from '../glass/GlassScrollView';
 import { ScreenSurface, type SurfaceMood } from '../surface/ScreenSurface';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
@@ -80,7 +80,7 @@ export function ComponentGallery({ lang, topInset = 0, mood }: { lang: Lang; top
         </>
       )}
     >
-      <SurfaceScroll testID="gallery.scroll" contentContainerStyle={[styles.content, { direction, paddingTop: topInset + PAD.gap }]} showsVerticalScrollIndicator={false}>
+      <GlassScrollView testID="gallery.scroll" contentContainerStyle={[styles.content, { direction, paddingTop: topInset + PAD.gap }]} showsVerticalScrollIndicator={false}>
         <PGText step="title" accessibilityRole="header">{c.title}</PGText>
 
         <Section id="buttons" title={c.buttons}>
@@ -150,15 +150,10 @@ export function ComponentGallery({ lang, topInset = 0, mood }: { lang: Lang; top
         <Section id="erasure" title={c.erasure}>
           <SecondaryButton testID="gallery.openErasure" label={c.openErasure} onPress={() => setErasure(true)} />
         </Section>
-      </SurfaceScroll>
+      </GlassScrollView>
 
     </ScreenSurface>
   );
-}
-
-/** The gallery's list: a ScrollView that tells the glass tiles in it when it scrolls. */
-function SurfaceScroll(props: React.ComponentProps<typeof ScrollView>) {
-  return <ScrollView {...props} {...useGlassScroll()} />;
 }
 
 const styles = StyleSheet.create({

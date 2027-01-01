@@ -49,6 +49,8 @@ export const GEN_BUSY_RETRY_MS: readonly number[] = [15_000, 45_000];
 export const OTHER_SET_LOOK_MS = 60_000;
 /** MB-1010 (RA-2): a set that a retry builds this long after the press waits for a press before it plays. PROPOSED number. */
 export const AUTO_PLAY_MS = 180_000;
+/** RA-11: an old set's music is paused this long after the new one failed, and no later: by then the person may have put it on. */
+export const OLD_MUSIC_MS = 60_000;
 /** Socket ack deadline for the v3 set events (client side). */
 export const ACK_TIMEOUT_MS = 10_000;
 /** A-03: every hit box is at least this many dp. */

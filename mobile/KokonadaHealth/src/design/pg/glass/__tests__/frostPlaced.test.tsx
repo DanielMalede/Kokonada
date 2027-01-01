@@ -10,7 +10,8 @@ import { Toast } from '../../components/Toast';
 import { SystemInsetsContext } from '../../../v2/insets/systemInsets';
 import { ScreenSurface } from '../../surface/ScreenSurface';
 import { FROST_CEILING_MS } from '../frostFirst';
-import { liesIn } from './__fixtures__/fabric';
+import { GlassPanel } from '../GlassPanel';
+import { liesIn, surfaceWith } from './__fixtures__/fabric';
 
 jest.mock('@shopify/react-native-skia', () => ({ ...require('../../__tests__/__fixtures__/skiaMock').skiaMock(), makeImageFromView: () => Promise.resolve({ dispose: () => undefined }) }));
 jest.mock('../frost', () => ({ ...jest.requireActual('../frost'), makeFrost: () => ({ uri: 'data:image/png;base64,AAAA', width: 390, height: 844, cols: 1, rows: 1, pixels: new Uint8Array([0, 0, 0, 255]) }) }));
@@ -103,6 +104,44 @@ describe('the frost on the real surface', () => {
     rests[panel] = lifted;
     rerender(m, on(el(), 300), { blur: true });
     expect(flat(byTestId(m.root, 'glass.frost.picture').props.style)).toMatchObject(offsetsOf(lifted));
+  });
+
+  it('a finger that moves the sheet while it is asked for in the window: no picture at a place on the way, and the right one once it stands (RA-13)', async () => {
+    refuses = true;
+    const [, panel, rest, el] = LAYERS[0];
+    const m = await open(panel, rest, el());
+    for (let drag = 200; drag > 0; drag -= 20) {
+      moving = drag;
+      act(() => { jest.advanceTimersByTime(100); });
+      expect(has(m, 'glass.frost')).toBe(false);
+    }
+    moving = 0;
+    act(() => { jest.advanceTimersByTime(300); });
+    expect(flat(byTestId(m.root, 'glass.frost.picture').props.style)).toMatchObject(offsetsOf(rest));
+  });
+
+  it('a sheet that never stands is not asked about for ever, and keeps its solid fill', async () => {
+    refuses = true;
+    const [, panel, rest, el] = LAYERS[0];
+    const m = await open(panel, rest, el());
+    for (let i = 0; i < 100; i++) { moving = i; act(() => { jest.advanceTimersByTime(100); }); }
+    native.measureInWindow.mockClear();
+    moving = 0;
+    act(() => { jest.advanceTimersByTime(5000); });
+    expect(native.measureInWindow).not.toHaveBeenCalled();
+    expect(has(m, 'glass.frost')).toBe(false);
+  });
+
+  it.each([['a surface with no view of its own', () => null, 1], ['a surface whose view answers', undefined, 0]] as const)('%s: an overlay that will get no frost for it says so, once, and not before it is laid out (RA-13)', (_name, noRoot, times) => {
+    const { Surface } = surfaceWith(noRoot ? { root: noRoot } : {});
+    rests['p'] = [0, 0, 390, 300];
+    const el = <Surface><GlassPanel usage="sheets" radius={28} testID="p"><View /></GlassPanel></Surface>;
+    const m = mount(el, { blur: true });
+    const notPlaced = () => lines().filter((l) => l.startsWith('[koko-frost] not placed'));
+    expect(notPlaced()).toHaveLength(0);
+    for (let i = 0; i < 2; i++) act(() => byTestId(m.root, 'p').props.onLayout({ nativeEvent: { layout: { width: 390, height: 300 + i } } }));
+    rerender(m, el, { blur: true });
+    expect(notPlaced()).toEqual(Array(times).fill('[koko-frost] not placed: sheets'));
   });
 
   it('a layer that has gone asks for no place', async () => {

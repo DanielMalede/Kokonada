@@ -3,6 +3,7 @@
 import { accountHarness, FakeLocal } from './__fixtures__/accountHarness';
 import { endKey, setKey } from '../accountKeys';
 import { AUTO_PLAY_MS } from '../../../app/params';
+import type { HttpMethod } from '../../../app/ports/http';
 
 type Harness = Awaited<ReturnType<typeof accountHarness>>;
 const SEC = 1_000;
@@ -119,7 +120,7 @@ it.each(['a 429', 'no answer'])('the old set cannot be read (%s): no storm of re
   if (how === 'a 429') w.srv.limited = 60;
   else { // the socket works, and only this read is lost (RA-10)
     const http = w.srv.http.request;
-    w.srv.http.request = (async (m: string, p: string, ...r: never[]) => (p.startsWith('/api/sets/') ? { ok: false, error: 'network error' } : http(m, p, ...r))) as never;
+    w.srv.http.request = (async (m: HttpMethod, p: string, ...r: never[]) => (p.startsWith('/api/sets/') ? { ok: false, error: 'network error' } : http(m, p, ...r))) as never;
   }
   w.store.setState({ orphanSet: null });
   const real = w.svc.set.start.bind(w.svc.set);

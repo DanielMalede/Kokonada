@@ -6,13 +6,13 @@ import { byTestId, mount } from '../../../design/pg/__tests__/__fixtures__/rende
 import { ErasureDialog as DesignDialog } from '../../../design/pg/components/ErasureDialog';
 import { Sheet as DesignSheet } from '../../../design/pg/components/Sheet';
 import { FROST_CEILING_MS } from '../../../design/pg/glass/frostFirst';
-import { GlassSinkContext, type GlassSink } from '../../../design/pg/glass/GlassPanel';
+import { surfaceWith } from '../../../design/pg/glass/__tests__/__fixtures__/fabric';
 import { Dialog } from '../forms';
 import { Sheet, SystemSheet, UiProvider } from '../primitives';
 
 jest.mock('@shopify/react-native-skia', () => ({ ...require('../../../design/pg/__tests__/__fixtures__/skiaMock').skiaMock(), makeImageFromView: () => new Promise(() => undefined) }));
 const noop = () => undefined;
-const sink: GlassSink = { set: () => true, remove: noop, origin: () => ({ x: 0, y: 0 }), backdrop: () => ({ name: 'screen' }) as never };
+const { Surface } = surfaceWith();
 
 const LAYERS: [string, number, boolean, () => React.ReactElement][] = [
   ['the app\'s sheet', 380, true, () => <Sheet onClose={noop}><Text>a</Text></Sheet>],
@@ -28,7 +28,7 @@ describe.each(LAYERS)('%s', (_name, ms, waits, el) => {
   afterEach(() => { timing.mockRestore(); jest.useRealTimers(); });
 
   it('and its scrim start in the same turn, once each', () => {
-    const m = mount(<UiProvider theme="night" lang="he"><GlassSinkContext.Provider value={sink}>{el()}</GlassSinkContext.Provider></UiProvider>, { blur: true });
+    const m = mount(<UiProvider theme="night" lang="he"><Surface>{el()}</Surface></UiProvider>, { blur: true });
     expect(timing).not.toHaveBeenCalled();
     if (ms === 380) act(() => byTestId(m.root, 'sheet-body').props.onLayout({ nativeEvent: { layout: { height: 240 } } }));
     if (waits) {

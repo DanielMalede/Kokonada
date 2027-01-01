@@ -67,7 +67,8 @@ export const GlassScrollView = React.forwardRef<ScrollView, GlassScrollViewProps
     sink?.moved?.();
   };
 
-  const tell = useCallback((nativeEvent: NativeScrollEvent) => onScroll?.({ nativeEvent } as NativeSyntheticEvent<NativeScrollEvent>), [onScroll]);
+  // With its time: a virtualised list works out its speed from it.
+  const tell = useCallback((nativeEvent: NativeScrollEvent) => onScroll?.({ nativeEvent, timeStamp: Date.now() } as NativeSyntheticEvent<NativeScrollEvent>), [onScroll]);
   const heard = onScroll !== undefined;
   const handler = useAnimatedScrollHandler((e) => {
     'worklet';

@@ -75,15 +75,17 @@ function spaceArtists(tracks, { before = [], cap = ARTIST_CAP_SET } = {}) {
 /**
  * `list`, which a song that holds the last place follows: when its end and that song would be back to back by one artist, its
  * end goes to the latest earlier place where it meets no song of that artist. The list as it was when there is no such place.
+ * `before` are the songs ahead of the list, which keep their places.
  */
-function clearOfLast(list, last) {
+function clearOfLast(list, last, before = []) {
   const a = artistOf(last);
   const end = list[list.length - 1];
   if (!end || a === null || artistOf(end) !== a) return list;
   const others = list.slice(0, -1);
   if (!others.length || artistOf(others[others.length - 1]) === a) return list;
   for (let at = others.length - 1; at >= 0; at -= 1) {
-    if ((at === 0 || artistOf(others[at - 1]) !== a) && artistOf(others[at]) !== a) return [...others.slice(0, at), end, ...others.slice(at)];
+    const previous = at > 0 ? others[at - 1] : before[before.length - 1];
+    if (artistOf(previous) !== a && artistOf(others[at]) !== a) return [...others.slice(0, at), end, ...others.slice(at)];
   }
   return list;
 }

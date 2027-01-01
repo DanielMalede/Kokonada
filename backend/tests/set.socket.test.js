@@ -112,6 +112,25 @@ test('set_start while the shared Spotify pause is on: PROVIDER_DOWN with the wai
   }
 });
 
+// F-17: a refused set_start left no trace on the server. One line, the code alone.
+test('a refused set_start is one log line with its code; an accepted one is none', async () => {
+  const { userId } = await makeUser();
+  const gen = jest.spyOn(biometric, 'startSetGeneration').mockImplementation(async () => {});
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  const lines = () => warn.mock.calls.map((c) => c.join(' ')).filter((l) => l.startsWith('[set] set_start'));
+  const start = (reqId) => ({ v: 3, reqId, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' });
+  try {
+    expect(await connect(userId).call('set_start', start(71))).toMatchObject({ ok: true });
+    expect(lines()).toEqual([]);
+    expect(await connect(userId, { provider: null }).call('set_start', start(72))).toEqual({ ok: false, code: 'NO_PROVIDER' });
+    expect(await connect(userId).call('set_start', null)).toEqual({ ok: false, code: 'BAD_PAYLOAD' });
+    expect(lines()).toEqual(['[set] set_start refused: NO_PROVIDER', '[set] set_start refused: BAD_PAYLOAD']);
+  } finally {
+    warn.mockRestore();
+    gen.mockRestore();
+  }
+});
+
 test('an internal fault answers SERVER_ERROR and never its text; an event without an ack function is dropped', async () => {
   const { userId } = await makeUser();
   const boom = jest.spyOn(engine, 'steer').mockRejectedValue(new Error('secret internal detail'));

@@ -17,7 +17,7 @@ import { NO_ANSWER } from '../../app/spotifyPlayer';
 import { newId } from '../../app/ids';
 import { within } from '../../app/within';
 import {
-  BUILD_CEILING_MS, BUILD_WATCHDOG_MS, OTHER_SET_LOOK_MS, EXT_NOTE_MS, GEN_ASK_AGAIN_MS, AUTO_PLAY_MS, GEN_BUSY_RETRY_MS, GEN_OFF_GRACE_MS, GEN_REPEAT_MS, GEN_SLOW_MS, GEN_STEP_2_MS,
+  BUILD_CEILING_MS, BUILD_WATCHDOG_MS, OTHER_SET_LOOK_MS, EXT_NOTE_MS, GEN_ASK_AGAIN_MS, AUTO_PLAY_MS, GEN_BUSY_RETRY_MS, OLD_MUSIC_MS, GEN_OFF_GRACE_MS, GEN_REPEAT_MS, GEN_SLOW_MS, GEN_STEP_2_MS,
   LATE_PAUSE_MS, PAUSE_ASK_AGAIN_MS, PAUSE_END_MIN, SET_PLAYING_RETRY_MS,
 } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
@@ -1002,6 +1002,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (st.phase !== 'building') { repeatTimer = stopTimer(repeatTimer); ceilingTimer = stopTimer(ceilingTimer); stepTimer = stopTimer(stepTimer); }
         armOff();
         armBusy();
+        if (st.phase === 'failed') failedAt = lockClock();
         quietOld();
         if (st.phase !== 'ready' && get().genReady) setS({ genReady: false });
         if (st.phase !== 'building') waits = waits && st.phase === 'ready';
@@ -1073,23 +1074,40 @@ export function createAppStore(svc: AppServices): AppStore {
         return { at: h.at, songs: Array.isArray(h.songs) ? h.songs.filter((u): u is string => typeof u === 'string') : [] };
       } catch { return { songs: [] }; }
     };
-    /** RA-6: the songs of the old set that a press ended. Its music gives way to the new set's; when that one fails, it is paused. */
+    /** RA-6: the songs of the old set that a press ended. Its music gives way to the new set's; when that one fails, it is paused. Music
+     *  the person put on is never paused: only soon after the press and the failure, and not once they left the page (a decision: back on
+     *  the board the old music goes on, and they can pause it themselves). */
     let oldSongs: string[] | null = null;
+    /** The old set the last press gave up, whenever the server takes its end (RA-13). */
+    let givesWay: string | null = null;
+    let failedAt = 0;
+    /** Counts the times that music was let go of: a request from before the last one is not wanted any more (RA-14). */
+    let drops = 0;
+    const onItsWay = () => ['building', 'ready', 'failed'].includes(get().set.phase);
+    const soon = () => lockClock() - failedAt <= OLD_MUSIC_MS && lockClock() - pressedAt <= AUTO_PLAY_MS + OLD_MUSIC_MS;
+    const gaveWay = (setId: string, songs: string[]) => {
+      if (setId !== givesWay) return;
+      givesWay = null;
+      if (songs.length && onItsWay()) oldSongs = songs;
+    };
     const quietOld = () => {
-      const { phase } = get().set;
-      if (phase === 'playing') oldSongs = null;
-      if (!oldSongs || phase !== 'failed' || away) return;
+      if (!onItsWay()) { oldSongs = null; givesWay = null; drops += 1; }
+      if (!oldSongs || get().set.phase !== 'failed' || away) return;
       const songs = oldSongs;
       oldSongs = null;
-      void safe(svc.player.quiet?.(songs) ?? Promise.resolve(), undefined);
+      if (!soon()) return;
+      const asOf = drops;
+      const still = () => asOf === drops && !disposed && !away && get().set.phase === 'failed' && soon();
+      // Left while the link opened: the return, or the next failure, asks again by the same rules.
+      void safe(svc.player.quiet?.(songs, still) ?? Promise.resolve(true), true).then((asked) => { if (!asked && asOf === drops && !oldSongs) oldSongs = songs; });
     };
     /** MB-1020: this phone's own old set is ended as any set is: owed with its time until the server took it. */
     const endOld = async (setId: string) => {
-      const { at, songs } = heardOf(setId);
+      const { at } = heardOf(setId);
+      givesWay = setId;
       ends.add(accountId(), { setId, reason: 'user_stopped', ...(at ? { at } : {}) });
       if (sendingEnds) await sendingEnds; // that pass began without this end
       await sendOwedEnds();
-      if (markedSet() !== setId && songs.length) oldSongs = songs;
     };
     /** RA-3: a set left playing before this store: the server's word (H-03) decides whether there is one to end. */
     const markedSet = (): string | null => {
@@ -1224,6 +1242,7 @@ export function createAppStore(svc: AppServices): AppStore {
           const ack = await sendEnd(setId, reason, at);
           if (disposed || accountId() !== id) return;
           if (!ack.ok && !END_OVER.includes(ack.code)) continue; // still owed
+          gaveWay(setId, heardOf(setId).songs); // before its mark goes, and its songs with it
           if (markedSet() === setId) rememberSet(null);
           if (get().orphanSet === setId) setS({ orphanSet: null });
           if (ack.ok && ack.fitAsk) dispatch({ type: 'fit_due', setId });
@@ -2869,7 +2888,8 @@ export function createAppStore(svc: AppServices): AppStore {
         }
         ends.settle(accountId(), left);
         rememberSet(null);
-        if (songs.length) oldSongs = songs;
+        givesWay = left;
+        gaveWay(left, songs);
         setS({ orphanSet: null, bgKilled: null });
         toast('play.endedOther');
         otherOver();

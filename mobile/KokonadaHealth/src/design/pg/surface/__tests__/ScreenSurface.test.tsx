@@ -3,7 +3,8 @@
 import React from 'react';
 import { View } from 'react-native';
 import { act } from 'react-test-renderer';
-import { GlassPanel, GlassSinkContext, useGlassScroll, type GlassSink } from '../../glass/GlassPanel';
+import { GlassPanel, GlassSinkContext, type GlassSink } from '../../glass/GlassPanel';
+import { GlassScrollView } from '../../glass/GlassScrollView';
 import { BODY_WORDS, MOOD_ANCHORS, moodPalette, neutralPalette, type Palette } from '../../color/mood';
 import { initialMoodState, paletteOfState } from '../../color/moodField';
 import type { Ticker } from '../../ink/useInkClock';
@@ -14,13 +15,15 @@ import { Sheet } from '../../components/Sheet';
 import { ErasureDialog } from '../../components/ErasureDialog';
 import { byTestId, flat, mount, rerender } from '../../__tests__/__fixtures__/render';
 import { usePG } from '../../theme/PGProvider';
-import { liesIn, placedAt } from '../../glass/__tests__/__fixtures__/fabric';
+import { liesIn } from '../../glass/__tests__/__fixtures__/fabric';
+import { box, display, layoutOf, plates, scrollTo } from '../../glass/__tests__/__fixtures__/layout';
 import { InkCanvas } from '../../ink/InkCanvas';
 import { inkOpacity } from '../../ink/inkModel';
 import { LEGAL_SURFACE_SCREENS, SCREENS, firstPlacement, isLegalScreen, placementFor, type ScreenId } from '../screens';
 import { ScreenSurface, type SurfaceMood } from '../ScreenSurface';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
+jest.mock('react-native-reanimated', () => require('../../glass/__tests__/__fixtures__/scrollFake').reanimatedWithScroll());
 // The ink effect is a fake that compiled, so the surface draws the shader field it would on a phone; a test that wants the
 // blob fallback says so.
 const mockEffect = jest.fn();
@@ -206,22 +209,16 @@ describe('the ink field is the shader, driven by the user\'s own tap', () => {
   });
 });
 
-describe('a list in the surface tells the glass tiles in it that it scrolled (A2)', () => {
-  it('a scroll re-measures the tile, so its blur follows it', () => {
-    function List() {
-      const scroll = useGlassScroll();
-      return <View testID="list" {...scroll}><GlassPanel usage="tiles" radius={20} testID="tile"><View /></GlassPanel></View>;
-    }
-    const { root } = mount(<ScreenSurface screen="session"><List /></ScreenSurface>, { blur: true });
-    // The surface names its backdrop (glass -> surface), so a tile measures itself against that view, not the window.
-    const view = root.findAll((n) => n.props?.testID === 'tile' && n.instance && typeof n.instance.measureLayout === 'function')[0];
-    const measured = jest.fn();
-    placedAt(view.instance, [0, 10, 200, 60], measured);
-    const tile = root.findAll((n) => n.props?.testID === 'tile' && typeof n.type === 'string')[0];
-    act(() => tile.props.onLayout({ nativeEvent: { layout: { width: 200, height: 60 } } }));
-    expect(measured).toHaveBeenCalledTimes(1);
-    act(() => root.findAll((n) => n.props?.testID === 'list' && typeof n.type === 'string')[0].props.onScroll());
-    expect(measured).toHaveBeenCalledTimes(2);
+describe('a list in the surface carries the plates of its glass tiles with it (A2, RA-11)', () => {
+  it('the drawn plate moves by the offset, though the tile answers with the same box before and after, as Fabric does', () => {
+    const d = display();
+    const m = mount(<ScreenSurface screen="session" frame={d.frame}><GlassScrollView testID="list"><GlassPanel usage="tiles" radius={20} testID="tile"><View /></GlassPanel></GlassScrollView></ScreenSurface>, { blur: true });
+    layoutOf(m)({ list: [null, box(0, 100, 390, 600)], 'list.content': ['list', box(0, 0, 390, 1500)], tile: ['list.content', box(20, 310, 200, 60)] });
+    d.run();
+    expect(plates(m)).toEqual([{ x: 20, y: 410, width: 200, height: 60 }]);
+    scrollTo(m, 'list', 130);
+    d.run();
+    expect(plates(m)).toEqual([{ x: 20, y: 280, width: 200, height: 60 }]);
   });
 });
 

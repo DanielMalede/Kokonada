@@ -4,7 +4,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
-import { useApp, useActions, useT } from '../../../app/AppContext';
+import { useApp, useActions, useAppStore, useT } from '../../../app/AppContext';
 import { GoogleButton } from '../../../app/ui/GoogleButton';
 import { GlassButton, GlassPanel, Glyph, Note, PrimaryButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
 import { Dialog, Field } from '../../../app/ui/forms';
@@ -16,6 +16,7 @@ import { usePG } from '../../../design/pg/theme/PGProvider';
 import type { StrKey } from '../../../i18n/v3/t';
 import { radius, space } from '../../../app/theme/pebble';
 import { bodyConsent } from '../../../state/v3/healthCards';
+import { openKind } from '../../../state/v3/openSheet';
 import { useSecureScreen } from '../../../native/secureScreen';
 
 const ITEMS: Array<[StrKey, StrKey]> = [
@@ -46,6 +47,7 @@ export function ExpSheet() {
   useSecureScreen();
   const tr = useT();
   const a = useActions();
+  const store = useAppStore();
   const env = usePG();
   // W-02: the mail sentences are true only where mail is sent, which is where email accounts are on (no mail transport otherwise).
   const emailOn = useApp((s) => s.emailAccounts);
@@ -74,7 +76,7 @@ export function ExpSheet() {
   const go = async () => {
     setNote(null);
     const r = await a.exportAll();
-    if (r === 'reauth_needed') a.openSheet({ kind: 'expauth', then: 'export' });
+    if (r === 'reauth_needed') { if (openKind(store.getState()) === 'exp') a.openSheet({ kind: 'expauth', then: 'export' }); } // RA-9: closed meanwhile, it asks for nothing
     else if (r === 'offline') setNote('exp.offline');
     else if (r === 'failed') setNote('exp.fail'); // the phone's own confirmation failed, or nothing could ask: the view is unchanged, so the sheet says it
   };
